@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    width: 580px; height: 380px;
+    background: transparent;
+    overflow: hidden;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    user-select: none; -webkit-app-region: drag;
+  }
+  .splash {
+    width: 100%; height: 100%;
+    background: linear-gradient(145deg, #0d1117 0%, #161b22 40%, #0d1117 100%);
+    border-radius: 16px;
+    border: 1px solid rgba(48, 54, 61, 0.8);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    position: relative; overflow: hidden;
+    box-shadow: 0 25px 80px rgba(0, 0, 0, 0.6);
+  }
+
+  /* Animated DNA helix background */
+  .dna-bg {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    opacity: 0.06; pointer-events: none;
+  }
+  .dna-strand {
+    position: absolute;
+    width: 3px; border-radius: 2px;
+    background: linear-gradient(180deg, #58a6ff, #3fb950, #58a6ff);
+    animation: dnaFloat 8s ease-in-out infinite;
+  }
+  @keyframes dnaFloat {
+    0%, 100% { transform: translateY(0) scaleY(1); opacity: 0.4; }
+    50% { transform: translateY(-20px) scaleY(1.2); opacity: 1; }
+  }
+
+  /* Logo */
+  .logo-container { position: relative; z-index: 2; margin-bottom: 20px; }
+  .logo {
+    width: 90px; height: 90px;
+    background: linear-gradient(135deg, #238636 0%, #3fb950 50%, #58a6ff 100%);
+    border-radius: 22px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 32px rgba(63, 185, 80, 0.25);
+    animation: logoGlow 3s ease-in-out infinite;
+  }
+  @keyframes logoGlow {
+    0%, 100% { box-shadow: 0 8px 32px rgba(63, 185, 80, 0.25); }
+    50% { box-shadow: 0 8px 48px rgba(88, 166, 255, 0.35); }
+  }
+  .logo svg { width: 54px; height: 54px; }
+
+  /* Title */
+  .title {
+    font-size: 28px; font-weight: 700;
+    background: linear-gradient(90deg, #e6edf3, #8b949e);
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+    letter-spacing: -0.5px; z-index: 2;
+  }
+  .subtitle {
+    font-size: 13px; color: #8b949e;
+    margin-top: 4px; z-index: 2; letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  /* Loading bar */
+  .loader-container {
+    position: absolute; bottom: 55px;
+    width: 260px; height: 3px;
+    background: rgba(48, 54, 61, 0.5);
+    border-radius: 3px; overflow: hidden; z-index: 2;
+  }
+  .loader-bar {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #238636, #3fb950, #58a6ff);
+    border-radius: 3px;
+    animation: loading 2s ease-in-out forwards;
+  }
+  @keyframes loading {
+    0% { width: 0%; }
+    20% { width: 25%; }
+    50% { width: 60%; }
+    80% { width: 85%; }
+    100% { width: 100%; }
+  }
+
+  /* Status */
+  .status {
+    position: absolute; bottom: 28px;
+    font-size: 11px; color: #484f58; z-index: 2;
+    animation: statusPulse 2s ease-in-out infinite;
+  }
+  @keyframes statusPulse {
+    0%, 100% { opacity: 0.6; }
+    50% { opacity: 1; }
+  }
+
+  /* Version */
+  .version {
+    position: absolute; bottom: 12px; right: 20px;
+    font-size: 10px; color: #30363d; z-index: 2;
+  }
+</style>
+</head>
+<body>
+<div class="splash">
+  <!-- DNA Background Strands -->
+  <div class="dna-bg" id="dnaBg"></div>
+
+  <!-- Logo -->
+  <div class="logo-container">
+    <div class="logo">
+      <svg viewBox="0 0 48 48" fill="none">
+        <!-- DNA double helix icon -->
+        <path d="M16 6c0 8 16 10 16 18s-16 10-16 18" stroke="white" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.9"/>
+        <path d="M32 6c0 8-16 10-16 18s16 10 16 18" stroke="white" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.9"/>
+        <!-- Rungs -->
+        <line x1="18" y1="12" x2="30" y2="12" stroke="white" stroke-width="2" opacity="0.5"/>
+        <line x1="16" y1="18" x2="32" y2="18" stroke="white" stroke-width="2" opacity="0.5"/>
+        <line x1="16" y1="24" x2="32" y2="24" stroke="white" stroke-width="2" opacity="0.6"/>
+        <line x1="16" y1="30" x2="32" y2="30" stroke="white" stroke-width="2" opacity="0.5"/>
+        <line x1="18" y1="36" x2="30" y2="36" stroke="white" stroke-width="2" opacity="0.5"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Title -->
+  <div class="title">SynBio Studio</div>
+  <div class="subtitle">Synthetic Biology IDE</div>
+
+  <!-- Loading Bar -->
+  <div class="loader-container">
+    <div class="loader-bar"></div>
+  </div>
+
+  <!-- Status -->
+  <div class="status" id="status">Initializing LSP server...</div>
+
+  <!-- Version -->
+  <div class="version">v1.0.0</div>
+</div>
+
+<script>
+  const messages = [
+    'Initializing LSP server...',
+    'Loading BioScript language...',
+    'Connecting parts database...',
+    'Starting SBOL renderer...',
+    'Ready.'
+  ];
+  let idx = 0;
+  const statusEl = document.getElementById('status');
+  setInterval(() => {
+    if (idx < messages.length) {
+      statusEl.textContent = messages[idx++];
+    }
+  }, 450);
+
+  // Generate DNA strands
+  const bg = document.getElementById('dnaBg');
+  for (let i = 0; i < 20; i++) {
+    const strand = document.createElement('div');
+    strand.className = 'dna-strand';
+    strand.style.left = (5 + Math.random() * 90) + '%';
+    strand.style.top = (Math.random() * 100) + '%';
+    strand.style.height = (40 + Math.random() * 80) + 'px';
+    strand.style.animationDelay = (Math.random() * 5) + 's';
+    strand.style.animationDuration = (6 + Math.random() * 4) + 's';
+    bg.appendChild(strand);
+  }
+</script>
+</body>
+</html>

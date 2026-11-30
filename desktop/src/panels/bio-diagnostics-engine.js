@@ -1,0 +1,785 @@
+/* ============================================================================
+   SynBio Studio — Real-Time Biological Diagnostics Engine
+
+   5 professional diagnostic rules running on every keystroke:
+
+   ① GC% out of range for synthesis providers (IDT, Twist, GenScript)
+   ② Repeat sequences that block DNA synthesis (direct, inverted, homo­polymer)
+   ③ Gibson Assembly overlap Tm violations (SantaLucia NN model)
+   ④ Plasmid size exceeding transformation limit for the organism
+   ⑤ Promoter–organism incompatibility (σ70 vs eukaryotic, T7 without DE3, etc.)
+
+   All thresholds from real vendor specs & published literature.
+   ============================================================================ */
+'use strict';
+
+window.BioDiagnostics = (function () {
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     §1 — SYNTHESIS PROVIDER SPECS  (IDT gBlocks, Twist, GenScript, …)
+     Hard limits from vendor websites (accessed 2024/2025).
+     ═══════════════════════════════════════════════════════════════════════ */
+  const SYNTH_PROVIDERS = {
+    'IDT_gBlocks': {
+      name: 'IDT gBlocks',
+      gc_min: 25,   // %  — gBlocks Gene Fragments spec
+      gc_max: 75,   // %
+      max_length: 3000,     // bp (gBlocks HiFi up to 3000 bp)
+      max_homopolymer: 10,  // no runs > 10 nt of same base
+      max_repeat_len: 20,   // direct/inverted repeats > 20 bp flagged
+      url: 'https://www.idtdna.com/pages/products/genes-and-gene-fragments/gblocks-gene-fragments',
+    },
+    'Twist_Genes': {
+      name: 'Twist Bioscience',
+      gc_min: 25,
+      gc_max: 65,   // Twist is stricter on high GC
+      max_length: 5000,     // clonal genes up to 5 kbp
+      max_homopolymer: 8,
+      max_repeat_len: 15,
+      url: 'https://www.twistbioscience.com/products/genes',
+    },
+    'GenScript': {
+      name: 'GenScript',
+      gc_min: 20,
+      gc_max: 80,   // GenScript accepts wider range (premium service)
+      max_length: 12000,
+      max_homopolymer: 12,
+      max_repeat_len: 25,
+      url: 'https://www.genscript.com/gene-synthesis.html',
+    },
+  };
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     §2 — NEAREST-NEIGHBOUR Tm MODEL  (SantaLucia 1998)
+     ΔH° and ΔS° in cal/mol and cal/mol·K for DNA/DNA duplexes
+     Ref: SantaLucia J. Jr., PNAS 95, 1460-1465 (1998) PMID: 9465037
+     ═══════════════════════════════════════════════════════════════════════ */
+  const NN_DH = { // ΔH° (cal/mol)
+    'AA': -7900, 'AT': -7200, 'AG': -7800, 'AC': -8400,
+    'TA': -7200, 'TT': -7900, 'TG': -8500, 'TC': -8200,
+    'GA': -8200, 'GT': -8400, 'GG': -8000, 'GC': -9800,
+    'CA': -8500, 'CT': -7800, 'CG': -10600, 'CC': -8000,
+  };
+  const NN_DS = { // ΔS° (cal/mol·K)
+    'AA': -22.2, 'AT': -20.4, 'AG': -21.0, 'AC': -22.4,
+    'TA': -21.3, 'TT': -22.2, 'TG': -22.7, 'TC': -22.2,
+    'GA': -22.2, 'GT': -22.4, 'GG': -19.9, 'GC': -24.4,
+    'CA': -22.7, 'CT': -21.0, 'CG': -27.2, 'CC': -19.9,
+  };
+  // Initiation parameters
+  const DH_INIT = 100;   // cal/mol
+  const DS_INIT = -2.8;  // cal/mol·K
+  // Salt correction: ΔS_corrected = ΔS + 0.368×N×ln[Na+]
+  // Default [Na+] = 50 mM (Gibson Assembly NEB buffer)
+  const NA_CONC = 0.05;  // M
+  const OLIGO_CONC = 250e-9; // M (250 nM, typical Gibson primer)
+
+  /**
+   * Nearest-neighbour Tm calculation (SantaLucia 1998).
+   * @param {string} seq — DNA sequence (5'→3'), uppercase ACGT
+   * @returns {number} Tm in °C
+   */
+  function calcTm_NN(seq) {
+    if (!seq || seq.length < 6) return 0;
+    const s = seq.toUpperCase().replace(/[^ACGT]/g, '');
+    if (s.length < 6) return 0;
+    let dH = DH_INIT;
+    let dS = DS_INIT;
+    for (let i = 0; i < s.length - 1; i++) {
+      const dinuc = s[i] + s[i + 1];
+      dH += (NN_DH[dinuc] || -7500);
+      dS += (NN_DS[dinuc] || -21.0);
+    }
+    // Salt correction
+    dS += 0.368 * s.length * Math.log(NA_CONC);
+    // Tm = ΔH / (ΔS + R × ln(Ct/4))  where R = 1.987 cal/mol·K
+    const R = 1.987;
+    const Tm = dH / (dS + R * Math.log(OLIGO_CONC / 4)) - 273.15;
+    return Math.round(Tm * 10) / 10;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     §3 — PROMOTER–ORGANISM COMPATIBILITY DATABASE
+     From published characterization data and functional genomics.
+     ═══════════════════════════════════════════════════════════════════════ */
+
+  // host_class: 'gram_neg' | 'gram_pos' | 'yeast' | 'mammalian' | 'plant'
+  const ORGANISM_CLASS = {
+    'E_coli':       'gram_neg',
+    'E. coli':      'gram_neg',
+    'P_putida':     'gram_neg',
+    'V_natriegens': 'gram_neg',
+    'S_typhimurium':'gram_neg',
+    'B_subtilis':   'gram_pos',
+    'C_glutamicum': 'gram_pos',
+    'L_lactis':     'gram_pos',
+    'S_cerevisiae': 'yeast',
+    'P_pastoris':   'yeast',
+    'CHO':          'mammalian',
+    'HEK293':       'mammalian',
+    'A_thaliana':   'plant',
+    'N_benthamiana':'plant',
+  };
+
+  // Promoters and their compatible host classes
+  // Each promoter: { hosts: [...], mechanism: '', warning: '' }
+  const PROMOTER_COMPAT = {
+    // Bacterial σ70 promoters — ONLY gram-negative (some in gram_pos with σA)
+    'pTet':         { hosts: ['gram_neg'], mechanism: 'σ70 RNAP, TetR repressor', requires: null },
+    'pLac':         { hosts: ['gram_neg'], mechanism: 'σ70 RNAP, LacI repressor', requires: null },
+    'BBa_R0040':    { hosts: ['gram_neg'], mechanism: 'σ70 (=pTet)', requires: null },
+    'pBad':         { hosts: ['gram_neg'], mechanism: 'σ70 RNAP, AraC activator (catabolite sensitive)', requires: null },
+    'BBa_J23100':   { hosts: ['gram_neg'], mechanism: 'σ70 constitutive (Anderson)', requires: null },
+    'BBa_J23119':   { hosts: ['gram_neg'], mechanism: 'σ70 constitutive (Anderson)', requires: null },
+    'BBa_J23101':   { hosts: ['gram_neg'], mechanism: 'σ70 constitutive (Anderson)', requires: null },
+    'BBa_J23104':   { hosts: ['gram_neg'], mechanism: 'σ70 constitutive (Anderson)', requires: null },
+    'BBa_J23106':   { hosts: ['gram_neg'], mechanism: 'σ70 constitutive (Anderson)', requires: null },
+    'Pars':         { hosts: ['gram_neg'], mechanism: 'σ70 RNAP, ArsR metallorepressor', requires: null },
+    'Pmer':         { hosts: ['gram_neg'], mechanism: 'σ70 RNAP, MerR Hg²⁺ activator', requires: null },
+    'pR_lambda':    { hosts: ['gram_neg'], mechanism: 'σ70 RNAP, λ cI repressor', requires: null },
+    'pLux':         { hosts: ['gram_neg'], mechanism: 'σ70 RNAP, LuxR-AHL activator', requires: null },
+    'pCpcG2':       { hosts: ['gram_neg'], mechanism: 'σ70, CcaR~P activator (optogenetic)', requires: null },
+
+    // T7 promoter — requires T7 RNAP (BL21(DE3) or T7 expression plasmid)
+    'pT7':          { hosts: ['gram_neg', 'gram_pos', 'yeast', 'mammalian'], mechanism: 'T7 RNAP (orthogonal)', requires: 'T7_RNAP' },
+
+    // Gram-positive promoters
+    'Pveg':         { hosts: ['gram_pos'], mechanism: 'B. subtilis σA constitutive', requires: null },
+    'Pspac':        { hosts: ['gram_pos'], mechanism: 'B. subtilis IPTG-inducible (LacI)', requires: null },
+    'PxylA':        { hosts: ['gram_pos'], mechanism: 'B. subtilis xylose-inducible', requires: null },
+
+    // Yeast promoters
+    'pGAL1':        { hosts: ['yeast'], mechanism: 'Gal4 UASg activation (galactose-inducible)', requires: null },
+    'pGAL10':       { hosts: ['yeast'], mechanism: 'Gal4 bidirectional (galactose)', requires: null },
+    'pTEF1':        { hosts: ['yeast'], mechanism: 'Translation elongation factor constitutive', requires: null },
+    'pGPD':         { hosts: ['yeast'], mechanism: 'Glyceraldehyde-3-phosphate dehydrogenase constitutive', requires: null },
+    'pADH1':        { hosts: ['yeast'], mechanism: 'Alcohol dehydrogenase constitutive', requires: null },
+    'pAOX1':        { hosts: ['yeast'], mechanism: 'P. pastoris methanol-inducible (strong)', requires: null },
+
+    // Mammalian promoters
+    'pCMV':         { hosts: ['mammalian'], mechanism: 'Cytomegalovirus IE enhancer/promoter (Pol II)', requires: null },
+    'pEF1a':        { hosts: ['mammalian'], mechanism: 'EF-1α constitutive (Pol II, less silencing)', requires: null },
+    'pCAG':         { hosts: ['mammalian'], mechanism: 'CMV enhancer + chicken β-actin promoter', requires: null },
+    'pPGK':         { hosts: ['mammalian'], mechanism: 'Phosphoglycerate kinase (moderate, ubiquitous)', requires: null },
+    'pUBC':         { hosts: ['mammalian'], mechanism: 'Ubiquitin C (moderate, less silencing)', requires: null },
+    'pSV40':        { hosts: ['mammalian'], mechanism: 'SV40 early promoter (moderate)', requires: null },
+
+    // Plant promoters
+    'p35S':         { hosts: ['plant'], mechanism: 'CaMV 35S constitutive (strong in dicots)', requires: null },
+    'pUbi':         { hosts: ['plant'], mechanism: 'Maize ubiquitin (strong in monocots)', requires: null },
+    'pNOS':         { hosts: ['plant'], mechanism: 'Nopaline synthase (weak, A. tumefaciens Ti)', requires: null },
+  };
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     §4 — PLASMID SIZE LIMITS BY TRANSFORMATION METHOD
+     Published data from transformation efficiency studies.
+     ═══════════════════════════════════════════════════════════════════════ */
+  const TRANSFORM_LIMITS = {
+    'E_coli': {
+      chemical: { max_kb: 15, method: 'CaCl₂ heat shock', note: 'Sharp efficiency drop >10 kb; essentially impossible >15 kb (Hanahan JMB 1983)', ref: 'PMID: 6345791' },
+      electro:  { max_kb: 50, method: 'Electroporation', note: 'Efficiency drops ~10× per 10 kb over 10 kb; BAC libraries up to 300 kb special', ref: 'Calvin NM, Biotechniques 7, 1992' },
+    },
+    'B_subtilis': {
+      chemical: { max_kb: 10, method: 'Natural competence (comK)', note: 'Efficiency drops severely above 8-10 kb', ref: 'Dubnau D, Microbiol Rev 1991' },
+      electro:  { max_kb: 25, method: 'Electroporation', note: 'Lower efficiency than E. coli', ref: null },
+    },
+    'S_cerevisiae': {
+      chemical: { max_kb: 20, method: 'LiAc/PEG/ssDNA', note: 'Standard Gietz protocol; efficiency drops above ~15 kb', ref: 'Gietz RD, Nat Protoc 2007' },
+      electro:  { max_kb: 100, method: 'Electroporation', note: 'Can transform YACs up to 100+ kb', ref: null },
+    },
+    'CHO': {
+      chemical: { max_kb: 15, method: 'Lipofection', note: 'Lipofectamine; severe toxicity/drop above 15 kb', ref: null },
+      electro:  { max_kb: 50, method: 'Electroporation / Nucleofection', note: 'Lonza Nucleofector; up to ~50 kb for BAC', ref: null },
+    },
+    'HEK293': {
+      chemical: { max_kb: 15, method: 'PEI / Lipofection', note: 'Polyethyleneimine; efficient up to ~15 kb', ref: null },
+      electro:  { max_kb: 50, method: 'Electroporation', note: 'Similar to CHO limits', ref: null },
+    },
+    'P_putida': {
+      chemical: { max_kb: 12, method: 'CaCl₂', note: 'Less transformable than E. coli', ref: null },
+      electro:  { max_kb: 30, method: 'Electroporation', note: 'Reasonable up to ~30 kb', ref: 'Choi KH, J Microbiol Methods 2006' },
+    },
+  };
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     §5 — COPY NUMBER DATABASE  (for size estimation)
+     Replication origins and typical copy numbers per cell.
+     ═══════════════════════════════════════════════════════════════════════ */
+  const ORI_COPY = {
+    'pMB1':  { copies: 500, range: '300-700', note: 'High-copy (pUC, pBluescript)' },
+    'ColE1': { copies: 30,  range: '15-40',   note: 'Medium (pBR322, pET without boost)' },
+    'p15A':  { copies: 15,  range: '10-20',   note: 'Medium-low (pACYC184, compatible)' },
+    'pSC101':{ copies: 5,   range: '3-8',     note: 'Low-copy (temperature-sensitive variant available)' },
+    'F_ori': { copies: 1,   range: '1-2',     note: 'Single-copy (fosmids, BAC)' },
+    'pBBR1': { copies: 10,  range: '5-15',    note: 'Broad-host-range (Gram-neg)' },
+    '2mu':   { copies: 60,  range: '40-80',   note: 'S. cerevisiae episomal' },
+    'CEN_ARS':{ copies: 1,  range: '1-2',     note: 'S. cerevisiae centromeric' },
+  };
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     §6 — CORE DIAGNOSTIC FUNCTIONS
+     ═══════════════════════════════════════════════════════════════════════ */
+
+  /**
+   * Parse code to extract blocks (circuit/device/pathway) with line ranges.
+   */
+  function parseBlocks(code) {
+    const blocks = [];
+    const lines = code.split('\n');
+    let cur = null;
+    let depth = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const blockStart = line.match(/^\s*(circuit|device|pathway)\s+(\w+)\s*\{/);
+      if (blockStart && depth === 0) {
+        cur = {
+          type: blockStart[1],
+          name: blockStart[2],
+          startLine: i + 1, // 1-based
+          endLine: i + 1,
+          organism: null,
+          promoters: [],
+          genes: [],
+          terminators: [],
+          rbs: [],
+          sequences: {},       // named sequences found
+          copy_number: null,
+          biosafety: null,
+          overlaps: [],        // Gibson overlap regions
+          raw: '',
+        };
+        depth = 1;
+      } else if (cur) {
+        for (const ch of line) {
+          if (ch === '{') depth++;
+          if (ch === '}') depth--;
+        }
+        if (depth <= 0) {
+          cur.endLine = i + 1;
+          cur.raw = lines.slice(cur.startLine - 1, cur.endLine).join('\n');
+          extractBlockDetails(cur, lines);
+          blocks.push(cur);
+          cur = null;
+          depth = 0;
+        }
+      }
+    }
+    // If unclosed block, still add it
+    if (cur) {
+      cur.endLine = lines.length;
+      cur.raw = lines.slice(cur.startLine - 1, cur.endLine).join('\n');
+      extractBlockDetails(cur, lines);
+      blocks.push(cur);
+    }
+    return blocks;
+  }
+
+  function extractBlockDetails(block, allLines) {
+    for (let i = block.startLine - 1; i < block.endLine; i++) {
+      const line = allLines[i] || '';
+      const trimmed = line.replace(/\/\/.*$/, '').trim();
+
+      // organism
+      const orgM = trimmed.match(/organism\s*:\s*(\S+)/i);
+      if (orgM) block.organism = orgM[1].replace(/[",;]/g, '');
+
+      // promoter
+      const promM = trimmed.match(/promoter\s*:\s*(\S+)/i);
+      if (promM) block.promoters.push({ name: promM[1].replace(/[",;]/g, ''), line: i + 1 });
+
+      // gene
+      const geneM = trimmed.match(/gene\s*:\s*(\S+)/i);
+      if (geneM) block.genes.push({ name: geneM[1].replace(/[",;]/g, ''), line: i + 1 });
+
+      // terminator
+      const termM = trimmed.match(/terminator\s*:\s*(\S+)/i);
+      if (termM) block.terminators.push(termM[1].replace(/[",;]/g, ''));
+
+      // rbs
+      const rbsM = trimmed.match(/rbs\s*:\s*(\S+)/i);
+      if (rbsM) block.rbs.push(rbsM[1].replace(/[",;]/g, ''));
+
+      // copy_number
+      const cpM = trimmed.match(/copy_number\s*:\s*(\d+)/i);
+      if (cpM) block.copy_number = parseInt(cpM[1], 10);
+
+      // biosafety
+      const bslM = trimmed.match(/biosafety\s*:\s*BSL-?(\d)/i);
+      if (bslM) block.biosafety = parseInt(bslM[1], 10);
+
+      // sequence literals (quoted DNA strings)
+      const seqM = trimmed.match(/(?:sequence|spacer|overlap)\s*:\s*"([ACGTacgt]{6,})"/i);
+      if (seqM) {
+        const key = trimmed.match(/(sequence|spacer|overlap)\s*:/i)[1];
+        block.sequences[key + '_L' + (i + 1)] = { seq: seqM[1].toUpperCase(), line: i + 1 };
+      }
+
+      // Gibson overlap annotations
+      const ovlM = trimmed.match(/overlap\s*:\s*"([ACGTacgt]{6,})"/i);
+      if (ovlM) block.overlaps.push({ seq: ovlM[1].toUpperCase(), line: i + 1 });
+    }
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 1 — GC% out of range for synthesis providers
+     ───────────────────────────────────────────────────────────────────── */
+  function diagGCContent(blocks) {
+    const markers = [];
+    for (const block of blocks) {
+      for (const [key, entry] of Object.entries(block.sequences)) {
+        const seq = entry.seq;
+        if (seq.length < 20) continue; // too short to judge
+        const gc = seq.replace(/[^GC]/g, '').length;
+        const pct = (gc / seq.length) * 100;
+
+        // Check against each provider
+        for (const [provId, prov] of Object.entries(SYNTH_PROVIDERS)) {
+          if (pct < prov.gc_min) {
+            markers.push({
+              severity: 'error',
+              startLine: entry.line,
+              endLine: entry.line,
+              message: `GC% = ${pct.toFixed(1)}% — below ${prov.name} minimum (${prov.gc_min}%). Synthesis will fail or require manual optimization. Consider codon-optimizing GC-rich codons.`,
+              source: 'SynthDiag',
+              code: 'GC_LOW',
+            });
+            break; // report once per sequence
+          }
+          if (pct > prov.gc_max) {
+            markers.push({
+              severity: 'error',
+              startLine: entry.line,
+              endLine: entry.line,
+              message: `GC% = ${pct.toFixed(1)}% — exceeds ${prov.name} maximum (${prov.gc_max}%). Synthesis will fail: secondary structures block polymerase. Split into <500 bp fragments or use GC-lowering codon optimization.`,
+              source: 'SynthDiag',
+              code: 'GC_HIGH',
+            });
+            break;
+          }
+        }
+      }
+    }
+    return markers;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 2 — Repeat sequences that block DNA synthesis
+     Direct repeats, inverted repeats, homopolymers
+     ───────────────────────────────────────────────────────────────────── */
+  function diagRepeats(blocks) {
+    const markers = [];
+    for (const block of blocks) {
+      for (const [key, entry] of Object.entries(block.sequences)) {
+        const seq = entry.seq;
+        if (seq.length < 12) continue;
+
+        // Homopolymer runs: AAAAAAA...
+        const homoRe = /([ACGT])\1{5,}/g;
+        let hm;
+        while ((hm = homoRe.exec(seq)) !== null) {
+          const runLen = hm[0].length;
+          const base = hm[1];
+          // Check against strictest provider
+          const minAllowed = Math.min(...Object.values(SYNTH_PROVIDERS).map(p => p.max_homopolymer));
+          if (runLen > minAllowed) {
+            const pos = hm.index + 1; // 1-based position in sequence
+            markers.push({
+              severity: 'warning',
+              startLine: entry.line,
+              endLine: entry.line,
+              message: `Homopolymer run: ${base}×${runLen} at position ${pos} in sequence. Max allowed ${minAllowed} nt (Twist Bioscience). Causes polymerase slippage → deletions in synthesized product. Insert silent mutations to break the run.`,
+              source: 'SynthDiag',
+              code: 'HOMOPOLYMER',
+            });
+          }
+        }
+
+        // Direct repeats ≥ 12 bp (causes recombination in E. coli, blocks synthesis)
+        if (seq.length >= 24) {
+          for (let winSize = 12; winSize <= Math.min(30, Math.floor(seq.length / 2)); winSize++) {
+            const seen = new Map();
+            for (let i = 0; i <= seq.length - winSize; i++) {
+              const frag = seq.substring(i, i + winSize);
+              if (seen.has(frag) && (i - seen.get(frag)) >= winSize) {
+                markers.push({
+                  severity: 'warning',
+                  startLine: entry.line,
+                  endLine: entry.line,
+                  message: `Direct repeat: ${winSize} bp motif "${frag.substring(0, 12)}…" found at positions ${seen.get(frag) + 1} and ${i + 1}. Repeats >${winSize} bp cause RecA-dependent recombination in E. coli (frequency ~10⁻⁴/gen per kb of repeat). Will likely be rejected by synthesis vendor.`,
+                  source: 'SynthDiag',
+                  code: 'DIRECT_REPEAT',
+                });
+                break; // one warning per window size
+              }
+              if (!seen.has(frag)) seen.set(frag, i);
+            }
+          }
+        }
+
+        // Inverted repeats ≥ 10 bp (form hairpins → block polymerase)
+        const revComp = s => s.split('').reverse().map(c => ({ A: 'T', T: 'A', G: 'C', C: 'G' })[c] || 'N').join('');
+        if (seq.length >= 20) {
+          for (let winSize = 10; winSize <= Math.min(20, Math.floor(seq.length / 2)); winSize++) {
+            let found = false;
+            for (let i = 0; i <= seq.length - winSize && !found; i++) {
+              const frag = seq.substring(i, i + winSize);
+              const rc = revComp(frag);
+              const searchStart = i + winSize;
+              const idx = seq.indexOf(rc, searchStart);
+              if (idx >= searchStart) {
+                const loopSize = idx - (i + winSize);
+                // Hairpins with loop < 30 nt are the most problematic
+                if (loopSize < 30) {
+                  const stemEnergy = -1.5 * winSize; // rough ΔG estimate: ~-1.5 kcal/mol per bp
+                  markers.push({
+                    severity: 'warning',
+                    startLine: entry.line,
+                    endLine: entry.line,
+                    message: `Inverted repeat / hairpin: ${winSize} bp stem, ${loopSize} nt loop at pos ${i + 1}..${idx + winSize}. Estimated ΔG ≈ ${stemEnergy} kcal/mol. Hairpins with stem ≥10 bp and ΔG < -10 kcal/mol stall sequencing & synthesis (Carr PA, Nucleic Acids Res 2004).`,
+                    source: 'SynthDiag',
+                    code: 'INVERTED_REPEAT',
+                  });
+                  found = true;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    return markers;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 3 — Gibson Assembly overlap Tm must be 48–65 °C
+     NEB recommendation: 20-40 bp overlap, Tm 48-65°C.
+     Using SantaLucia NN model (§2 above).
+     ───────────────────────────────────────────────────────────────────── */
+  function diagGibsonOverlaps(blocks) {
+    const markers = [];
+    for (const block of blocks) {
+      for (const ovl of block.overlaps) {
+        const seq = ovl.seq;
+        const len = seq.length;
+        const Tm = calcTm_NN(seq);
+
+        // Length check (NEB recommends 15-40 bp)
+        if (len < 15) {
+          markers.push({
+            severity: 'error',
+            startLine: ovl.line,
+            endLine: ovl.line,
+            message: `Gibson overlap too short: ${len} bp (minimum 15 bp required). NEB recommends 20-40 bp for reliable assembly. Short overlaps have low annealing efficiency → incomplete assembly.`,
+            source: 'GibsonDiag',
+            code: 'GIBSON_SHORT',
+          });
+        } else if (len > 80) {
+          markers.push({
+            severity: 'warning',
+            startLine: ovl.line,
+            endLine: ovl.line,
+            message: `Gibson overlap very long: ${len} bp. Standard is 20-40 bp. Overlaps >60 bp may form secondary structures and reduce T5 exonuclease processivity.`,
+            source: 'GibsonDiag',
+            code: 'GIBSON_LONG',
+          });
+        }
+
+        // Tm check: NEB requires 48-65°C (optimally 50-55°C)
+        if (Tm > 0 && Tm < 48) {
+          markers.push({
+            severity: 'error',
+            startLine: ovl.line,
+            endLine: ovl.line,
+            message: `Gibson overlap Tm = ${Tm}°C — below 48°C minimum (SantaLucia NN model, 50mM Na⁺). Assembly at 50°C requires Tm ≥ 48°C for stable annealing. Increase overlap length or GC content.`,
+            source: 'GibsonDiag',
+            code: 'GIBSON_TM_LOW',
+          });
+        } else if (Tm > 65) {
+          markers.push({
+            severity: 'warning',
+            startLine: ovl.line,
+            endLine: ovl.line,
+            message: `Gibson overlap Tm = ${Tm}°C — above 65°C recommended maximum. High Tm overlaps may form stable secondary structures that persist at 50°C incubation, reducing assembly efficiency.`,
+            source: 'GibsonDiag',
+            code: 'GIBSON_TM_HIGH',
+          });
+        }
+
+        // Also check GC content of overlap specifically
+        if (seq.length >= 15) {
+          const gcPct = (seq.replace(/[^GC]/g, '').length / seq.length) * 100;
+          if (gcPct > 70) {
+            markers.push({
+              severity: 'warning',
+              startLine: ovl.line,
+              endLine: ovl.line,
+              message: `Gibson overlap GC = ${gcPct.toFixed(0)}% — very high. May form G-quadruplexes or stable secondary structures at 50°C, reducing T5 exonuclease + Phusion polymerase activity.`,
+              source: 'GibsonDiag',
+              code: 'GIBSON_GC_HIGH',
+            });
+          }
+        }
+      }
+    }
+    return markers;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 4 — Plasmid too large for standard transformation
+     ───────────────────────────────────────────────────────────────────── */
+  function diagPlasmidSize(blocks) {
+    const markers = [];
+    for (const block of blocks) {
+      // Estimate plasmid size from block content
+      let estimatedBp = 0;
+      let sizeSource = '';
+
+      // Method A: explicit copy_number field tells us the vector
+      if (block.copy_number) {
+        // Guess vector size from copy number
+        if (block.copy_number >= 300) estimatedBp = 2700;  // pUC-like (pMB1 high copy)
+        else if (block.copy_number >= 15) estimatedBp = 4400; // pBR322-like (ColE1)
+        else if (block.copy_number >= 3) estimatedBp = 5500;  // pSC101
+        else estimatedBp = 7500; // BAC/fosmid backbone
+      }
+
+      // Method B: count parts to estimate insert size
+      const partsCount = block.promoters.length + block.genes.length + block.terminators.length + block.rbs.length;
+      // Average part sizes (from iGEM registry statistics):
+      // Promoter ~100bp, RBS ~30bp, CDS ~900bp, Terminator ~60bp
+      const insertEstimate = block.promoters.length * 100 +
+                             block.rbs.length * 30 +
+                             block.genes.length * 900 +
+                             block.terminators.length * 60;
+      estimatedBp += insertEstimate;
+
+      // Add up literal sequence lengths
+      for (const [, entry] of Object.entries(block.sequences)) {
+        estimatedBp += entry.seq.length;
+      }
+
+      if (estimatedBp < 500) continue; // not enough data to judge
+
+      const totalKb = estimatedBp / 1000;
+      const org = block.organism || 'E_coli';
+      const orgKey = org.replace(/[." ]/g, '_');
+      const limits = TRANSFORM_LIMITS[orgKey] || TRANSFORM_LIMITS['E_coli'];
+
+      // Check against chemical transformation (most common)
+      if (limits.chemical && totalKb > limits.chemical.max_kb) {
+        markers.push({
+          severity: 'warning',
+          startLine: block.startLine,
+          endLine: block.startLine,
+          message: `Estimated plasmid size ~${totalKb.toFixed(1)} kb exceeds ${limits.chemical.method} limit for ${org} (${limits.chemical.max_kb} kb). ${limits.chemical.note}. Consider: electroporation (up to ${limits.electro?.max_kb || '?'} kb), splitting into multiple plasmids, or using a BAC/fosmid vector.`,
+          source: 'SizeDiag',
+          code: 'PLASMID_TOO_LARGE',
+        });
+      }
+
+      // Also warn if large but under chemical limit — efficiency drops
+      if (limits.chemical && totalKb > limits.chemical.max_kb * 0.6 && totalKb <= limits.chemical.max_kb) {
+        markers.push({
+          severity: 'info',
+          startLine: block.startLine,
+          endLine: block.startLine,
+          message: `Estimated plasmid ~${totalKb.toFixed(1)} kb — approaching ${limits.chemical.method} size limit (${limits.chemical.max_kb} kb) for ${org}. Transformation efficiency drops ~10× per 5 kb above 5 kb. Consider electroporation for higher efficiency.`,
+          source: 'SizeDiag',
+          code: 'PLASMID_LARGE',
+        });
+      }
+    }
+    return markers;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 5 — Promoter–organism incompatibility
+     ───────────────────────────────────────────────────────────────────── */
+  function diagPromoterCompat(blocks) {
+    const markers = [];
+    for (const block of blocks) {
+      const org = block.organism;
+      if (!org) continue;
+      const orgKey = org.replace(/[." ]/g, '_');
+      const hostClass = ORGANISM_CLASS[orgKey] || ORGANISM_CLASS[org];
+      if (!hostClass) continue;  // unknown organism, skip
+
+      for (const prom of block.promoters) {
+        const compat = PROMOTER_COMPAT[prom.name];
+        if (!compat) continue;  // unknown promoter, skip
+
+        if (!compat.hosts.includes(hostClass)) {
+          // Format the expected hosts nicely
+          const expectedHosts = compat.hosts.map(h => {
+            const examples = Object.entries(ORGANISM_CLASS)
+              .filter(([, cls]) => cls === h)
+              .map(([name]) => name)
+              .slice(0, 3)
+              .join(', ');
+            return `${h} (${examples})`;
+          }).join('; ');
+
+          markers.push({
+            severity: 'error',
+            startLine: prom.line,
+            endLine: prom.line,
+            message: `Promoter "${prom.name}" is incompatible with ${org} (${hostClass}). ${prom.name} uses ${compat.mechanism} — only functional in: ${expectedHosts}. A ${hostClass} host requires a ${hostClass}-specific promoter. This construct will produce ZERO expression.`,
+            source: 'CompatDiag',
+            code: 'PROMOTER_INCOMPAT',
+          });
+        }
+
+        // Special case: pT7 requires T7 RNAP
+        if (compat.requires === 'T7_RNAP' && prom.name === 'pT7') {
+          // Check if this block or any sibling block provides T7 RNAP
+          const hasT7 = blocks.some(b =>
+            b.genes.some(g => /T7.*RNAP|T7_RNAP|gene1_T7/i.test(g.name))
+          );
+          // Also check for BL21(DE3) in organism field
+          const hasBL21 = /BL21|DE3/i.test(org);
+
+          if (!hasT7 && !hasBL21) {
+            markers.push({
+              severity: 'error',
+              startLine: prom.line,
+              endLine: prom.line,
+              message: `Promoter "pT7" requires T7 RNA polymerase, but no T7 RNAP gene found in design and organism "${org}" is not BL21(DE3). pT7 is COMPLETELY SILENT without T7 RNAP. Use BL21(DE3) strain or add a T7 RNAP expression cassette.`,
+              source: 'CompatDiag',
+              code: 'T7_MISSING_RNAP',
+            });
+          }
+        }
+      }
+    }
+    return markers;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     §7 — ALSO SCAN GLOBAL TEXT (for sequences outside blocks)
+     ═══════════════════════════════════════════════════════════════════════ */
+  function diagGlobalSequences(code) {
+    const markers = [];
+    const lines = code.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      // Find inline DNA sequences (≥40bp) outside analysis scope
+      const seqM = line.match(/"([ACGTacgt]{40,})"/);
+      if (seqM) {
+        const seq = seqM[1].toUpperCase();
+        const gc = seq.replace(/[^GC]/g, '').length;
+        const pct = (gc / seq.length) * 100;
+
+        // GC% check against most permissive provider first, strictest second
+        const twist = SYNTH_PROVIDERS['Twist_Genes'];
+        if (pct < twist.gc_min || pct > twist.gc_max) {
+          markers.push({
+            severity: 'error',
+            startLine: i + 1,
+            endLine: i + 1,
+            message: `Sequence GC% = ${pct.toFixed(1)}% — outside ${twist.name} synthesis range (${twist.gc_min}-${twist.gc_max}%). ${pct < twist.gc_min ? 'Low GC causes AT-rich instability and deletion hotspots.' : 'High GC forms secondary structures that stall polymerase.'} Consider codon optimization.`,
+            source: 'SynthDiag',
+            code: pct < twist.gc_min ? 'GC_LOW' : 'GC_HIGH',
+          });
+        }
+
+        // Homopolymer check
+        const homoRe = /([ACGT])\1{7,}/g;
+        let hm;
+        while ((hm = homoRe.exec(seq)) !== null) {
+          markers.push({
+            severity: 'warning',
+            startLine: i + 1,
+            endLine: i + 1,
+            message: `Homopolymer run: ${hm[1]}×${hm[0].length} in sequence. Polymerase slippage risk during synthesis. Twist/IDT limit: 8-10 nt max.`,
+            source: 'SynthDiag',
+            code: 'HOMOPOLYMER',
+          });
+        }
+      }
+    }
+    return markers;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     §8 — MASTER DIAGNOSTIC RUNNER
+     ═══════════════════════════════════════════════════════════════════════ */
+
+  /**
+   * Run ALL 5 diagnostic rules on the given code.
+   * @param {string} code — Full BioScript source from the editor
+   * @returns {Array} Array of marker objects: { severity, startLine, endLine, message, source, code }
+   *   severity: 'error' | 'warning' | 'info'
+   */
+  function runDiagnostics(code) {
+    if (!code || typeof code !== 'string' || code.trim().length < 10) return [];
+
+    const blocks = parseBlocks(code);
+    const markers = [];
+
+    // Rule 1: GC% for synthesis
+    markers.push(...diagGCContent(blocks));
+
+    // Rule 2: Repeats (homopolymer, direct, inverted)
+    markers.push(...diagRepeats(blocks));
+
+    // Rule 3: Gibson Assembly overlap Tm
+    markers.push(...diagGibsonOverlaps(blocks));
+
+    // Rule 4: Plasmid size limits
+    markers.push(...diagPlasmidSize(blocks));
+
+    // Rule 5: Promoter-organism incompatibility
+    markers.push(...diagPromoterCompat(blocks));
+
+    // Bonus: scan global inline sequences
+    markers.push(...diagGlobalSequences(code));
+
+    // De-duplicate (same line + same code)
+    const seen = new Set();
+    return markers.filter(m => {
+      const key = `${m.startLine}:${m.code}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  /**
+   * Convert our diagnostic markers to Monaco marker format.
+   * @param {object} monaco — The window.monaco namespace
+   * @param {Array} markers — From runDiagnostics()
+   * @returns {Array} Monaco IMarkerData[]
+   */
+  function toMonacoMarkers(monaco, markers) {
+    const severityMap = {
+      'error':   monaco.MarkerSeverity.Error,
+      'warning': monaco.MarkerSeverity.Warning,
+      'info':    monaco.MarkerSeverity.Info,
+    };
+    return markers.map(m => ({
+      severity: severityMap[m.severity] || monaco.MarkerSeverity.Warning,
+      message: `[${m.source}] ${m.message}`,
+      startLineNumber: m.startLine,
+      startColumn: 1,
+      endLineNumber: m.endLine,
+      endColumn: 1000, // highlight full line
+      source: m.source,
+      code: m.code,
+    }));
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     §9 — PUBLIC API
+     ═══════════════════════════════════════════════════════════════════════ */
+  return {
+    runDiagnostics,
+    toMonacoMarkers,
+    calcTm_NN,
+    SYNTH_PROVIDERS,
+    PROMOTER_COMPAT,
+    ORGANISM_CLASS,
+    TRANSFORM_LIMITS,
+    parseBlocks,
+  };
+
+})();

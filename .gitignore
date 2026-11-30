@@ -66,6 +66,14 @@ temp/
 # ONNX models (too large for git)
 *.onnx
 
+# Desktop app: installed deps, staged third-party bundles, ProteinMPNN weights
+desktop/node_modules/
+desktop/src/vendor/*.js
+desktop/src/vendor/*.css
+desktop/src/vendor/monaco-editor/
+desktop/src/vendor/proteinmpnn/vanilla_model_weights/
+*.pt
+
 # Coverage
 coverage/
 .nyc_output/

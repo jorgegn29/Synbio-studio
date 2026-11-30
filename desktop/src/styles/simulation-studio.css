@@ -1,0 +1,33 @@
+.tool-panel-container.ss-host { color: #e9f3ff; background: #091521; container: simulation-studio / inline-size; }
+.main-content:has(.ss-host) > .bottom-panel { display: none; }
+.ss-shell { display:flex; flex-direction:column; min-height:0; flex:1; min-width:0; }
+.ss-header,.ss-actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:9px; }
+.ss-header { padding:14px 20px; border-bottom:1px solid #30465d; background:#101f30; }
+.ss-shell h1,.ss-shell h2,.ss-shell h3 { margin:5px 0 12px; color:#edf6ff; }
+.ss-shell small { color:#7de5d1; letter-spacing:.08em; }
+.ss-body { flex:1; min-height:0; overflow:auto; padding:20px; }
+.ss-hero { padding:20px; background:linear-gradient(110deg,#15363f,#17213c); border:1px solid #355768; border-radius:14px; }
+.ss-hero h1 { font-size:clamp(22px,3.2cqw,42px); }
+.ss-shell p { color:#b5c8da; line-height:1.6; }
+.ss-card,.ss-shell fieldset { min-width:0; border:1px solid #30465d; background:#102032; border-radius:10px; padding:16px; margin:14px 0; }
+.ss-shell legend { color:#81e2d0; padding:0 8px; }
+.ss-shell button,.ss-shell input,.ss-shell select { font:inherit; font-size:12px; color:#e9f3ff; background:#172b40; border:1px solid #456078; border-radius:6px; padding:8px 10px; min-width:0; }
+.ss-shell button { cursor:pointer; }
+.ss-shell button:hover { border-color:#7de5d1; }
+.ss-shell button:disabled { opacity:.45; cursor:default; }
+.ss-shell :is(input,select,button,summary):focus-visible { outline:2px solid #8aead8; outline-offset:2px; }
+.ss-shell .ss-primary { background:#82e5d1; color:#0d2830; font-weight:700; }
+.ss-actions { justify-content:flex-start; }
+.ss-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:12px; margin:16px 0; }
+.ss-fields label { display:flex; flex-direction:column; gap:6px; color:#bbcddd; font-size:12px; min-width:0; }
+.ss-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:12px 0; }
+.ss-metrics div { padding:12px; background:#182e42; border-radius:8px; }
+.ss-metrics b { display:block; font-size:22px; color:#8ce7d6; }
+.ss-metrics span { display:block; color:#bccdde; margin-top:6px; }
+.ss-chart { width:100%; display:block; min-height:150px; margin-top:15px; }
+.ss-chart text { fill:#aebfd2; font:11px ui-monospace,Consolas,monospace; }
+.ss-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.ss-sensitivity { display:grid; grid-template-columns:1fr 60px; gap:4px; margin:10px 0; }
+.ss-sensitivity meter { grid-column:1/-1; width:100%; accent-color:#7de5d1; }
+.ss-error { padding:10px; background:#482b3b; border:1px solid #d78092; border-radius:8px; }
+@container simulation-studio (max-width:650px) { .ss-columns { grid-template-columns:minmax(0,1fr); } .ss-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .ss-body { padding:10px; } }
