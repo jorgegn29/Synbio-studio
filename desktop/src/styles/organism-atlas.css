@@ -1,0 +1,38 @@
+.oa-heading { padding: 16px 0 12px; border-top: 1px solid #405056; }
+.oa-heading h3 { font-size: 23px; line-height: 1.25; margin: 6px 0; overflow-wrap: anywhere; letter-spacing: 0; }
+.oa-family { color: #91c8b8; font-size: 11px; text-transform: uppercase; letter-spacing: 0; }
+.oa-evidence { color: #a5b2b9; font-size: 11px; margin: 0; }
+.oa-toolbar { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; border-block: 1px solid #405056; padding: 12px 0; }
+.oa-toolbar label, .oa-inspector label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; min-width: 0; color: #c6d5d7; }
+.oa-toolbar select, .oa-inspector input[type=search] { max-width: 100%; padding: 6px; border: 1px solid #53636a; border-radius: 4px; color: #eef2f3; background: #243037; }
+.oa-toolbar > button, .oa-edit-controls > button { width: 32px; height: 32px; flex: 0 0 32px; border: 1px solid #53636a; border-radius: 4px; color: #e7edef; background: #26353a; cursor: pointer; font-size: 19px; }
+.oa-toolbar button:hover, .oa-edit-controls button:hover { background: #43625d; }
+.oa-toolbar button:disabled { opacity: .35; cursor: default; }
+.oa-toolbar .oa-slider { width: 115px; display: grid; grid-template-columns: 1fr 30px; }
+.oa-slider input { width: 100%; min-width: 0; accent-color: #87c9b1; grid-column: 1; grid-row: 2; }
+.oa-slider output { color: #e3b485; grid-column: 2; grid-row: 2; text-align: right; font-variant-numeric: tabular-nums; }
+.oa-toggle { flex-direction: row !important; align-items: center; align-self: center; }
+.oa-layout { display: grid; grid-template-columns: minmax(0, 1fr) 254px; border-bottom: 1px solid #405056; }
+.oa-scene { position: relative; min-width: 0; height: 620px; background: #182327; overflow: hidden; touch-action: none; }
+.oa-scene > canvas { width: 100%; height: 100%; display: block; }
+.oa-inspector { min-width: 0; padding: 12px; background: #202a30; border-left: 1px solid #405056; height: 620px; overflow-y: auto; box-sizing: border-box; }
+.oa-inventory { max-height: 225px; overflow: auto; margin: 10px 0; }
+.oa-inventory button { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; background: transparent; color: #d9e3e5; padding: 8px 5px; border: 0; border-bottom: 1px solid #34464c; cursor: pointer; font-size: 11px; line-height: 1.3; }
+.oa-inventory button[aria-selected=true] { background: #365c57; color: #fff; }
+.oa-inventory button[hidden], .oa-edit-controls[hidden], .oa-markers button[hidden] { display: none; }
+.oa-is-hidden { opacity: .45; }
+.oa-swatch { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 9px; }
+.oa-detail h4 { font-size: 14px; margin: 12px 0 6px; }
+.oa-detail p { font-size: 11px; line-height: 1.5; color: #c0d0d5; }
+.oa-edit-controls { display: flex; flex-wrap: wrap; gap: 10px; }
+.oa-edit-controls .oa-slider { display: grid; grid-template-columns: 1fr 32px; width: 100%; }
+.oa-edit-controls input[type=color] { width: 44px; height: 26px; border: 0; padding: 0; background: transparent; }
+.oa-markers { position: absolute; inset: 0; pointer-events: none; }
+.oa-markers button { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 1px solid #c8dfd9; background: #263c3be8; color: #fff; font-size: 10px; cursor: pointer; pointer-events: auto; font-variant-numeric: tabular-nums; }
+.oa-markers button[aria-pressed=true] { background: #efc688; color: #17252a; border-color: #efc688; z-index: 2; }
+.oa-selected-label { position: absolute; bottom: 14px; left: 14px; right: 14px; color: #e0eded; font-size: 12px; text-align: center; pointer-events: none; text-shadow: 0 1px 3px #000; }
+.oa-status { margin: 8px 0; color: #a9c3c3; font-size: 11px; }
+.atlas-organism-notes > label, .atlas-organism-notes .atlas-points-list { display: none; }
+.atlas-organism-notes .atlas-points-body { grid-template-columns: minmax(0, 1fr); }
+@media(max-width: 1050px) { .oa-layout { grid-template-columns: minmax(0, 1fr); } .oa-inspector { border-left: 0; border-top: 1px solid #405056; height: auto; max-height: 540px; } .oa-scene { height: 540px; } .oa-inventory { max-height: 160px; } }
+@media(max-width: 600px) { .oa-scene { height: 420px; } .oa-heading h3 { font-size: 19px; } .oa-toolbar { gap: 8px; } .oa-toolbar .oa-slider { width: 104px; } }

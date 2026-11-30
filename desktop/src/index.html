@@ -1,0 +1,3064 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- ═══ Content Security Policy ═══════════════════════════════════════════
+     Electron uses its IPC network bridge. The browser view also permits
+     direct requests to the listed Fold providers, subject to provider CORS.
+     The main process applies its own policy through onHeadersReceived.
+     'unsafe-inline' + 'unsafe-eval' required by Monaco Editor. ═══════════ -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://files.rcsb.org https://data.rcsb.org https://rest.uniprot.org https://alphafold.ebi.ac.uk https://api.esmatlas.com https://api.platform.opentargets.org https://www.ebi.ac.uk; worker-src 'self' blob:; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';">
+<title>SynBio Studio</title>
+<link rel="stylesheet" href="styles/main.css">
+<link rel="stylesheet" href="styles/program-map.css">
+<link rel="stylesheet" href="styles/fold-studio.css">
+<link rel="stylesheet" href="styles/protein-design.css">
+<link rel="stylesheet" href="styles/construct-forensics.css">
+<link rel="stylesheet" href="styles/simulation-studio.css">
+<link rel="stylesheet" href="styles/cellforge.css">
+<link rel="stylesheet" href="styles/cellforge-continuum.css">
+<link rel="stylesheet" href="styles/systems-foundry.css">
+<link rel="stylesheet" href="styles/systems-foundry-control.css">
+<link rel="stylesheet" href="styles/host-circuit.css">
+<link rel="stylesheet" href="styles/translational-evidence.css">
+<link rel="stylesheet" href="styles/dna-theme.css">
+<link rel="stylesheet" href="styles/circuit-canvas.css">
+<link rel="stylesheet" href="styles/circuit-construct-3d.css">
+<link rel="stylesheet" href="styles/organism-atlas.css">
+<link rel="stylesheet" href="vendor/xterm.css">
+</head>
+<body>
+
+<!-- ═══════════════════ TITLE BAR ═══════════════════ -->
+<div class="titlebar" id="titlebar">
+  <div class="titlebar-drag">
+    <div class="titlebar-icon">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+        <path d="M8 3c0 4 8 5 8 9s-8 5-8 9" stroke="#3fb950" stroke-width="2" stroke-linecap="round"/>
+        <path d="M16 3c0 4-8 5-8 9s8 5 8 9" stroke="#58a6ff" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <span class="titlebar-title" id="titlebarTitle">SynBio Studio</span>
+    <span class="titlebar-authority is-pending" id="titlebarAuthority" title="Estado del Mapa Vivo central">◎ Mapa pendiente</span>
+  </div>
+  <div class="titlebar-tabs" id="tabBar">
+    <!-- Tabs will be inserted here dynamically -->
+  </div>
+  <div class="titlebar-actions">
+    <button class="titlebar-action-btn code-workbench" id="titlebarCodeWorkbenchBtn" title="Abrir Mapa Vivo del Programa">Mapa Vivo</button>
+    <button class="titlebar-action-btn" id="titlebarNewBioBtn" title="Nuevo archivo BioScript">＋ BioScript</button>
+    <button class="titlebar-action-btn secondary" id="titlebarOpenFileBtn" title="Abrir archivo">Abrir</button>
+  </div>
+</div>
+
+<!-- ═══════════════════ MAIN LAYOUT ═══════════════════ -->
+<div class="app-container">
+
+  <!-- ── ACTIVITY BAR (leftmost icon strip) ── -->
+  <div class="activity-bar" id="activityBar">
+    <div class="activity-icon active" data-panel="explorer" title="SynBio Explorer (Ctrl+Shift+E)">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 3c0 4 8 5 8 9s-8 5-8 9" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M16 3c0 4-8 5-8 9s8 5 8 9" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="program-map" title="Mapa Vivo del Programa">
+      <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="5" cy="7" r="2.4" stroke="currentColor" stroke-width="1.7" fill="none"/><circle cx="12" cy="17" r="2.4" stroke="currentColor" stroke-width="1.7" fill="none"/><circle cx="19" cy="7" r="2.4" stroke="currentColor" stroke-width="1.7" fill="none"/><path d="M7 8.5l3.2 5.2M17 8.5l-3.2 5.2M7.4 7h9.2" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="workflows" title="Workflows guiados por tarea">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3l7 4v5c0 4.5-2.8 7.9-7 9-4.2-1.1-7-4.5-7-9V7l7-4z" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M12 8l2 4h-4l2-4z" fill="currentColor"/><path d="M12 12v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="search" title="Buscar (Ctrl+Shift+F)">
+      <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="11" cy="11" r="6" stroke="currentColor" stroke-width="2" fill="none"/><line x1="16" y1="16" x2="20" y2="20" stroke="currentColor" stroke-width="2"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="parts" title="Biblioteca de Partes">
+      <svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" fill="none"/><rect x="14" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" fill="none"/><rect x="3" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" fill="none"/><rect x="14" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="simulation" title="Simulación">
+      <svg viewBox="0 0 24 24" width="20" height="20"><polygon points="6,3 20,12 6,21" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="canvas" title="Diseñador de Circuitos (Canvas)">
+      <svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="6" width="6" height="12" rx="1" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M9 12h3m3 0h3" stroke="currentColor" stroke-width="1.5"/><polygon points="15,7 21,12 15,17" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="experiments" title="Lab Run Center · Experimentos del día">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 3h6v4l4 9a3 3 0 0 1-2.7 4.3H7.7A3 3 0 0 1 5 16l4-9V3z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/><line x1="9" y1="3" x2="15" y2="3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="11" cy="14" r="1" fill="currentColor"/><circle cx="14" cy="16" r="0.8" fill="currentColor"/><circle cx="10" cy="17" r="0.7" fill="currentColor"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="results" title="Resultados · CSV/FCS, QC y ranking">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 19V5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4 19h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="7" y="11" width="3" height="5" rx="1" stroke="currentColor" stroke-width="1.5" fill="none"/><rect x="12" y="8" width="3" height="8" rx="1" stroke="currentColor" stroke-width="1.5" fill="none"/><rect x="17" y="5" width="3" height="11" rx="1" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M7 8l3-2 3 1 5-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <button class="activity-icon" data-panel="systems-foundry" type="button" title="Systems Foundry · Ingeniería de sistemas ejecutables" aria-label="Systems Foundry">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="9" y="15" width="6" height="6" rx="1"/><path d="M9 6h6M6 9v3h6v3m6-6v3h-6"/></svg>
+    </button>
+    <button class="activity-icon" data-panel="cellforge" type="button" title="CellForge · De la proteína al comportamiento celular" aria-label="CellForge">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 12 5-7 8 2 3 5-5 7-8-2-3-5Zm5-7 6 14M4 12l13-5M7 17l13-5"/><circle cx="4" cy="12" r="2"/><circle cx="17" cy="7" r="2"/><circle cx="15" cy="19" r="2"/></svg>
+    </button>
+    <button class="activity-icon" data-panel="construct-forensics" type="button" title="Construct Forensics · Diseño vs. ADN observado" aria-label="Construct Forensics">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 5h18M3 19h18M6 5v5m0 4v5M18 5v5m0 4v5M11 5l4 5m-6 4l4 5"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+    <div class="activity-icon" data-panel="translational" title="Atlas Translacional · Validación de hipótesis">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 18c2.4-4.2 4.7-6.3 7-6.3s4.6 2.1 7 6.3" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M6 6h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 9h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" opacity=".55"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="chassis-studio" title="Chassis Studio · Ambiental / industrial">
+      <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="8" cy="12" r="3.2" stroke="currentColor" stroke-width="1.7" fill="none"/><circle cx="16" cy="8.5" r="2.6" stroke="currentColor" stroke-width="1.7" fill="none"/><circle cx="16.5" cy="16" r="2.4" stroke="currentColor" stroke-width="1.7" fill="none"/><path d="M11 12h2.4M14.2 10.2l1.1 3.4M13.4 14.7l-2.2-1.4" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="fold-studio" title="Fold Studio Core · Estructuras 3D, residuos y contactos">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 6c3-2 5 2 7 0s4-2 7 0" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round"/><path d="M19 6c1.5 3-2.5 4.5-1 7.5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round"/><path d="M18 13.5c-3 2-5-2-7 0s-4 2-6 .5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round"/><path d="M5 14c-1.5 2.5 1.5 4 4 4h6" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round"/><circle cx="5" cy="6" r="1.4" fill="currentColor"/><circle cx="15.5" cy="18" r="1.4" fill="currentColor"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="protein-design" title="Protein Design Studio · Diseño local con ProteinMPNN">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18 9 8l5 5 6-8M9 8l2 12m3-7 5 6"/><circle cx="4" cy="18" r="1.6" fill="var(--bg-primary)"/><circle cx="9" cy="8" r="2.2" fill="var(--bg-primary)"/><circle cx="14" cy="13" r="2.2" fill="var(--bg-primary)"/><circle cx="20" cy="5" r="1.6" fill="var(--bg-primary)"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="safety" title="Bioseguridad">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 2L3 7v5c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="tutorials" title="Tutoriales y Documentación">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" stroke="currentColor" stroke-width="2" fill="none"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" stroke="currentColor" stroke-width="2" fill="none"/><line x1="9" y1="7" x2="17" y2="7" stroke="currentColor" stroke-width="1.5"/><line x1="9" y1="11" x2="15" y2="11" stroke="currentColor" stroke-width="1.5"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="diff" title="Diff/Merge Biológico">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 3v6l6 3 6-3V3" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/><path d="M6 21v-6l6-3 6 3v6" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/><circle cx="6" cy="12" r="1.5" fill="currentColor"/><circle cx="18" cy="12" r="1.5" fill="currentColor"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="bookmarks" title="Bookmarks & Navegación">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 2h12a1 1 0 0 1 1 1v18l-7-4-7 4V3a1 1 0 0 1 1-1z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/><line x1="9" y1="8" x2="15" y2="8" stroke="currentColor" stroke-width="1.5"/><line x1="9" y1="12" x2="13" y2="12" stroke="currentColor" stroke-width="1.5"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="outline" title="Outline Biológico (Ctrl+Shift+O)">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 6h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M4 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M10 6h8l2 3-2 3H10z" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round"/><path d="M11 12h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="20" cy="12" r="1.5" fill="currentColor"/><path d="M12 18h4l2-2" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="activity-icon" data-panel="scm" title="Control de Versiones Git (Ctrl+Shift+G)">
+      <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="6" r="2.5" stroke="currentColor" stroke-width="1.8" fill="none"/><circle cx="6" cy="18" r="2.5" stroke="currentColor" stroke-width="1.8" fill="none"/><circle cx="18" cy="18" r="2.5" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M12 8.5v3.5l-4.5 3.5M12 12l4.5 3.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="activity-spacer"></div>
+    <div class="activity-icon" data-panel="settings" title="Configuración">
+      <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" fill="none"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>
+    </div>
+  </div>
+
+  <!-- ── SIDEBAR PANEL ── -->
+  <div class="sidebar" id="sidebar">
+    <!-- EXPLORER PANEL -->
+    <div class="sidebar-panel active" id="panel-explorer">
+      <div class="sidebar-header">
+        <span>SYNBIO EXPLORER</span>
+        <button class="sidebar-action" id="newBioScriptExplorerBtn" title="Nuevo archivo BioScript">＋</button>
+        <button class="sidebar-action" id="refreshExplorerBtn" title="Refresh">↻</button>
+      </div>
+      <div class="sidebar-content" id="explorerContent">
+        <!-- Project Info Panel (managed by ProjectEngine) -->
+        <div class="tree-section">
+          <div class="tree-section-header open">
+            <span class="chevron">▾</span> 🧬 PROYECTO SYNBIO
+          </div>
+          <div class="tree-section-body" id="projectInfoPanel">
+            <!-- ProjectEngine renders here -->
+          </div>
+        </div>
+        <!-- Workspace Multi-Proyecto Section -->
+        <div class="tree-section">
+          <div class="tree-section-header">
+            <span class="chevron">▸</span> 📦 WORKSPACE MULTI-PROYECTO
+          </div>
+          <div class="tree-section-body collapsed" id="workspacePanel">
+            <!-- SynBioWorkspace engine renders here -->
+          </div>
+        </div>
+        <div class="tree-section">
+          <div class="tree-section-header">
+            <span class="chevron">▸</span> ARCHIVOS
+          </div>
+          <div class="tree-section-body collapsed" id="projectTree">
+            <div class="tree-empty">Abrir carpeta para ver archivos...</div>
+          </div>
+        </div>
+        <div class="tree-section">
+          <div class="tree-section-header open">
+            <span class="chevron">▾</span> HERRAMIENTAS (55+)
+          </div>
+          <div class="tree-section-body" id="toolboxTree"></div>
+        </div>
+        <div class="tree-section">
+          <div class="tree-section-header">
+            <span class="chevron">▸</span> ORGANISMOS & CHASSIS
+          </div>
+          <div class="tree-section-body collapsed" id="organismsTree"></div>
+        </div>
+        <div class="tree-section">
+          <div class="tree-section-header">
+            <span class="chevron">▸</span> LITERATURA (50+ papers)
+          </div>
+          <div class="tree-section-body collapsed" id="literatureTree"></div>
+        </div>
+        <div class="tree-section">
+          <div class="tree-section-header">
+            <span class="chevron">▸</span> 🌐 RECURSOS EXTERNOS
+          </div>
+          <div class="tree-section-body collapsed" id="externalResourcesTree"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PROGRAM MAP / LIVING PROGRAM WORKBENCH -->
+    <div class="sidebar-panel" id="panel-program-map">
+      <div class="sidebar-header">
+        <span>MAPA VIVO</span>
+        <button class="sidebar-action" data-program-map-open="sidebar-header" title="Abrir entorno central">↗</button>
+      </div>
+      <div class="sidebar-content" id="programMapSidebarContent">
+        <div class="program-map-launcher">
+          <div class="pm-section-kicker">Autoridad central</div>
+          <strong>Mapa Vivo del Programa</strong>
+          <p>Grafo operativo para hipotesis, constructos, variantes, simulaciones, datasets, protocolos, riesgos, aprobaciones y decisiones.</p>
+          <button type="button" class="pm-btn primary" data-program-map-open="sidebar-launcher">Abrir workbench</button>
+          <button type="button" class="pm-btn" data-program-map-sync>Capturar activo del Studio</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- WORKFLOWS PANEL -->
+    <div class="sidebar-panel" id="panel-workflows">
+      <div class="sidebar-header"><span>WORKFLOWS GUIADOS</span></div>
+      <div class="sidebar-content" id="workflowsContent"></div>
+    </div>
+
+    <!-- EXPERIMENTS / LAB RUN CENTER PANEL -->
+    <div class="sidebar-panel" id="panel-experiments">
+      <div class="sidebar-header"><span>LAB RUN CENTER</span></div>
+      <div class="sidebar-content" id="experimentsContent"></div>
+    </div>
+
+    <!-- RESULTS HUB PANEL -->
+    <div class="sidebar-panel" id="panel-results">
+      <div class="sidebar-header"><span>RESULTADOS</span></div>
+      <div class="sidebar-content" id="resultsContent"></div>
+    </div>
+
+    <!-- TRANSLATIONAL RESEARCH LAUNCHER -->
+    <div class="sidebar-panel" id="panel-translational">
+      <div class="sidebar-header">
+        <span>ATLAS WORKBENCH</span>
+        <button class="sidebar-action" id="translationalRefreshBtn" title="Abrir entorno central">↗</button>
+      </div>
+      <div class="sidebar-content translational-launcher" id="translationalLauncherContent">
+        <div class="trans-launcher-card">
+          <strong>Entorno central de investigación</strong>
+          <span>El Atlas Translacional no se usa como vista lateral: abre un workbench completo para hipótesis, datasets, escenarios, decisión y exportación.</span>
+          <button type="button" class="trans-btn primary" id="translationalWorkbenchOpenBtn">Abrir Atlas Workbench</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHASSIS STUDIO LAUNCHER -->
+    <div class="sidebar-panel" id="panel-chassis-studio">
+      <div class="sidebar-header">
+        <span>CHASSIS STUDIO</span>
+        <button class="sidebar-action" id="chassisStudioRefreshBtn" title="Abrir Chassis Studio">↗</button>
+      </div>
+      <div class="sidebar-content translational-launcher" id="chassisStudioLauncherContent">
+        <div class="trans-launcher-card chassis-launcher-card">
+          <strong>Chasis ambiental / industrial</strong>
+          <span>Workbench de superficie, adhesión, pieles bacterianas y consorcios. Célula → biofilm → consorcio. Conceptual-prelab: no liberación ni killing.</span>
+          <button type="button" class="trans-btn primary" id="chassisStudioOpenBtn">Abrir Chassis Studio</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-panel" id="panel-fold-studio">
+      <div class="sidebar-header"><span>FOLD STUDIO CORE</span></div>
+      <div class="sidebar-content translational-launcher">
+        <div class="trans-launcher-card">
+          <strong>Exploración de estructuras</strong>
+          <span>Abre un PDB local o resuelve una entrada pública para inspeccionar residuos, contactos y distancias en 3D.</span>
+          <button type="button" class="trans-btn primary" onclick="window.FoldStudioWorkbench?.open()">Abrir Fold Studio</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SEARCH PANEL -->
+    <div class="sidebar-panel" id="panel-search">
+      <div class="sidebar-header"><span>BUSCAR</span></div>
+      <div class="sidebar-content" style="display:flex;flex-direction:column;gap:12px;padding:12px;overflow-y:auto;min-height:0;">
+        <section style="border:1px solid #30363d;border-radius:16px;padding:14px;background:linear-gradient(180deg, rgba(17,24,39,0.98), rgba(13,17,23,0.98));display:grid;gap:12px;">
+          <div>
+            <div style="font-size:15px;font-weight:800;color:#f0f6fc;">Búsqueda biológica y semántica</div>
+            <div style="font-size:12px;color:#8b949e;line-height:1.5;margin-top:4px;">Busca partes, organismos, reporters, marcadores, fuerza, BSL y módulos de circuito. El panel conecta resultados con editor, canvas y parts library.</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" class="search-input" placeholder="Busca pLac, reporter GFP, E. coli, BSL-1, toggle, kill switch..." id="searchInput" style="width:auto;flex:1;margin:0;">
+            <button id="searchRunBtn" style="border:1px solid rgba(31,111,235,0.45);background:rgba(31,111,235,0.16);color:#79c0ff;border-radius:10px;padding:8px 12px;font-size:12px;font-weight:700;cursor:pointer;">Analizar</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
+            <select id="searchDomain" style="border:1px solid #30363d;border-radius:10px;background:#0d1117;color:#e6edf3;padding:9px 10px;font-size:12px;">
+              <option value="all">Dominio: todo</option>
+              <option value="parts">Solo partes</option>
+              <option value="circuits">Solo circuitos y módulos</option>
+              <option value="files">Solo workspace</option>
+            </select>
+            <select id="searchBioType" style="border:1px solid #30363d;border-radius:10px;background:#0d1117;color:#e6edf3;padding:9px 10px;font-size:12px;">
+              <option value="any">Tipo: cualquiera</option>
+              <option value="promoter">Promoter</option>
+              <option value="rbs">RBS</option>
+              <option value="cds">CDS / gene</option>
+              <option value="protein">Protein / regulator</option>
+              <option value="terminator">Terminator</option>
+              <option value="origin">Origin</option>
+              <option value="reporter">Reporter</option>
+              <option value="marker">Selection marker</option>
+              <option value="crispr">CRISPR</option>
+            </select>
+            <input id="searchOrganism" type="text" placeholder="Organismo o chasis: E. coli, mammalian, Vibrio..." style="border:1px solid #30363d;border-radius:10px;background:#0d1117;color:#e6edf3;padding:9px 10px;font-size:12px;outline:none;">
+            <select id="searchStrength" style="border:1px solid #30363d;border-radius:10px;background:#0d1117;color:#e6edf3;padding:9px 10px;font-size:12px;">
+              <option value="any">Fuerza: cualquiera</option>
+              <option value="high">Alta</option>
+              <option value="medium">Media</option>
+              <option value="low">Baja</option>
+            </select>
+            <select id="searchBsl" style="border:1px solid #30363d;border-radius:10px;background:#0d1117;color:#e6edf3;padding:9px 10px;font-size:12px;">
+              <option value="any">Bioseguridad: cualquiera</option>
+              <option value="BSL-1">BSL-1</option>
+              <option value="BSL-2">BSL-2</option>
+              <option value="BSL-3">BSL-3</option>
+              <option value="BSL-4">BSL-4</option>
+            </select>
+            <button id="searchResetBtn" style="border:1px solid #30363d;background:#161b22;color:#8b949e;border-radius:10px;padding:9px 10px;font-size:12px;font-weight:600;cursor:pointer;">Reset filtros</button>
+          </div>
+          <div id="searchTraitBar" style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button data-search-trait="reporter" style="border:1px solid #30363d;background:#11151b;color:#c9d1d9;border-radius:999px;padding:7px 10px;font-size:11px;font-weight:700;cursor:pointer;">Reporter</button>
+            <button data-search-trait="marker" style="border:1px solid #30363d;background:#11151b;color:#c9d1d9;border-radius:999px;padding:7px 10px;font-size:11px;font-weight:700;cursor:pointer;">Marker</button>
+            <button data-search-trait="inducible" style="border:1px solid #30363d;background:#11151b;color:#c9d1d9;border-radius:999px;padding:7px 10px;font-size:11px;font-weight:700;cursor:pointer;">Inducible</button>
+            <button data-search-trait="sensor" style="border:1px solid #30363d;background:#11151b;color:#c9d1d9;border-radius:999px;padding:7px 10px;font-size:11px;font-weight:700;cursor:pointer;">Sensor</button>
+            <button data-search-trait="crispr" style="border:1px solid #30363d;background:#11151b;color:#c9d1d9;border-radius:999px;padding:7px 10px;font-size:11px;font-weight:700;cursor:pointer;">CRISPR</button>
+            <button data-search-trait="safety" style="border:1px solid #30363d;background:#11151b;color:#c9d1d9;border-radius:999px;padding:7px 10px;font-size:11px;font-weight:700;cursor:pointer;">Safety</button>
+          </div>
+        </section>
+        <div id="searchSummary" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;"></div>
+        <div id="searchResults" class="search-results"></div>
+      </div>
+    </div>
+
+    <!-- PARTS LIBRARY PANEL -->
+    <div class="sidebar-panel" id="panel-parts">
+      <div class="sidebar-header"><span>BIBLIOTECA DE PARTES (150+)</span></div>
+      <div class="sidebar-content" id="partsContent"></div>
+    </div>
+
+    <!-- SIMULATION PANEL -->
+    <div class="sidebar-panel" id="panel-simulation">
+      <div class="sidebar-header">
+        <span>SIMULACIÓN & DIGITAL TWIN</span>
+        <button class="sidebar-action" id="simRefreshBtn" title="Refresh">↻</button>
+      </div>
+      <div class="sidebar-content" id="simulationContent">
+
+        <!-- ── Live Circuit Status ── -->
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simCircuit">
+            <span class="chevron">▾</span> CIRCUITO EN VIVO
+            <span class="sim-status-dot" id="simCircuitDot"></span>
+          </div>
+          <div class="sim-section-body" id="simCircuit">
+            <div class="sim-circuit-diagram" id="simCircuitDiagram">
+              <div class="sim-circuit-placeholder">
+                <div class="sim-dna-helix">
+                  <div class="sim-helix-strand s1"></div>
+                  <div class="sim-helix-strand s2"></div>
+                </div>
+                <span class="sim-placeholder-text">Abre un archivo .bio para visualizar</span>
+              </div>
+            </div>
+            <div class="sim-circuit-parts" id="simCircuitParts"></div>
+          </div>
+        </div>
+
+        <!-- ── Quick Simulation ── -->
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simQuick">
+            <span class="chevron">▾</span> SIMULACIÓN RÁPIDA
+          </div>
+          <div class="sim-section-body" id="simQuick">
+            <div class="sim-quick-grid">
+              <button class="sim-action-card" data-sim="ode" title="Trayectoria determinística del circuito (ODE)">
+                <div class="sim-card-icon">∂</div>
+                <div class="sim-card-label">Expresión (ODE)</div>
+                <div class="sim-card-sub">mRNA / proteína en el tiempo</div>
+              </button>
+              <button class="sim-action-card" data-sim="ssa" title="Ruido célula a célula con Gillespie SSA">
+                <div class="sim-card-icon">🎲</div>
+                <div class="sim-card-label">Ruido celular (SSA)</div>
+                <div class="sim-card-sub">Réplicas estocásticas + CV</div>
+              </button>
+              <button class="sim-action-card" data-sim="dose" title="Curva dosis-respuesta frente a inductor">
+                <div class="sim-card-icon">📈</div>
+                <div class="sim-card-label">Dosis-respuesta</div>
+                <div class="sim-card-sub">EC50 / Hill / saturación</div>
+              </button>
+              <button class="sim-action-card" data-sim="sensitivity" title="Qué parámetro limita la expresión">
+                <div class="sim-card-icon">🎛️</div>
+                <div class="sim-card-label">Sensibilidad</div>
+                <div class="sim-card-sub">Cuellos de botella del diseño</div>
+              </button>
+              <button class="sim-action-card" data-sim="steady" title="Puntos de equilibrio y estabilidad">
+                <div class="sim-card-icon">⚖️</div>
+                <div class="sim-card-label">Equilibrio</div>
+                <div class="sim-card-sub">Steady-state y biestabilidad</div>
+              </button>
+              <button class="sim-action-card" data-sim="fba" title="Viabilidad metabólica del chasis">
+                <div class="sim-card-icon">🧫</div>
+                <div class="sim-card-label">Viabilidad (FBA)</div>
+                <div class="sim-card-sub">Biomasa y flujos dominantes</div>
+              </button>
+              <button class="sim-action-card" data-sim="robustness" title="Robustez ante incertidumbre de parámetros">
+                <div class="sim-card-icon">◇</div>
+                <div class="sim-card-label">Robustez</div>
+                <div class="sim-card-sub">Monte Carlo + ventana operativa</div>
+              </button>
+              <button class="sim-action-card" data-sim="burden" title="Carga celular, coste traduccional y crecimiento esperado">
+                <div class="sim-card-icon">μ</div>
+                <div class="sim-card-label">Carga celular</div>
+                <div class="sim-card-sub">Burden, toxicidad y doubling time</div>
+              </button>
+              <button class="sim-action-card" data-sim="fit" title="Ajuste contra datos reales del Plate Reader o de la cabina">
+                <div class="sim-card-icon">χ²</div>
+                <div class="sim-card-label">Ajuste a datos</div>
+                <div class="sim-card-sub">RMSE, escala y sesgo</div>
+              </button>
+              <button class="sim-action-card" data-sim="optimize" title="Busca combinaciones promotor/RBS que cumplan target, burden y tiempo de respuesta">
+                <div class="sim-card-icon">◎</div>
+                <div class="sim-card-label">Optimizar diseño</div>
+                <div class="sim-card-sub">Sweep promotor/RBS + ranking</div>
+              </button>
+            </div>
+            <div class="sim-quick-workbench" id="simQuickWorkbench">
+              <div class="sim-quick-workbench-head">
+                <div>
+                  <div class="sim-quick-title">Banco de simulación</div>
+                  <div class="sim-quick-subtitle">Responde preguntas concretas de diseño: ¿cuánto expresa?, ¿con qué ruido?, ¿responde a inductor?, ¿dónde está el cuello de botella?</div>
+                </div>
+                <label class="sim-quick-field compact">
+                  <span class="sim-quick-label">Pregunta de diseño</span>
+                  <select id="simQuickPreset" class="sim-quick-input">
+                    <option value="express-check">¿Se expresa bien mi circuito? (ODE 6h)</option>
+                    <option value="cell-noise">¿Cuánto ruido célula a célula? (SSA 24 réplicas)</option>
+                    <option value="inducer-curve">¿Responde al inductor? (dosis-respuesta)</option>
+                    <option value="bottleneck">¿Cuál es el cuello de botella? (sensibilidad)</option>
+                    <option value="equilibrium">¿Está en equilibrio estable? (steady-state)</option>
+                    <option value="metabolic-viability">¿Es viable en el chasis? (FBA E. coli core)</option>
+                    <option value="robustness-gate">¿Aguanta incertidumbre? (robustez + ventana)</option>
+                    <option value="design-tuning">¿Qué promotor/RBS debería usar? (optimización rápida)</option>
+                    <option value="cell-burden">¿Sobrecarga la célula? (burden + crecimiento)</option>
+                    <option value="data-fit">¿Encaja con mis datos? (Plate Reader / CSV)</option>
+                    <option value="long-run">Corrida larga 24 h (estabilidad a largo plazo)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="sim-quick-context" id="simQuickContext"></div>
+              <div class="sim-quick-config-grid">
+                <label class="sim-quick-field">
+                  <span class="sim-quick-label">Herramienta</span>
+                  <select id="simQuickMethod" class="sim-quick-input">
+                    <option value="ode" selected>Expresión (ODE)</option>
+                    <option value="ssa">Ruido celular (SSA)</option>
+                    <option value="dose">Dosis-respuesta</option>
+                    <option value="sensitivity">Sensibilidad paramétrica</option>
+                    <option value="steady">Equilibrio / steady-state</option>
+                    <option value="fba">Viabilidad metabólica (FBA)</option>
+                    <option value="robustness">Robustez / ventana operativa</option>
+                    <option value="optimize">Optimización promotor/RBS</option>
+                    <option value="burden">Carga celular / crecimiento</option>
+                    <option value="fit">Ajuste a datos reales</option>
+                  </select>
+                </label>
+                <label class="sim-quick-field">
+                  <span class="sim-quick-label">Horizonte (min)</span>
+                  <input id="simQuickTMax" class="sim-quick-input" type="number" min="10" step="30" value="360" title="Duración simulada; 60 min ≈ 1 h de cultivo">
+                </label>
+                <label class="sim-quick-field">
+                  <span class="sim-quick-label">Réplicas SSA</span>
+                  <input id="simQuickReplicas" class="sim-quick-input" type="number" min="1" step="1" value="12" title="Número de células simuladas para estimar ruido y CV">
+                </label>
+                <label class="sim-quick-field">
+                  <span class="sim-quick-label">Target reportero (nM)</span>
+                  <input id="simQuickTarget" class="sim-quick-input" type="number" min="0" step="10" value="500" title="Nivel de proteína deseado para el veredicto go/no-go">
+                </label>
+                <label class="sim-quick-field">
+                  <span class="sim-quick-label">Inductor máx (nM)</span>
+                  <input id="simQuickInducer" class="sim-quick-input" type="number" min="1" step="10" value="1000" title="Concentración máxima de inductor para la curva dosis-respuesta">
+                </label>
+                <label class="sim-quick-field">
+                  <span class="sim-quick-label">Objetivo FBA</span>
+                  <input id="simQuickObjective" class="sim-quick-input" type="text" value="BIOMASS_Ecoli_core_w_GAM" title="Reacción objetivo para la optimización FBA">
+                </label>
+                <label class="sim-quick-field">
+                  <span class="sim-quick-label">Variación (%)</span>
+                  <input id="simQuickVariation" class="sim-quick-input" type="number" min="1" max="80" step="5" value="20" title="Perturbación de parámetros para robustez, sensibilidad y ventana operativa">
+                </label>
+                <label class="sim-quick-field">
+                  <span class="sim-quick-label">Carga máx. (%)</span>
+                  <input id="simQuickBurden" class="sim-quick-input" type="number" min="1" max="90" step="5" value="30" title="Umbral de carga celular aceptable para el veredicto de burden">
+                </label>
+              </div>
+              <div class="sim-quick-actionbar">
+                <div class="sim-quick-buttons">
+                  <button class="sim-debug-btn primary" id="simQuickRunBtn" title="Ejecuta la herramienta seleccionada sobre el circuito del editor">Ejecutar análisis</button>
+                  <button class="sim-debug-btn" id="simQuickCompareBtn" title="Compara trayectoria media (ODE) con dispersión célula a célula (SSA)">ODE vs SSA</button>
+                  <button class="sim-debug-btn" id="simQuickExportCsvBtn" title="Exporta los datos numéricos a CSV listo para Excel / Prism / R">Exportar CSV</button>
+                  <button class="sim-debug-btn" id="simQuickExportBtn" title="Exporta el resultado completo con metadatos en JSON reproducible">Exportar JSON</button>
+                  <button class="sim-debug-btn" id="simQuickCopyBtn" title="Copia un resumen en texto listo para pegar en cuaderno de laboratorio">Copiar resumen</button>
+                </div>
+              </div>
+              <div class="sim-quick-bridgebar" id="simQuickBridgebar">
+                <button class="sim-quick-bridge-btn" id="simQuickDesignerBtn" title="Abre el Circuit Designer y sincroniza el diseño activo antes de simular">Diseñador</button>
+                <button class="sim-quick-bridge-btn" id="simQuickExplorerBtn" title="Abre SynBio Explorer en modo análisis con el resultado rápido como contexto">SynBio Explorer</button>
+                <button class="sim-quick-bridge-btn" id="simQuickOptimizerBtn" title="Abre el optimizador avanzado con el último resultado y el circuito activo">Optimizador</button>
+                <button class="sim-quick-bridge-btn" id="simQuickDecisionBtn" title="Copia criterios y ejecuta la Cabina GO/NO-GO con la corrida actual">Cabina GO/NO-GO</button>
+                <button class="sim-quick-bridge-btn" id="simQuickDebugBtn" title="Abre el biological debugger con el circuito activo">Debugger</button>
+                <button class="sim-quick-bridge-btn" id="simQuickPythonBtn" title="Abre el Python API Engine en la herramienta científica más relacionada">Python Engine</button>
+                <button class="sim-quick-bridge-btn" id="simQuickPlateBtn" title="Importa o revisa lecturas reales de Plate Reader/qPCR">Plate Reader</button>
+                <button class="sim-quick-bridge-btn" id="simQuickProtocolBtn" title="Abre Protocol Generator con el diseño activo y el último resultado como contexto">Protocolo</button>
+              </div>
+              <div class="sim-quick-status" id="simQuickStatus">Elige una pregunta de diseño y pulsa Ejecutar para obtener una respuesta reproducible.</div>
+              <div class="sim-quick-summary" id="simQuickSummary">
+                <div class="sim-debug-watch-card empty">Todavía no hay resultados rápidos calculados.</div>
+              </div>
+              <canvas id="simQuickCanvas" width="320" height="150" class="sim-quick-canvas"></canvas>
+              <div class="sim-quick-details" id="simQuickDetails">
+                <div class="sim-debug-empty">Las métricas, hallazgos y recomendaciones aparecerán aquí tras cada ejecución.</div>
+              </div>
+              <div class="sim-quick-history" id="simQuickHistory">
+                <div class="sim-debug-empty">El historial de corridas rápidas se conservará aquí durante la sesión.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simDecisionCabin">
+            <span class="chevron">▾</span> CABINA DE DECISIONES
+            <span class="sim-debug-badge">GO/NO-GO</span>
+          </div>
+          <div class="sim-section-body" id="simDecisionCabin">
+            <div class="sim-decision-intro">Define qué quiere tu experimento (ventana de expresión, tiempo de respuesta, ruido aceptable) y la cabina devuelve una recomendación GO / NO-GO con robustez, ventana operativa, ajuste a datos experimentales y comparación contra un diseño alternativo.</div>
+            <div class="sim-decision-preset-row">
+              <label class="sim-quick-field compact">
+                <span class="sim-quick-label">Escenario</span>
+                <select id="simDecisionPreset" class="sim-quick-input" title="Rellena los criterios con valores típicos del escenario elegido">
+                  <option value="reporter-assay">Reportero fluorescente (assay estándar)</option>
+                  <option value="biosensor">Biosensor inducible (ventana estrecha)</option>
+                  <option value="therapeutic">Terapéutico (tolerancia de ruido baja)</option>
+                  <option value="screening">Screening rápido (criterios laxos)</option>
+                  <option value="custom">Personalizado</option>
+                </select>
+              </label>
+            </div>
+            <div class="sim-decision-group">
+              <div class="sim-decision-group-title">🎯 Ventana de expresión deseada</div>
+              <div class="sim-decision-grid">
+                <label class="sim-debug-field" title="Nivel mínimo de proteína/reportero que debe alcanzar el circuito (nM).">
+                  <span class="sim-debug-label">Expresión mínima (nM)</span>
+                  <input id="simDecisionTargetMin" class="sim-debug-input" type="number" min="0" step="10" value="200">
+                </label>
+                <label class="sim-debug-field" title="Techo de expresión: por encima de este valor aparece toxicidad o carga metabólica.">
+                  <span class="sim-debug-label">Expresión máxima (nM)</span>
+                  <input id="simDecisionTargetMax" class="sim-debug-input" type="number" min="0" step="10" value="1200">
+                </label>
+                <label class="sim-debug-field" title="Tiempo máximo que puede tardar el circuito en alcanzar la expresión mínima (response time).">
+                  <span class="sim-debug-label">Tiempo de respuesta máx. (min)</span>
+                  <input id="simDecisionResponseMax" class="sim-debug-input" type="number" min="1" step="5" value="180">
+                </label>
+              </div>
+            </div>
+            <div class="sim-decision-group">
+              <div class="sim-decision-group-title">🎲 Calidad y ruido célula a célula</div>
+              <div class="sim-decision-grid">
+                <label class="sim-debug-field" title="Duración simulada de la corrida. Use 60 min ≈ 1 h de cultivo.">
+                  <span class="sim-debug-label">Horizonte (min)</span>
+                  <input id="simDecisionTMax" class="sim-debug-input" type="number" min="30" step="30" value="360">
+                </label>
+                <label class="sim-debug-field" title="Células simuladas por Gillespie SSA para estimar dispersión y CV.">
+                  <span class="sim-debug-label">Réplicas celulares</span>
+                  <input id="simDecisionReplicas" class="sim-debug-input" type="number" min="6" step="2" value="24">
+                </label>
+                <label class="sim-debug-field" title="Porcentaje mínimo de réplicas que deben caer dentro de la ventana de expresión (robustez poblacional).">
+                  <span class="sim-debug-label">Robustez mínima (%)</span>
+                  <input id="simDecisionRobustness" class="sim-debug-input" type="number" min="0" max="100" step="5" value="70">
+                </label>
+                <label class="sim-debug-field" title="Coeficiente de variación (σ/μ) máximo aceptable al final de corrida. ≥35% suele considerarse circuito ruidoso.">
+                  <span class="sim-debug-label">CV máximo (%)</span>
+                  <input id="simDecisionCv" class="sim-debug-input" type="number" min="0" max="100" step="5" value="35">
+                </label>
+                <label class="sim-debug-field" title="Error cuadrático medio relativo tolerado al ajustar el modelo a tus datos experimentales.">
+                  <span class="sim-debug-label">RMSE relativo máx. (%)</span>
+                  <input id="simDecisionFitTolerance" class="sim-debug-input" type="number" min="0" max="100" step="5" value="20">
+                </label>
+              </div>
+            </div>
+            <div class="sim-decision-group">
+              <div class="sim-decision-group-title">🧪 Datos experimentales y diseño alternativo</div>
+              <div class="sim-decision-stack">
+                <label class="sim-debug-field" title="Curva temporal medida en wet lab (plate reader, flow, etc.). Se usa para validar el modelo contra datos reales.">
+                  <span class="sim-debug-label">Datos experimentales (tiempo_min, señal_nM)</span>
+                  <textarea id="simDecisionData" class="sim-decision-textarea" placeholder="tiempo_min, señal_nM&#10;0, 0&#10;60, 140&#10;120, 390&#10;180, 610"></textarea>
+                  <div class="sim-decision-helper">
+                    <input id="simDecisionDataFile" type="file" accept=".csv,.tsv,.txt" hidden>
+                    <button type="button" class="sim-debug-btn compact" id="simDecisionDataFileBtn" title="Importa un CSV/TSV con dos columnas: tiempo (min) y señal medida (nM).">Cargar CSV…</button>
+                    <button type="button" class="sim-debug-btn compact" id="simDecisionDataClearBtn" title="Limpia los datos experimentales.">Limpiar</button>
+                  </div>
+                </label>
+                <label class="sim-debug-field" title="Pega aquí un segundo circuito BioScript para comparar su veredicto frente al diseño A.">
+                  <span class="sim-debug-label">Diseño alternativo (opcional)</span>
+                  <textarea id="simDecisionCompareCode" class="sim-decision-textarea" placeholder="Pega aquí un segundo diseño BioScript para comparar decisiones A vs B."></textarea>
+                </label>
+              </div>
+            </div>
+            <div class="sim-debug-toolbar">
+              <button class="sim-debug-btn primary" id="simDecisionRunBtn" title="Ejecuta la evaluación completa y emite el veredicto GO / NO-GO.">Evaluar diseño</button>
+            </div>
+            <div class="sim-debug-status" id="simDecisionStatus">Define criterios y ejecuta la cabina para obtener una recomendación reproducible.</div>
+            <div class="sim-decision-summary" id="simDecisionSummary">
+              <div class="sim-debug-watch-card empty">Todavía no hay métricas de decisión calculadas.</div>
+            </div>
+            <div class="sim-decision-results" id="simDecisionResults">
+              <div class="sim-debug-empty">La salida mostrará robustez, incertidumbre, ventana operativa, ajuste experimental y criterio go/no-go.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Digital Twin ── -->
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simTwin">
+            <span class="chevron">▾</span> DIGITAL TWIN
+            <span class="sim-badge-live" id="simTwinLive">LIVE</span>
+          </div>
+          <div class="sim-section-body" id="simTwin">
+            <div class="sim-twin-organism" id="simTwinOrganism">
+              <div class="sim-twin-cell">
+                <div class="sim-cell-membrane" id="simCellMembrane">
+                  <div class="sim-cell-body">
+                    <div class="sim-molecule sim-mol-mrna" id="simMolMrna" title="mRNA"></div>
+                    <div class="sim-molecule sim-mol-protein" id="simMolProtein" title="Proteína"></div>
+                    <div class="sim-molecule sim-mol-metabolite" id="simMolMetab" title="Metabolito"></div>
+                    <div class="sim-ribosome" id="simRibosome" title="Ribosoma"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="sim-twin-meters">
+                <div class="sim-meter">
+                  <div class="sim-meter-label">mRNA</div>
+                  <div class="sim-meter-bar"><div class="sim-meter-fill" id="simMeterMrna" style="width:0%;background:var(--accent-green);"></div></div>
+                  <div class="sim-meter-val" id="simMeterMrnaVal">0 nM</div>
+                </div>
+                <div class="sim-meter">
+                  <div class="sim-meter-label">Proteína</div>
+                  <div class="sim-meter-bar"><div class="sim-meter-fill" id="simMeterProtein" style="width:0%;background:var(--accent-blue);"></div></div>
+                  <div class="sim-meter-val" id="simMeterProteinVal">0 nM</div>
+                </div>
+                <div class="sim-meter">
+                  <div class="sim-meter-label">Crecimiento</div>
+                  <div class="sim-meter-bar"><div class="sim-meter-fill" id="simMeterGrowth" style="width:0%;background:var(--accent-yellow);"></div></div>
+                  <div class="sim-meter-val" id="simMeterGrowthVal">0 h⁻¹</div>
+                </div>
+                <div class="sim-meter">
+                  <div class="sim-meter-label">Fluorescencia</div>
+                  <div class="sim-meter-bar"><div class="sim-meter-fill" id="simMeterFluor" style="width:0%;background:#3fb950;box-shadow:0 0 8px #3fb950;"></div></div>
+                  <div class="sim-meter-val" id="simMeterFluorVal">0 RFU</div>
+                </div>
+              </div>
+            </div>
+            <div class="sim-twin-controls">
+              <button class="sim-twin-btn" id="simTwinStart" title="Iniciar simulación en vivo">▶ Iniciar Twin</button>
+              <button class="sim-twin-btn" id="simTwinPause" title="Pausar" disabled>⏸ Pausar</button>
+              <button class="sim-twin-btn" id="simTwinReset" title="Reiniciar">↺ Reset</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Simulation Timeline / Sparkline ── -->
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simTimeline">
+            <span class="chevron">▾</span> TIMELINE
+          </div>
+          <div class="sim-section-body" id="simTimeline">
+            <canvas id="simTimelineCanvas" width="280" height="100" style="width:100%;height:100px;border-radius:6px;background:#0d1117;border:1px solid #30363d;"></canvas>
+            <div class="sim-timeline-legend">
+              <span class="sim-legend-item"><span class="sim-legend-dot" style="background:#3fb950;"></span>mRNA</span>
+              <span class="sim-legend-item"><span class="sim-legend-dot" style="background:#58a6ff;"></span>Proteína</span>
+              <span class="sim-legend-item"><span class="sim-legend-dot" style="background:#d29922;"></span>Crecimiento</span>
+            </div>
+            <div class="sim-timeline-info" id="simTimelineInfo">t = 0.0 h | Estado: Inactivo</div>
+          </div>
+        </div>
+
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simLiveWatch">
+            <span class="chevron">▾</span> BIOLOGICAL WATCH PANEL
+            <span class="sim-watch-badge" id="simWatchBadge">IDLE</span>
+          </div>
+          <div class="sim-section-body" id="simLiveWatch">
+            <div class="sim-watch-grid" id="simLiveWatchCards">
+              <div class="sim-watch-card empty">Inicia el Digital Twin para monitorizar LacI, TetR, OD600 y GFP.</div>
+            </div>
+            <div class="sim-watch-thresholds">
+              <div class="sim-watch-threshold-title">Thresholds and alerts</div>
+              <div class="sim-watch-threshold-grid">
+                <label class="sim-watch-threshold-field">
+                  <span>LacI</span>
+                  <input id="simThresholdLacI" type="number" min="0" step="1" value="250" class="sim-debug-input">
+                </label>
+                <label class="sim-watch-threshold-field">
+                  <span>TetR</span>
+                  <input id="simThresholdTetR" type="number" min="0" step="1" value="200" class="sim-debug-input">
+                </label>
+                <label class="sim-watch-threshold-field">
+                  <span>OD600</span>
+                  <input id="simThresholdOD600" type="number" min="0" step="0.05" value="0.8" class="sim-debug-input">
+                </label>
+                <label class="sim-watch-threshold-field">
+                  <span>GFP fluorescence</span>
+                  <input id="simThresholdGFP" type="number" min="0" step="100" value="50000" class="sim-debug-input">
+                </label>
+              </div>
+            </div>
+            <div class="sim-watch-alerts" id="simWatchAlerts">
+              <div class="sim-watch-alert empty">Sin alertas activas.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simBioDebug">
+            <span class="chevron">▾</span> BIOLOGICAL DEBUGGER
+            <span class="sim-debug-badge">BREAKPOINTS</span>
+          </div>
+          <div class="sim-section-body" id="simBioDebug">
+            <div class="sim-debug-config-grid">
+              <label class="sim-debug-field">
+                <span class="sim-debug-label">Motor</span>
+                <select id="simDebugMode" class="sim-debug-input">
+                  <option value="ode">ODE debugger</option>
+                  <option value="ssa">SSA event debugger</option>
+                </select>
+              </label>
+              <label class="sim-debug-field">
+                <span class="sim-debug-label">dt / paso</span>
+                <input id="simDebugDt" class="sim-debug-input" type="number" min="0.25" step="0.25" value="5">
+              </label>
+              <label class="sim-debug-field">
+                <span class="sim-debug-label">Breakpoint</span>
+                <input id="simDebugBreakpoint" class="sim-debug-input" type="number" min="0" step="5" value="120">
+              </label>
+              <label class="sim-debug-field">
+                <span class="sim-debug-label">Tiempo total</span>
+                <input id="simDebugMax" class="sim-debug-input" type="number" min="5" step="5" value="360">
+              </label>
+              <label class="sim-debug-field">
+                <span class="sim-debug-label">Target proteina</span>
+                <input id="simDebugProteinTarget" class="sim-debug-input" type="number" min="1" step="25" value="500">
+              </label>
+            </div>
+            <div class="sim-debug-toolbar">
+              <button class="sim-debug-btn primary" id="simDebugInitBtn">Inicializar</button>
+              <button class="sim-debug-btn" id="simDebugRunBreakpointBtn">Run to breakpoint</button>
+              <button class="sim-debug-btn" id="simDebugStepBtn">Step forward</button>
+              <button class="sim-debug-btn" id="simDebugIntoBtn">Step into reaction</button>
+              <button class="sim-debug-btn" id="simDebugSteadyBtn">Steady-state analysis</button>
+              <button class="sim-debug-btn" id="simDebugResetBtn">Reset</button>
+            </div>
+            <div class="sim-debug-status" id="simDebugStatus">Inicializa una sesion para inspeccionar concentraciones y reacciones en cada paso.</div>
+            <div class="sim-debug-failure" id="simDebugFailure">
+              <div class="sim-debug-empty">El diagnostico causal aparecera aqui con causa raiz, cuello de botella, reaccion dominante y parametro explicativo.</div>
+            </div>
+            <div class="sim-debug-watches" id="simDebugWatches">
+              <div class="sim-debug-watch-card empty">Sin datos de watch</div>
+            </div>
+            <div class="sim-debug-callstack" id="simDebugCallStack">
+              <div class="sim-debug-empty">El call stack biologico aparecera aqui cuando el circuito tenga una cascada regulatoria detectable.</div>
+            </div>
+            <div class="sim-debug-steady" id="simDebugSteadyState">
+              <div class="sim-debug-empty">El analisis de estado estacionario aparecera aqui para el modelo ODE activo.</div>
+            </div>
+            <div class="sim-debug-columns">
+              <div class="sim-debug-pane">
+                <div class="sim-debug-pane-title">Reaction stack</div>
+                <div class="sim-debug-reaction-list" id="simDebugReactionList">
+                  <div class="sim-debug-empty">Las reacciones activas apareceran aqui.</div>
+                </div>
+              </div>
+              <div class="sim-debug-pane">
+                <div class="sim-debug-pane-title">Step into</div>
+                <div class="sim-debug-reaction-detail" id="simDebugReactionDetail">
+                  <div class="sim-debug-empty">Selecciona o entra en una reaccion para ver reactivos, productos y flujo.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Advanced Tools ── -->
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simAdvanced">
+            <span class="chevron">▸</span> HERRAMIENTAS AVANZADAS
+          </div>
+          <div class="sim-section-body collapsed" id="simAdvanced">
+            <button class="sidebar-btn" data-sim="wetlab">🔬 Protocol Generator</button>
+            <button class="sidebar-btn" data-sim="bayesian">📊 Bayesian Learning</button>
+            <button class="sidebar-btn" data-sim="growth">📉 Growth Predictor</button>
+            <button class="sidebar-btn" data-sim="pathway">🧬 Pathway Analyzer</button>
+            <button class="sidebar-btn" data-sim="optimizer">🎯 Design Optimizer</button>
+          </div>
+        </div>
+
+        <!-- ── Advanced Simulation Engine (SBML / Events / Sensitivity / Bifurcation) ── -->
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simAdvancedEngine">
+            <span class="chevron">▸</span> 🔬 MOTOR DE SIMULACIÓN AVANZADA
+          </div>
+          <div class="sim-section-body collapsed" id="simAdvancedEngine"></div>
+        </div>
+
+        <!-- ── 9.2 Stochastic Simulation Engine (Tau-leaping / Web Workers / Statistics) ── -->
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simStochastic">
+            <span class="chevron">▸</span> 🎲 SIMULACIÓN ESTOCÁSTICA AVANZADA
+          </div>
+          <div class="sim-section-body collapsed" id="simStochastic"></div>
+        </div>
+
+        <!-- ── 9.3 Multiscale Simulation Engine (Molecular / Population / Bioreactor) ── -->
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simMultiscale">
+            <span class="chevron">▸</span> 🔬 SIMULACIÓN MULTI-ESCALA
+          </div>
+          <div class="sim-section-body collapsed" id="simMultiscale"></div>
+        </div>
+
+        <!-- ── 9.4 SBML I/O Engine (Central Format L3v2 + qual + fbc) ── -->
+        <div class="sim-section">
+          <div class="sim-section-header" data-collapse="simSBMLio">
+            <span class="chevron">▸</span> 📄 SBML — FORMATO CENTRAL (L3v2 + qual + fbc)
+          </div>
+          <div class="sim-section-body collapsed" id="simSBMLio"></div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- SAFETY PANEL -->
+    <div class="sidebar-panel" id="panel-safety">
+      <div class="sidebar-header">
+        <span>BIOSEGURIDAD & COMPLIANCE</span>
+        <button class="sidebar-action" id="bsRefreshBtn" title="Re-scan">↻</button>
+      </div>
+      <div class="sidebar-content" id="safetyContent">
+
+        <!-- ── Workbench Launcher (entorno central de bioseguridad) ── -->
+        <div class="bs-section bs-launcher-section">
+          <div class="bs-launcher-card">
+            <div class="bs-launcher-kicker">ENTORNO DE TRABAJO</div>
+            <div class="bs-launcher-title">Workbench Central de Bioseguridad</div>
+            <div class="bs-launcher-desc">
+              Espacio operativo a pantalla completa para revisión técnica,
+              trazabilidad regulatoria y análisis cuantitativo: scans, contención,
+              modelado, cumplimiento, auditoría y conocimiento — sin abandonar el
+              proyecto activo.
+            </div>
+            <div class="bs-launcher-kpis" id="bsLauncherKpis">
+              <div class="bs-launcher-kpi"><span class="bs-lk-label">Score</span><span class="bs-lk-value" id="bsLkScore">—</span></div>
+              <div class="bs-launcher-kpi"><span class="bs-lk-label">BSL</span><span class="bs-lk-value" id="bsLkBsl">—</span></div>
+              <div class="bs-launcher-kpi"><span class="bs-lk-label">DURC</span><span class="bs-lk-value" id="bsLkDurc">—</span></div>
+              <div class="bs-launcher-kpi"><span class="bs-lk-label">Audit</span><span class="bs-lk-value" id="bsLkAudit">0</span></div>
+            </div>
+            <div class="bs-launcher-actions">
+              <button type="button" class="bs-launcher-btn primary" id="bsWorkbenchOpenBtn">Abrir Workbench Central</button>
+              <button type="button" class="bs-launcher-btn" id="bsWorkbenchScanBtn">Re-scan rápido</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Threat Score Gauge ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsGauge">
+            <span class="chevron">▾</span> THREAT SCORE
+            <span class="bs-scan-badge" id="bsScanBadge">IDLE</span>
+          </div>
+          <div class="bs-section-body" id="bsGauge">
+            <div class="bs-gauge-wrap">
+              <canvas id="bsGaugeCanvas" width="160" height="100" style="width:160px;height:100px;"></canvas>
+            </div>
+            <div class="bs-bsl-badge compliant" id="bsBslBadge">
+              <span class="bs-bsl-level">BSL-1</span>
+              <span class="bs-bsl-status">✓ Compliant</span>
+              <span class="bs-bsl-rg">Risk Group 1</span>
+            </div>
+            <div class="bs-org-info" id="bsOrganismInfo">
+              <div class="bs-org-name">E. coli K-12</div>
+              <div class="bs-org-class">Non-pathogenic lab strain</div>
+            </div>
+            <div class="bs-igem-badge safe" id="bsIgemBadge">✓ iGEM Whitelist</div>
+          </div>
+        </div>
+
+        <!-- ── Risk Radar ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsRadar">
+            <span class="chevron">▾</span> RISK RADAR (6 EJES)
+          </div>
+          <div class="bs-section-body" id="bsRadar">
+            <canvas id="bsRadarCanvas" width="200" height="200" style="width:100%;height:200px;border-radius:6px;background:#0d1117;border:1px solid #21262d;"></canvas>
+            <div class="bs-radar-legend">
+              <span class="bs-rl-item" style="color:#f85149;">● Patogen.</span>
+              <span class="bs-rl-item" style="color:#da3633;">● Toxinas</span>
+              <span class="bs-rl-item" style="color:#d29922;">● Dual-Use</span>
+              <span class="bs-rl-item" style="color:#3fb950;">● Env</span>
+              <span class="bs-rl-item" style="color:#58a6ff;">● AMR</span>
+              <span class="bs-rl-item" style="color:#bc8cff;">● Gap</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── ORGANISM RISK DATABASE EXPLORER (NEW) ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsOrgDb">
+            <span class="chevron">▸</span> 🧬 BASE DE DATOS DE ORGANISMOS
+            <span class="bs-adv-badge">19 ORG</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsOrgDb">
+            <div class="bs-module-desc">Base de datos de organismos con Risk Groups (NIH Guidelines Appendix B), niveles BSL, tasas de mutación (Drake 1991), tiempos de doblaje y estado iGEM. Haz clic en un organismo para ver detalles.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-ctrl-row" style="margin-top:0;">
+                <input id="bsOrgSearch" type="text" class="bs-param-input" placeholder="Buscar organismo…" style="flex:1;">
+                <select id="bsOrgFilterBsl" class="bs-param-select" style="width:80px;">
+                  <option value="all">Todo BSL</option>
+                  <option value="1">BSL-1</option>
+                  <option value="2">BSL-2</option>
+                  <option value="3">BSL-3</option>
+                </select>
+              </div>
+            </div>
+            <div class="bs-org-db-list" id="bsOrgDbList"></div>
+            <div class="bs-org-detail-panel" id="bsOrgDetailPanel" style="display:none;"></div>
+          </div>
+        </div>
+
+        <!-- ── DURC Screening ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsDurc">
+            <span class="chevron">▾</span> DURC / SELECT AGENT SCREENING
+            <span class="bs-count-badge" id="bsDurcCount">0</span>
+          </div>
+          <div class="bs-section-body" id="bsDurc">
+            <div class="bs-findings-list" id="bsDurcList">
+              <div class="bs-finding safe">✓ No se detectaron secuencias de uso dual</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Biocontainment ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsContain">
+            <span class="chevron">▾</span> BIOCONTENCIÓN
+            <span class="bs-shield-icon" id="bsShieldIcon">🛡️</span>
+          </div>
+          <div class="bs-section-body" id="bsContain">
+            <div class="bs-containment-status" id="bsContainmentStatus">
+              <div class="bs-contain-item none"><span class="bs-ci-icon">⚠️</span>Sin mecanismos de biocontención detectados</div>
+              <div class="bs-contain-score">Puntuación de contención: <strong>0/100</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Parts Registry Check ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsParts">
+            <span class="chevron">▸</span> VERIFICACIÓN DE PARTES
+            <span class="bs-count-badge" id="bsPartsCount">0</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsParts">
+            <div class="bs-parts-list" id="bsPartsList">
+              <div class="bs-parts-empty">Sin partes detectadas</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Regulatory Flags ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsReg">
+            <span class="chevron">▾</span> ALERTAS REGULATORIAS
+            <span class="bs-count-badge" id="bsRegCount">0</span>
+          </div>
+          <div class="bs-section-body" id="bsReg">
+            <div class="bs-reg-flags" id="bsRegFlags">
+              <div class="bs-reg-flag safe">✓ Sin alertas regulatorias</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Recommendations ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsRecs">
+            <span class="chevron">▾</span> RECOMENDACIONES
+          </div>
+          <div class="bs-section-body" id="bsRecs">
+            <div class="bs-recommendations" id="bsRecommendations">
+              <div class="bs-rec info"><span class="bs-rec-prio">INFO</span>Escribe un circuito para recibir recomendaciones</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── LAB SAFETY GUIDE (NEW) ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsLabSafety">
+            <span class="chevron">▸</span> 🥽 GUÍA DE SEGURIDAD DE LABORATORIO
+            <span class="bs-adv-badge" id="bsLabSafetyBslBadge">BSL-1</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsLabSafety">
+            <div class="bs-module-desc">Protocolos de seguridad específicos según nivel BSL. Basado en CDC/NIH BMBL 6th Edition y WHO Laboratory Biosafety Manual 4th Ed. Actualiza automáticamente con el BSL del diseño actual.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-ctrl-row" style="margin-top:0;">
+                <select id="bsLabSafetyBslSelect" class="bs-param-select" style="flex:1;">
+                  <option value="auto" selected>Automático (según diseño actual)</option>
+                  <option value="1">BSL-1</option><option value="2">BSL-2</option>
+                  <option value="3">BSL-3</option><option value="4">BSL-4</option>
+                </select>
+                <button class="bs-run-btn" id="bsLabSafetyLoadBtn" style="padding:5px 10px;">Cargar</button>
+              </div>
+            </div>
+            <div class="bs-lab-safety-content" id="bsLabSafetyContent">
+              <div class="bs-parts-empty">Ejecuta un scan o selecciona un BSL para ver protocolos</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── CONTAINMENT ADVISOR (NEW) ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsContAdvisor">
+            <span class="chevron">▸</span> 🎯 ASESOR DE BIOCONTENCIÓN
+            <span class="bs-adv-badge">ADVISOR</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsContAdvisor">
+            <div class="bs-module-desc">Recomienda la estrategia de biocontención óptima según el perfil de riesgo de tu diseño. Basado en literatura de biocontención (Chan 2016, Mandell 2015, Lajoie 2013).</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-ctrl-row" style="margin-top:0;">
+                <button class="bs-run-btn" id="bsContAdvisorRunBtn">🎯 Analizar contención</button>
+                <span class="bs-ctrl-info" id="bsContAdvisorStatus">Ejecuta un scan primero</span>
+              </div>
+            </div>
+            <div class="bs-cont-advisor-content" id="bsContAdvisorContent">
+              <div class="bs-parts-empty">Ejecuta un scan para recibir recomendaciones de contención</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── EXTERNAL RESOURCES (NEW) ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsExtResources">
+            <span class="chevron">▸</span> 🔗 RECURSOS EXTERNOS PARA INVESTIGADORES
+            <span class="bs-adv-badge">LINKS</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsExtResources">
+            <div class="bs-module-desc">Enlaces directos a documentos regulatorios, bases de datos y herramientas de referencia esenciales para investigadores en biología sintética.</div>
+            <div class="bs-ext-resources-list" id="bsExtResourcesList"></div>
+          </div>
+        </div>
+
+        <!-- ══════════════════════════════════════════════════════════ -->
+        <!-- ══  ADVANCED MODULES — Cutting-Edge Innovations     ══ -->
+        <!-- ══════════════════════════════════════════════════════════ -->
+
+        <!-- ── MODULE 1: SecureDNA Cryptographic Screening ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsSecureDna">
+            <span class="chevron">▾</span> 🔐 SecureDNA SCREENING
+            <span class="bs-adv-badge">HMAC-SHA256</span>
+          </div>
+          <div class="bs-section-body" id="bsSecureDna">
+            <div class="bs-module-desc">Cribado criptográfico de secuencias tipo <a href="https://securedna.org" target="_blank" style="color:#58a6ff;">SecureDNA</a> (Esvelt et al.): k-mer hashing con HMAC-SHA256 contra DB de fingerprints de amenazas — sin exponer las secuencias peligrosas.</div>
+            <div class="bs-interactive-controls">
+              <textarea id="bsSecureDnaSeqInput" class="bs-seq-textarea" rows="3" placeholder="Pega aquí una secuencia de ADN (ATCG) para screening manual independiente…"></textarea>
+              <div class="bs-sample-btns" id="bsSdnaSampleBtns">
+                <span class="bs-sample-label">Cargar ejemplo:</span>
+              </div>
+              <div class="bs-ctrl-row">
+                <button class="bs-run-btn" id="bsSecureDnaRunBtn">🔐 Screening manual</button>
+                <span class="bs-ctrl-info" id="bsSecureDnaInfo">42-mer windows × HMAC-SHA256</span>
+              </div>
+            </div>
+            <div class="bs-sdna-result" id="bsSecureDnaResult">
+              <div class="bs-sdna-clean">✓ Ejecuta un scan para iniciar el screening criptográfico</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 2: Monte Carlo Escape Frequency ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsEscape">
+            <span class="chevron">▾</span> 🎲 FRECUENCIA DE ESCAPE (Monte Carlo)
+            <span class="bs-adv-badge">10K iter</span>
+          </div>
+          <div class="bs-section-body" id="bsEscape">
+            <div class="bs-module-desc">Simulación Monte Carlo de fallo de biocontención: 10,000 trayectorias con tasas de mutación reales (Drake 1991: μ=5.4×10⁻¹⁰/bp/gen). P<sub>escape</sub> = 1 − (1 − P<sub>mut</sub>)^(G·N).</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param-grid">
+                <label class="bs-param">
+                  <span class="bs-param-label">Población (células)</span>
+                  <input id="bsEscapePopulation" type="number" class="bs-param-input" value="1000000000" min="1000" step="1000">
+                </label>
+                <label class="bs-param">
+                  <span class="bs-param-label">Generaciones</span>
+                  <input id="bsEscapeGenerations" type="number" class="bs-param-input" value="1000" min="10" max="10000" step="100">
+                </label>
+                <label class="bs-param">
+                  <span class="bs-param-label">Tasa mutación (/bp/gen)</span>
+                  <input id="bsEscapeMutRate" type="text" class="bs-param-input" value="5.4e-10">
+                </label>
+                <label class="bs-param">
+                  <span class="bs-param-label">Tiempo doblaje (h)</span>
+                  <input id="bsEscapeDoubling" type="number" class="bs-param-input" value="0.33" min="0.1" step="0.1">
+                </label>
+              </div>
+              <div class="bs-ctrl-row">
+                <button class="bs-run-btn" id="bsEscapeRunBtn">🎲 Simular escape</button>
+                <span class="bs-ctrl-info" id="bsEscapeStatus">Ajusta parámetros y ejecuta</span>
+              </div>
+            </div>
+            <canvas id="bsEscapeCanvas" width="280" height="140" style="width:100%;height:140px;border-radius:6px;background:#0d1117;border:1px solid #21262d;"></canvas>
+            <div class="bs-escape-metrics" id="bsEscapeMetrics">
+              <div class="bs-esc-grid">
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">MTTE</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">P(100 gen)</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">Capas</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">Clasificación</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 3: Fitness Landscape (Lotka-Volterra) ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsFitness">
+            <span class="chevron">▾</span> 📊 FITNESS LANDSCAPE (Lotka-Volterra)
+            <span class="bs-adv-badge">RK4 ODE</span>
+          </div>
+          <div class="bs-section-body" id="bsFitness">
+            <div class="bs-module-desc">Competición Lotka-Volterra entre organismo ingenierizado vs. silvestre. dx/dt = r₁x(1−(x+α₁₂y)/K₁). Costo fitness ≈3.5%/gen (Scott 2010, Porse 2016). Integración RK4.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param-grid">
+                <label class="bs-param">
+                  <span class="bs-param-label">Costo fitness (%)</span>
+                  <input id="bsFitnessCost" type="range" class="bs-param-slider" min="0" max="50" step="1" value="5">
+                  <span class="bs-param-val" id="bsFitnessCostVal">5%</span>
+                </label>
+                <label class="bs-param">
+                  <span class="bs-param-label">Coeficiente α₁₂ (comp. WT→Eng)</span>
+                  <input id="bsFitnessAlpha12" type="range" class="bs-param-slider" min="0" max="200" step="5" value="100">
+                  <span class="bs-param-val" id="bsFitnessAlpha12Val">1.00</span>
+                </label>
+                <label class="bs-param">
+                  <span class="bs-param-label">Población inicial Eng (células)</span>
+                  <input id="bsFitnessX0" type="number" class="bs-param-input" value="1000000" min="100" step="10000">
+                </label>
+                <label class="bs-param">
+                  <span class="bs-param-label">Horas simulación</span>
+                  <input id="bsFitnessHours" type="number" class="bs-param-input" value="120" min="10" max="1000" step="10">
+                </label>
+              </div>
+              <div class="bs-ctrl-row">
+                <button class="bs-run-btn" id="bsFitnessRunBtn">📊 Simular competición</button>
+                <span class="bs-ctrl-info" id="bsFitnessStatus">Ajusta y ejecuta</span>
+              </div>
+            </div>
+            <canvas id="bsFitnessCanvas" width="280" height="140" style="width:100%;height:140px;border-radius:6px;background:#0d1117;border:1px solid #21262d;"></canvas>
+            <div class="bs-fitness-metrics" id="bsFitnessMetrics">
+              <div class="bs-fit-grid">
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">Resultado</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">Costo fitness</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">T½ población</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">Ratio final</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 4: Kill Switch Reliability ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsKsReliability">
+            <span class="chevron">▾</span> ⚡ FIABILIDAD KILL SWITCH
+            <span class="bs-adv-badge">Stirling 2017</span>
+          </div>
+          <div class="bs-section-body" id="bsKsReliability">
+            <div class="bs-module-desc">Modelo estocástico de vida útil del kill switch. P<sub>inact</sub> = μ×L×f<sub>crit</sub>. Redundancia N-capas: P<sub>total</sub> = ∏P<sub>i</sub>. (Stirling 2017, Gallagher 2015).</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-ks-configurator">
+                <div class="bs-param-label" style="margin-bottom:6px;">Configurar kill switches (marcar para incluir):</div>
+                <div class="bs-ks-checkboxes" id="bsKsCheckboxes">
+                  <label class="bs-ks-check"><input type="checkbox" value="ccdB" checked> ccdB/ccdA (TA system)</label>
+                  <label class="bs-ks-check"><input type="checkbox" value="mazF"> mazF/mazE (Endoribonuclease)</label>
+                  <label class="bs-ks-check"><input type="checkbox" value="hok_sok"> hok/sok (Type I TA)</label>
+                  <label class="bs-ks-check"><input type="checkbox" value="DAAO"> DAAO (D-amino acid oxidase)</label>
+                  <label class="bs-ks-check"><input type="checkbox" value="GeneGuard"> GeneGuard (Cambridge 2015)</label>
+                  <label class="bs-ks-check"><input type="checkbox" value="Deadman"> Deadman Switch (MIT)</label>
+                  <label class="bs-ks-check"><input type="checkbox" value="Passcode"> Passcode Circuit (MIT)</label>
+                </div>
+                <div class="bs-param-grid" style="margin-top:8px;">
+                  <label class="bs-param">
+                    <span class="bs-param-label">Tasa mutación (/bp/gen)</span>
+                    <input id="bsKsMutRate" type="text" class="bs-param-input" value="5.4e-10">
+                  </label>
+                  <label class="bs-param">
+                    <span class="bs-param-label">Generaciones máx.</span>
+                    <input id="bsKsGenerations" type="number" class="bs-param-input" value="5000" min="100" max="50000" step="500">
+                  </label>
+                </div>
+              </div>
+              <div class="bs-ctrl-row">
+                <button class="bs-run-btn" id="bsKsRunBtn">⚡ Calcular fiabilidad</button>
+                <span class="bs-ctrl-info" id="bsKsStatus">Configura switches y ejecuta</span>
+              </div>
+            </div>
+            <canvas id="bsReliabilityCanvas" width="280" height="140" style="width:100%;height:140px;border-radius:6px;background:#0d1117;border:1px solid #21262d;"></canvas>
+            <div class="bs-ks-metrics" id="bsKsMetrics">
+              <div class="bs-ks-grid">
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">MTTF (gen)</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">Switches</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">Beneficio red.</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">Fiabilidad</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 5: Shannon Entropy & Info Security ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsEntropy">
+            <span class="chevron">▾</span> 🔬 ENTROPÍA & SEGURIDAD GENÓMICA
+            <span class="bs-adv-badge">Shannon</span>
+          </div>
+          <div class="bs-section-body" id="bsEntropy">
+            <div class="bs-module-desc">Análisis información-teórico: H(S) = −Σ p(sᵢ) log₂ p(sᵢ). Codon Adaptation Index (CAI), desviación GC vs. host, espectro k-mer (χ²), score de firma sintética, riesgo de fuga informacional.</div>
+            <div class="bs-interactive-controls">
+              <textarea id="bsEntropySeqInput" class="bs-seq-textarea" rows="3" placeholder="Pega secuencia ADN para análisis de entropía independiente…"></textarea>
+              <div class="bs-sample-btns" id="bsEntropySampleBtns">
+                <span class="bs-sample-label">Cargar ejemplo:</span>
+              </div>
+              <div class="bs-param-grid">
+                <label class="bs-param">
+                  <span class="bs-param-label">Organismo host</span>
+                  <select id="bsEntropyHost" class="bs-param-select">
+                    <option value="E_coli" selected>E. coli K-12 (GC 50.8%)</option>
+                    <option value="B_subtilis">B. subtilis 168 (GC 43.5%)</option>
+                    <option value="S_cerevisiae">S. cerevisiae (GC 38.3%)</option>
+                    <option value="P_putida">P. putida KT2440 (GC 61.5%)</option>
+                    <option value="H_sapiens">H. sapiens (GC 40.9%)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="bs-ctrl-row">
+                <button class="bs-run-btn" id="bsEntropyRunBtn">🔬 Analizar entropía</button>
+                <button class="bs-copy-btn" id="bsEntropyCopyBtn">📋 Copiar</button>
+              </div>
+            </div>
+            <div class="bs-entropy-result" id="bsEntropyResult">
+              <div class="bs-ent-grid">
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">H(S) bits</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">H/H_max</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">GC%</span></div>
+                <div class="bs-metric"><span class="bs-metric-val">—</span><span class="bs-metric-label">CAI</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 6: WHO Decision Tree ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsWho">
+            <span class="chevron">▾</span> 🏥 ÁRBOL DE DECISIÓN WHO
+            <span class="bs-adv-badge">4th Ed.</span>
+          </div>
+          <div class="bs-section-body" id="bsWho">
+            <div class="bs-module-desc">Evaluación automatizada según WHO Laboratory Biosafety Manual 4th Edition (2020). 8 nodos de decisión → recomendación BSL + controles adicionales.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param-grid">
+                <label class="bs-param">
+                  <span class="bs-param-label">Override BSL mínimo</span>
+                  <select id="bsWhoOverrideBsl" class="bs-param-select">
+                    <option value="auto" selected>Automático (recomendado)</option>
+                    <option value="1">Forzar BSL-1</option>
+                    <option value="2">Forzar BSL-2</option>
+                    <option value="3">Forzar BSL-3</option>
+                    <option value="4">Forzar BSL-4</option>
+                  </select>
+                </label>
+                <label class="bs-param">
+                  <span class="bs-param-label">Contexto de uso</span>
+                  <select id="bsWhoContext" class="bs-param-select">
+                    <option value="research" selected>Investigación académica</option>
+                    <option value="industrial">Producción industrial</option>
+                    <option value="clinical">Ensayo clínico / terapia</option>
+                    <option value="environmental">Liberación ambiental</option>
+                    <option value="education">Educación / iGEM</option>
+                  </select>
+                </label>
+              </div>
+              <div class="bs-ctrl-row">
+                <button class="bs-run-btn" id="bsWhoRunBtn">🏥 Re-evaluar WHO</button>
+                <button class="bs-copy-btn" id="bsWhoCopyBtn">📋 Copiar árbol</button>
+              </div>
+            </div>
+            <div class="bs-who-tree" id="bsWhoTree">
+              <div class="bs-who-empty">Ejecuta un scan para generar el árbol de decisión</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ══════════════════════════════════════════════════════════ -->
+
+        <!-- ── BIOSAFETY DASHBOARD / SCORE CARD ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsDashboard">
+            <span class="chevron">▾</span> 📊 BIOSAFETY DASHBOARD
+            <span class="bs-adv-badge" id="bsDashboardVerdict" style="background:rgba(63,185,80,0.15);color:#3fb950;">PENDING</span>
+          </div>
+          <div class="bs-section-body" id="bsDashboard">
+            <div class="bs-dashboard-banner" id="bsDashboardBanner">
+              <div class="bs-dash-score-ring">
+                <canvas id="bsDashScoreCanvas" width="100" height="100" style="width:100px;height:100px;"></canvas>
+                <div class="bs-dash-score-text" id="bsDashScoreText">—</div>
+              </div>
+              <div class="bs-dash-summary" id="bsDashSummary">
+                <div class="bs-dash-verdict" id="bsDashVerdict">Ejecuta un scan para obtener resultados</div>
+                <div class="bs-dash-details" id="bsDashDetails"></div>
+              </div>
+            </div>
+            <div class="bs-dash-checklist" id="bsDashChecklist">
+              <div class="bs-check-item pending"><span class="bs-check-icon">○</span> Organismo en Risk Group ≤2</div>
+              <div class="bs-check-item pending"><span class="bs-check-icon">○</span> BSL declarado ≥ requerido</div>
+              <div class="bs-check-item pending"><span class="bs-check-icon">○</span> Sin Select Agents / DURC</div>
+              <div class="bs-check-item pending"><span class="bs-check-icon">○</span> Biocontención activa (≥1 capa)</div>
+              <div class="bs-check-item pending"><span class="bs-check-icon">○</span> Sin alertas regulatorias críticas</div>
+              <div class="bs-check-item pending"><span class="bs-check-icon">○</span> Entropía/firma sintética normal</div>
+              <div class="bs-check-item pending"><span class="bs-check-icon">○</span> WHO Decision Tree OK</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Quick Actions ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsActions">
+            <span class="chevron">▾</span> ACCIONES
+          </div>
+          <div class="bs-section-body" id="bsActions">
+            <div class="bs-action-grid">
+              <button class="bs-action-card" data-bs="scan" title="Escaneo completo de bioseguridad">
+                <div class="bs-ac-icon">🔍</div>
+                <div class="bs-ac-label">Full Scan</div>
+              </button>
+              <button class="bs-action-card" data-bs="biosecurity" title="Biosecurity Scanner">
+                <div class="bs-ac-icon">🔒</div>
+                <div class="bs-ac-label">Dual-Use</div>
+              </button>
+              <button class="bs-action-card" data-bs="bsl" title="BSL Classifier">
+                <div class="bs-ac-icon">☣️</div>
+                <div class="bs-ac-label">BSL Class</div>
+              </button>
+              <button class="bs-action-card" data-bs="compliance" title="Compliance Report">
+                <div class="bs-ac-icon">📋</div>
+                <div class="bs-ac-label">Compliance</div>
+              </button>
+              <button class="bs-action-card" data-bs="audit" title="Audit Trail">
+                <div class="bs-ac-icon">🔗</div>
+                <div class="bs-ac-label">Audit (<span id="bsAuditCount">0</span>)</div>
+              </button>
+              <button class="bs-action-card" data-bs="datamoat" title="Data Moat Integrity">
+                <div class="bs-ac-icon">🛡️</div>
+                <div class="bs-ac-label">Data Moat</div>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Compliance Report Generator ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsComplianceReport">
+            <span class="chevron">▸</span> 📋 GENERADOR DE INFORME DE COMPLIANCE
+            <span class="bs-adv-badge">PDF-Ready</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsComplianceReport">
+            <div class="bs-module-desc">Genera un informe profesional de cumplimiento regulatorio exportable con todos los resultados del análisis de bioseguridad, ideal para IBCs, comités de ética o auditorías internas.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param-grid">
+                <label class="bs-param">
+                  <span class="bs-param-label">Nombre del proyecto</span>
+                  <input id="bsReportProjectName" type="text" class="bs-param-input" placeholder="Mi Circuito Genético v1.0">
+                </label>
+                <label class="bs-param">
+                  <span class="bs-param-label">Investigador principal</span>
+                  <input id="bsReportPI" type="text" class="bs-param-input" placeholder="Dr. García">
+                </label>
+                <label class="bs-param">
+                  <span class="bs-param-label">Institución</span>
+                  <input id="bsReportInstitution" type="text" class="bs-param-input" placeholder="Universidad…">
+                </label>
+                <label class="bs-param">
+                  <span class="bs-param-label">IBC Protocol #</span>
+                  <input id="bsReportProtocol" type="text" class="bs-param-input" placeholder="IBC-2026-001">
+                </label>
+              </div>
+              <div class="bs-report-sections">
+                <div class="bs-param-label" style="margin-bottom:6px;">Secciones a incluir:</div>
+                <label class="bs-ks-check"><input type="checkbox" id="bsReportIncSummary" checked> Resumen ejecutivo</label>
+                <label class="bs-ks-check"><input type="checkbox" id="bsReportIncOrganism" checked> Valoración del organismo</label>
+                <label class="bs-ks-check"><input type="checkbox" id="bsReportIncDurc" checked> Screening DURC / Select Agents</label>
+                <label class="bs-ks-check"><input type="checkbox" id="bsReportIncContainment" checked> Biocontención & Kill Switches</label>
+                <label class="bs-ks-check"><input type="checkbox" id="bsReportIncEscape" checked> Frecuencia de escape Monte Carlo</label>
+                <label class="bs-ks-check"><input type="checkbox" id="bsReportIncFitness" checked> Fitness Landscape</label>
+                <label class="bs-ks-check"><input type="checkbox" id="bsReportIncEntropy" checked> Entropía genómica</label>
+                <label class="bs-ks-check"><input type="checkbox" id="bsReportIncWho" checked> Árbol WHO</label>
+                <label class="bs-ks-check"><input type="checkbox" id="bsReportIncRegulatory" checked> Marco regulatorio</label>
+                <label class="bs-ks-check"><input type="checkbox" id="bsReportIncAudit" checked> Audit Trail</label>
+              </div>
+              <div class="bs-ctrl-row" style="margin-top:10px;">
+                <button class="bs-run-btn" id="bsGenerateReportBtn">📋 Generar informe completo</button>
+                <button class="bs-run-btn" id="bsExportReportHtml" style="background:rgba(88,166,255,0.15);border-color:rgba(88,166,255,0.3);color:#58a6ff;">💾 Exportar HTML</button>
+              </div>
+            </div>
+            <div class="bs-report-preview" id="bsReportPreview">
+              <div class="bs-report-empty">Ejecuta un scan y genera el informe para previsualizar aquí</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── Scenario What-If Comparator ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsWhatIf">
+            <span class="chevron">▸</span> 🔀 COMPARADOR WHAT-IF
+            <span class="bs-adv-badge">Escenarios</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsWhatIf">
+            <div class="bs-module-desc">Compara dos configuraciones de bioseguridad lado a lado: cambia parámetros de contención y observa cómo impactan en el escape, fitness y fiabilidad simultáneamente.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-whatif-grid">
+                <div class="bs-whatif-col">
+                  <div class="bs-whatif-title" style="color:#3fb950;">Escenario A (actual)</div>
+                  <div class="bs-whatif-desc" id="bsWhatIfDescA">Carga un diseño para analizar</div>
+                  <div class="bs-whatif-results" id="bsWhatIfResultsA"></div>
+                </div>
+                <div class="bs-whatif-divider"></div>
+                <div class="bs-whatif-col">
+                  <div class="bs-whatif-title" style="color:#58a6ff;">Escenario B (alternativo)</div>
+                  <div class="bs-whatif-controls">
+                    <label class="bs-param">
+                      <span class="bs-param-label">Añadir kill switch extra</span>
+                      <select id="bsWhatIfAddKs" class="bs-param-select">
+                        <option value="none">Sin cambio</option>
+                        <option value="ccdB">+ ccdB/ccdA</option>
+                        <option value="mazF">+ mazF/mazE</option>
+                        <option value="DAAO">+ DAAO</option>
+                        <option value="GeneGuard">+ GeneGuard</option>
+                        <option value="Deadman">+ Deadman Switch</option>
+                      </select>
+                    </label>
+                    <label class="bs-param">
+                      <span class="bs-param-label">Añadir auxotrofía</span>
+                      <select id="bsWhatIfAddAux" class="bs-param-select">
+                        <option value="none">Sin cambio</option>
+                        <option value="dapA">+ DAP auxotrophy (dapA⁻)</option>
+                        <option value="thyA">+ Thymine auxotrophy (thyA⁻)</option>
+                        <option value="nsAA">+ nsAA dependency</option>
+                      </select>
+                    </label>
+                    <label class="bs-param">
+                      <span class="bs-param-label">Cambiar organismo</span>
+                      <select id="bsWhatIfOrganism" class="bs-param-select">
+                        <option value="same">Sin cambio</option>
+                        <option value="E_coli">E. coli K-12</option>
+                        <option value="B_subtilis">B. subtilis 168</option>
+                        <option value="S_cerevisiae">S. cerevisiae</option>
+                        <option value="P_putida">P. putida KT2440</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="bs-whatif-results" id="bsWhatIfResultsB"></div>
+                </div>
+              </div>
+              <div class="bs-ctrl-row">
+                <button class="bs-run-btn" id="bsWhatIfRunBtn">🔀 Comparar escenarios</button>
+              </div>
+            </div>
+            <div class="bs-whatif-verdict" id="bsWhatIfVerdict"></div>
+          </div>
+        </div>
+
+        <!-- ══════════════════════════════════════════════════════════ -->
+        <!-- ══  NEW ADVANCED MODULES v3.0                        ══ -->
+        <!-- ══════════════════════════════════════════════════════════ -->
+
+        <!-- ── MODULE 7: IBC Protocol Generator ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsIbcProtocol">
+            <span class="chevron">▸</span> 📋 GENERADOR DE PROTOCOLO IBC
+            <span class="bs-adv-badge">IBC FORM</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsIbcProtocol">
+            <div class="bs-module-desc">Genera documentación completa para Institutional Biosafety Committee (IBC) con datos auto-rellenados desde el análisis. Cumple NIH Guidelines Appendix IV (2024).</div>
+            <div class="bs-interactive-controls">
+              <div id="bsIbcFormContainer" class="bs-ibc-form-container"></div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsIbcAutoFillBtn">🔄 Auto-rellenar desde scan</button>
+                <button class="bs-run-btn" id="bsIbcGenerateBtn" style="background:rgba(88,166,255,0.12);color:#58a6ff;border-color:rgba(88,166,255,0.3);">📄 Generar Protocolo IBC</button>
+                <button class="bs-copy-btn" id="bsIbcExportBtn">📤 Exportar HTML</button>
+              </div>
+            </div>
+            <div id="bsIbcPreview" class="bs-report-preview" style="display:none;"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 8: DURC Assessment Wizard ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsDurcWizard">
+            <span class="chevron">▸</span> ⚠️ EVALUACIÓN DURC INTERACTIVA
+            <span class="bs-adv-badge">NSABB</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsDurcWizard">
+            <div class="bs-module-desc">Evaluación paso a paso de Dual-Use Research of Concern según el framework NSABB (2024). 7 categorías de preocupación evaluadas con scoring ponderado.</div>
+            <div class="bs-interactive-controls">
+              <div id="bsDurcQuestions" class="bs-durc-questions"></div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsDurcAssessBtn">⚠️ Evaluar DURC</button>
+                <span class="bs-ctrl-info" id="bsDurcStatus">Responde las 7 preguntas</span>
+              </div>
+            </div>
+            <div id="bsDurcResults" class="bs-durc-results"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 9: HGT Risk Analyzer ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsHgt">
+            <span class="chevron">▸</span> 🧬 ANALIZADOR DE RIESGO HGT
+            <span class="bs-adv-badge">TRANSFER</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsHgt">
+            <div class="bs-module-desc">Analiza el código para detectar elementos que facilitan Transferencia Horizontal de Genes: oriT, tra, mob, IS, integrones, fagos, replicons broad-host. Ref: Smillie et al., Nat Rev Microbiol 2010.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-ctrl-row" style="margin-top:0;">
+                <button class="bs-run-btn" id="bsHgtScanBtn">🧬 Analizar HGT</button>
+                <span class="bs-ctrl-info" id="bsHgtStatus">Analiza desde código en editor</span>
+              </div>
+            </div>
+            <div id="bsHgtResults" class="bs-hgt-results"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 10: Transport & Shipping ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsTransport">
+            <span class="chevron">▸</span> 📦 CLASIFICACIÓN TRANSPORTE / ENVÍO
+            <span class="bs-adv-badge">UN/IATA</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsTransport">
+            <div class="bs-module-desc">Clasifica material biológico según normativa UN/IATA/DOT para transporte: UN2814, UN2900, UN3373, UN3245 o Exento. IATA DGR 65th Ed (2024).</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param-grid">
+                <div class="bs-param">
+                  <span class="bs-param-label">Risk Group</span>
+                  <select id="bsTransRg" class="bs-param-select"><option value="1">RG-1</option><option value="2">RG-2</option><option value="3">RG-3</option><option value="4">RG-4</option></select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">¿Es GMO?</span>
+                  <select id="bsTransGmo" class="bs-param-select"><option value="yes">Sí</option><option value="no">No</option></select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">¿Agente selecto?</span>
+                  <select id="bsTransSa" class="bs-param-select"><option value="no">No</option><option value="yes">Sí</option></select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">¿Infeccioso?</span>
+                  <select id="bsTransInf" class="bs-param-select"><option value="no">No</option><option value="yes">Sí</option></select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">¿Desactivado?</span>
+                  <select id="bsTransDeact" class="bs-param-select"><option value="no">No</option><option value="yes">Sí</option></select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Destino</span>
+                  <select id="bsTransDest" class="bs-param-select"><option value="domestic">Nacional</option><option value="international">Internacional</option></select>
+                </div>
+              </div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsTransClassifyBtn">📦 Clasificar</button>
+                <button class="bs-copy-btn" id="bsTransCopyBtn">📋 Copiar</button>
+              </div>
+            </div>
+            <div id="bsTransResults" class="bs-transport-results"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 11: Codon Usage Safety ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsCodonSafety">
+            <span class="chevron">▸</span> 🔤 ANÁLISIS CODÓN / HOST SAFETY
+            <span class="bs-adv-badge">CAI</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsCodonSafety">
+            <div class="bs-module-desc">Detecta si una secuencia fue optimizada para un host no declarado comparando Codon Adaptation Index (CAI) contra tablas de E. coli, H. sapiens, S. cerevisiae, B. subtilis. Ref: Sharp & Li, NAR 1987.</div>
+            <div class="bs-interactive-controls">
+              <textarea id="bsCodonSeqInput" class="bs-seq-textarea" rows="3" placeholder="Pega secuencia codificante (CDS) aquí — ATCG…"></textarea>
+              <div class="bs-param-grid" style="margin-top:6px;">
+                <div class="bs-param">
+                  <span class="bs-param-label">Host declarado</span>
+                  <select id="bsCodonHost" class="bs-param-select">
+                    <option value="E. coli">E. coli</option>
+                    <option value="H. sapiens">H. sapiens</option>
+                    <option value="S. cerevisiae">S. cerevisiae</option>
+                    <option value="B. subtilis">B. subtilis</option>
+                  </select>
+                </div>
+              </div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsCodonAnalyzeBtn">🔤 Analizar codones</button>
+              </div>
+            </div>
+            <div id="bsCodonResults" class="bs-codon-results"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 12: Emergency Response Planner ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsEmergency">
+            <span class="chevron">▸</span> 🚨 PROTOCOLOS DE EMERGENCIA
+            <span class="bs-adv-badge">SOP</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsEmergency">
+            <div class="bs-module-desc">Protocolos de respuesta detallados paso a paso para 8 tipos de emergencia en laboratorio biológico. Basado en WHO BSM 4th Ed Ch.14 y CDC BMBL 6th Ed.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param">
+                <span class="bs-param-label">Tipo de emergencia</span>
+                <select id="bsEmergencyType" class="bs-param-select" style="width:100%;">
+                  <option value="">— Seleccionar tipo —</option>
+                  <option value="spill_inside_bsc">🧫 Derrame dentro BSC</option>
+                  <option value="spill_outside_bsc">☣️ Derrame fuera BSC</option>
+                  <option value="needle_stick">💉 Pinchazo / corte</option>
+                  <option value="splash_mucosa">👁️ Salpicadura mucosas</option>
+                  <option value="centrifuge_failure">⚙️ Rotura en centrífuga</option>
+                  <option value="fire_in_lab">🔥 Incendio en lab</option>
+                  <option value="animal_escape">🐭 Escape de animal</option>
+                  <option value="power_failure">⚡ Fallo eléctrico</option>
+                </select>
+              </div>
+              <div class="bs-ctrl-row" style="margin-top:6px;">
+                <button class="bs-run-btn" id="bsEmergencyShowBtn" style="background:rgba(248,81,73,0.12);color:#f85149;border-color:rgba(248,81,73,0.3);">🚨 Ver protocolo</button>
+                <button class="bs-copy-btn" id="bsEmergencyCopyBtn">📋 Copiar</button>
+                <button class="bs-copy-btn" id="bsEmergencyShowAllBtn">📖 Todos</button>
+              </div>
+            </div>
+            <div id="bsEmergencyContent" class="bs-emergency-content"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 13: Gene Drive Risk Calculator ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsGeneDrive">
+            <span class="chevron">▸</span> 🦟 CALCULADORA GENE DRIVE
+            <span class="bs-adv-badge">DRIVE</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsGeneDrive">
+            <div class="bs-module-desc">Evaluación de riesgo específica para constructos gene drive: modelado de propagación, factibilidad de reversión y impacto ecológico. Ref: NASEM 2016, Esvelt et al. Science 2014.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param-grid">
+                <div class="bs-param">
+                  <span class="bs-param-label">Tipo de drive</span>
+                  <select id="bsGdType" class="bs-param-select">
+                    <option value="suppression">Suppression Drive</option>
+                    <option value="modification">Modification Drive</option>
+                    <option value="daisy_chain">Daisy Chain (auto-limitante)</option>
+                    <option value="split_drive">Split Drive</option>
+                    <option value="threshold">Threshold Drive</option>
+                  </select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Organismo diana</span>
+                  <select id="bsGdOrganism" class="bs-param-select">
+                    <option value="insect">Insecto</option>
+                    <option value="rodent">Roedor</option>
+                    <option value="plant">Planta</option>
+                    <option value="yeast">Levadura</option>
+                    <option value="bacteria">Bacteria</option>
+                  </select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Eficiencia drive</span>
+                  <div style="display:flex;align-items:center;gap:4px;">
+                    <input type="range" id="bsGdEfficiency" class="bs-param-slider" min="0.5" max="1.0" step="0.01" value="0.95">
+                    <span class="bs-param-val" id="bsGdEffVal">0.95</span>
+                  </div>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Fitness load</span>
+                  <div style="display:flex;align-items:center;gap:4px;">
+                    <input type="range" id="bsGdFitness" class="bs-param-slider" min="0.0" max="0.5" step="0.01" value="0.10">
+                    <span class="bs-param-val" id="bsGdFitVal">0.10</span>
+                  </div>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Ámbito geográfico</span>
+                  <select id="bsGdScope" class="bs-param-select">
+                    <option value="local">Local (isla/zona)</option>
+                    <option value="regional">Regional</option>
+                    <option value="global">Global</option>
+                  </select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Confinamiento</span>
+                  <select id="bsGdConfinement" class="bs-param-select">
+                    <option value="laboratory">Laboratorio</option>
+                    <option value="contained_field">Campo confinado</option>
+                    <option value="island">Isla</option>
+                    <option value="none">Sin confinamiento</option>
+                  </select>
+                </div>
+              </div>
+              <label class="bs-ks-check" style="margin-top:6px;">
+                <input type="checkbox" id="bsGdReversal"> Mecanismo de reversión incluido
+              </label>
+              <div class="bs-ctrl-row" style="margin-top:6px;">
+                <button class="bs-run-btn" id="bsGdCalcBtn">🦟 Calcular riesgo</button>
+              </div>
+            </div>
+            <div id="bsGdResults" class="bs-gd-results"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 14: Waste & Decontamination Guide ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsWaste">
+            <span class="chevron">▸</span> 🗑️ GUÍA DE RESIDUOS Y DESCONTAMINACIÓN
+            <span class="bs-adv-badge">WASTE</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsWaste">
+            <div class="bs-module-desc">Clasificación completa de residuos biológicos (7 tipos) y métodos de descontaminación (6 métodos) con protocolos específicos por nivel BSL. Ref: WHO BSM 4th Ed Ch.12; OSHA 29 CFR 1910.1030.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param">
+                <span class="bs-param-label">Nivel BSL del laboratorio</span>
+                <select id="bsWasteBsl" class="bs-param-select" style="width:100%;">
+                  <option value="1">BSL-1</option>
+                  <option value="2" selected>BSL-2</option>
+                  <option value="3">BSL-3</option>
+                </select>
+              </div>
+              <div class="bs-ctrl-row" style="margin-top:6px;">
+                <button class="bs-run-btn" id="bsWasteShowBtn">🗑️ Ver guía</button>
+              </div>
+            </div>
+            <div id="bsWasteContent" class="bs-waste-content"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 15: Plasmid Safety Validator ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsPlasmidValidator">
+            <span class="chevron">▸</span> 🧪 VALIDADOR DE SEGURIDAD DE PLÁSMIDOS
+            <span class="bs-adv-badge">VALIDATE</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsPlasmidValidator">
+            <div class="bs-module-desc">Valida diseño de plásmido por seguridad: origins de replicación, marcadores de resistencia, potencial de movilización y compatibilidad con contención. Ref: iGEM Safety 2024; NIH App. C.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param-grid">
+                <div class="bs-param">
+                  <span class="bs-param-label">Origin de replicación</span>
+                  <select id="bsPvOrigin" class="bs-param-select">
+                    <option value="">— Seleccionar —</option>
+                    <option value="ColE1">ColE1 (narrow, E. coli)</option>
+                    <option value="pMB1">pMB1 (narrow, E. coli)</option>
+                    <option value="p15A">p15A (narrow, E. coli)</option>
+                    <option value="pSC101">pSC101 (narrow, low-copy)</option>
+                    <option value="pBBR1">pBBR1 (broad GN, mob+)</option>
+                    <option value="RSF1010">RSF1010 (very broad)</option>
+                    <option value="RK2/IncP">RK2/IncP (very broad)</option>
+                    <option value="pWV01">pWV01 (broad GP)</option>
+                    <option value="pAMβ1">pAMβ1 (broad GP, mob+)</option>
+                    <option value="2μ">2μ (S. cerevisiae)</option>
+                    <option value="CEN/ARS">CEN/ARS (yeast, low-copy)</option>
+                  </select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Aplicación</span>
+                  <select id="bsPvApplication" class="bs-param-select">
+                    <option value="contained">Laboratorio (contenido)</option>
+                    <option value="field">Campo / ambiental</option>
+                    <option value="clinical">Clínico / terapéutico</option>
+                  </select>
+                </div>
+              </div>
+              <div style="margin-top:8px;">
+                <span class="bs-param-label">Marcadores de resistencia</span>
+                <div id="bsPvResistanceChecks" class="bs-ks-checkboxes" style="margin-top:4px;">
+                  <label class="bs-ks-check"><input type="checkbox" value="ampR"> AmpR (β-lactamasa)</label>
+                  <label class="bs-ks-check"><input type="checkbox" value="kanR"> KanR (aminoglicósido)</label>
+                  <label class="bs-ks-check"><input type="checkbox" value="cmR"> CmR (cloranfenicol)</label>
+                  <label class="bs-ks-check"><input type="checkbox" value="tetR"> TetR (tetraciclina)</label>
+                  <label class="bs-ks-check"><input type="checkbox" value="specR"> SpecR (espectinomicina)</label>
+                  <label class="bs-ks-check"><input type="checkbox" value="hygR"> HygR (higromicina)</label>
+                  <label class="bs-ks-check" style="color:#f85149;"><input type="checkbox" value="vanR"> ⚠ VanR (vancomicina — PROHIBIDO)</label>
+                  <label class="bs-ks-check" style="color:#f85149;"><input type="checkbox" value="mcr"> ⚠ mcr (colistina — PROHIBIDO)</label>
+                  <label class="bs-ks-check" style="color:#f85149;"><input type="checkbox" value="blaKPC"> ⚠ KPC (carbapenem — PROHIBIDO)</label>
+                </div>
+              </div>
+              <div style="margin-top:8px;">
+                <span class="bs-param-label">Elementos de transferencia</span>
+                <div class="bs-ks-checkboxes" style="margin-top:4px;">
+                  <label class="bs-ks-check"><input type="checkbox" id="bsPvOriT"> oriT presente</label>
+                  <label class="bs-ks-check"><input type="checkbox" id="bsPvMob"> Genes mob presentes</label>
+                  <label class="bs-ks-check"><input type="checkbox" id="bsPvTra"> Genes tra (auto-transferible)</label>
+                </div>
+              </div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsPvValidateBtn">🧪 Validar plásmido</button>
+              </div>
+            </div>
+            <div id="bsPvResults" class="bs-pv-results"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 16: Xenobiology Containment Scorer ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsXenobio">
+            <span class="chevron">▸</span> 🧫 XENOBIOLOGY CONTAINMENT SCORER
+            <span class="bs-adv-badge">XCS</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsXenobio">
+            <div class="bs-module-desc">Evalúa la ortogonalidad de constructos xenobiológicos (XNA, ncAA, expanded alphabets, mirror biology, recoded genomes) respecto a la biología natural. Ref: Marlière 2009; Schmidt 2010.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param-grid">
+                <div class="bs-param">
+                  <span class="bs-param-label">XNA Backbone</span>
+                  <select id="bsXenoXna" class="bs-param-select">
+                    <option value="none">Standard DNA/RNA</option>
+                    <option value="HNA">HNA (Hexitol NA)</option>
+                    <option value="TNA">TNA (Threose NA)</option>
+                    <option value="CeNA">CeNA (Cyclohexenyl NA)</option>
+                    <option value="PNA">PNA (Peptide NA)</option>
+                    <option value="GNA">GNA (Glycol NA)</option>
+                    <option value="LNA">LNA (Locked NA)</option>
+                    <option value="FANA">FANA (2ʹ-F-Arabino NA)</option>
+                  </select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Sitios ncAA esenciales</span>
+                  <input type="number" id="bsXenoNcaa" class="bs-param-select" value="0" min="0" max="100" style="width:60px;">
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Alfabeto expandido</span>
+                  <select id="bsXenoAlphabet" class="bs-param-select">
+                    <option value="none">Standard ATCG</option>
+                    <option value="dNaM-d5SICS">dNaM-d5SICS (Romesberg UBP)</option>
+                    <option value="dZ-dP">dZ-dP (Benner AEGIS 6-letter)</option>
+                    <option value="hachimoji">Hachimoji (8-letter DNA/RNA)</option>
+                    <option value="dNaM-dTPT3">dNaM-dTPT3 (optimized UBP)</option>
+                  </select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Genoma recodificado</span>
+                  <select id="bsXenoRecoded" class="bs-param-select">
+                    <option value="none">Wild-type</option>
+                    <option value="partial_57">57 codones (UAG-free)</option>
+                    <option value="syn61">Syn61 (Fredens 2019)</option>
+                    <option value="radically_recoded">Radical (>3 codones)</option>
+                    <option value="full_57_ncAA">57+ncAA (máximo)</option>
+                  </select>
+                </div>
+              </div>
+              <label class="bs-ks-check" style="margin-top:6px;">
+                <input type="checkbox" id="bsXenoMirror"> Mirror-image biology (L-DNA/D-amino acids)
+              </label>
+              <div class="bs-ctrl-row" style="margin-top:6px;">
+                <button class="bs-run-btn" id="bsXenoCalcBtn">🧫 Calcular XCS</button>
+              </div>
+            </div>
+            <div id="bsXenoResults" class="bs-xeno-results"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 17: Multi-Jurisdiction Regulatory Navigator ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsJurisdiction">
+            <span class="chevron">▸</span> 🌍 NAVEGADOR REGULATORIO MULTI-JURISDICCIÓN
+            <span class="bs-adv-badge">12 PAÍSES</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsJurisdiction">
+            <div class="bs-module-desc">Compara regulaciones de bioseguridad/biosecurity entre 12 jurisdicciones: GMO framework, DURC policy, gene drives, select agents, control de exportaciones. WHO IHR 2005, Cartagena Protocol.</div>
+            <div class="bs-interactive-controls">
+              <div id="bsJurisCheckboxes" class="bs-juris-checks"></div>
+              <div class="bs-ctrl-row" style="margin-top:6px;">
+                <button class="bs-run-btn" id="bsJurisCompareBtn">🌍 Comparar jurisdicciones</button>
+                <button class="bs-copy-btn" id="bsJurisCopyBtn">📋 Copiar</button>
+              </div>
+            </div>
+            <div id="bsJurisResults" class="bs-juris-results"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 18: Gain-of-Function / P3CO Evaluator ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsGoF">
+            <span class="chevron">▸</span> 🦠 EVALUADOR GoF / P3CO
+            <span class="bs-adv-badge">HHS P3CO</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsGoF">
+            <div class="bs-module-desc">Evaluación paso a paso contra el HHS P3CO Framework (2017/2024) y política de enhanced Potential Pandemic Pathogen (ePPP). Determina si la investigación requiere revisión federal GoF. Ref: NSABB 2023.</div>
+            <div class="bs-interactive-controls">
+              <div id="bsGoFQuestions" class="bs-gof-questions"></div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsGoFEvalBtn" style="background:rgba(248,81,73,0.12);color:#f85149;border-color:rgba(248,81,73,0.3);">🦠 Evaluar GoF/P3CO</button>
+                <span class="bs-ctrl-info" id="bsGoFStatus">Responde las 8 preguntas</span>
+              </div>
+            </div>
+            <div id="bsGoFResults" class="bs-gof-results"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 19: Evolutionary Escape Risk Simulator ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsEvoEscape">
+            <span class="chevron">▸</span> 🧬 SIMULADOR ESCAPE EVOLUTIVO
+            <span class="bs-adv-badge">POP-GEN</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsEvoEscape">
+            <div class="bs-module-desc">Simula vías evolutivas de escape de biocontención usando genética de poblaciones: tasa de mutación, tamaño poblacional, capas de contención. Calcula probabilidad combinada de escape. Ref: Drake 1991; Mandell 2015.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param-grid">
+                <div class="bs-param">
+                  <span class="bs-param-label">Tipo de organismo</span>
+                  <select id="bsEvoOrganism" class="bs-param-select">
+                    <option value="bacteria">Bacteria (μ=5.4e-10)</option>
+                    <option value="yeast">Levadura (μ=3.3e-10)</option>
+                    <option value="mammalian">Mamífero (μ=5e-9)</option>
+                    <option value="rna_virus">Virus RNA (μ=1e-4)</option>
+                    <option value="dna_virus">Virus DNA (μ=1e-8)</option>
+                    <option value="phage">Bacteriófago (μ=2.4e-8)</option>
+                  </select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Tamaño población</span>
+                  <select id="bsEvoPopSize" class="bs-param-select">
+                    <option value="1e6">10⁶ (lab flask)</option>
+                    <option value="1e8">10⁸ (mini bioreactor)</option>
+                    <option value="1e9" selected>10⁹ (1L culture)</option>
+                    <option value="1e11">10¹¹ (industrial)</option>
+                    <option value="1e13">10¹³ (environmental)</option>
+                  </select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Generaciones</span>
+                  <select id="bsEvoGens" class="bs-param-select">
+                    <option value="100">100 (días)</option>
+                    <option value="500">500 (semanas)</option>
+                    <option value="1000" selected>1.000</option>
+                    <option value="5000">5.000 (meses)</option>
+                    <option value="10000">10.000 (largo plazo)</option>
+                  </select>
+                </div>
+                <div class="bs-param">
+                  <span class="bs-param-label">Tamaño genoma</span>
+                  <select id="bsEvoGenomeSize" class="bs-param-select">
+                    <option value="4600000" selected>4.6 Mb (E. coli)</option>
+                    <option value="12100000">12.1 Mb (S. cerevisiae)</option>
+                    <option value="3200000000">3.2 Gb (H. sapiens)</option>
+                    <option value="30000">30 kb (virus típico)</option>
+                  </select>
+                </div>
+              </div>
+              <div style="margin-top:6px;">
+                <span class="bs-param-label">Capas de contención (selecciona múltiples)</span>
+                <div id="bsEvoLayersChecks" class="bs-ks-checkboxes" style="margin-top:4px;"></div>
+              </div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsEvoSimBtn">🧬 Simular escape</button>
+              </div>
+            </div>
+            <div id="bsEvoResults" class="bs-evo-results"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 20: Biosafety Compliance Checklist ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsCompliance">
+            <span class="chevron">▸</span> ✅ CHECKLIST CUMPLIMIENTO BSL
+            <span class="bs-adv-badge">BMBL/WHO</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsCompliance">
+            <div class="bs-module-desc">Checklists interactivos de cumplimiento BSL-1 a BSL-4 basados en CDC/NIH BMBL 6th Ed (2020) y WHO BSM 4th Ed (2020). Tracking de progreso por sección con exportación.</div>
+            <div class="bs-interactive-controls">
+              <div class="bs-param">
+                <span class="bs-param-label">Nivel BSL</span>
+                <select id="bsComplianceBsl" class="bs-param-select" style="width:100%;">
+                  <option value="1">BSL-1 — Basic Biosafety</option>
+                  <option value="2" selected>BSL-2 — Enhanced Biosafety</option>
+                  <option value="3">BSL-3 — Containment</option>
+                  <option value="4">BSL-4 — Maximum Containment</option>
+                </select>
+              </div>
+              <div class="bs-ctrl-row" style="margin-top:6px;">
+                <button class="bs-run-btn" id="bsComplianceLoadBtn">✅ Cargar checklist</button>
+                <button class="bs-copy-btn" id="bsComplianceExportBtn">📤 Exportar</button>
+              </div>
+              <div id="bsComplianceProgress" class="bs-compliance-progress" style="display:none;"></div>
+            </div>
+            <div id="bsComplianceContent" class="bs-compliance-content"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 21: Toxin & Virulence Factor Scanner ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsToxinScan">
+            <span class="chevron">▸</span> ☠️ SCANNER TOXINAS Y VIRULENCIA
+            <span class="bs-adv-badge">VFDB</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsToxinScan">
+            <div class="bs-module-desc">Escanea código/secuencias para detectar genes de toxinas (CDC Select Agent Toxins, 42 CFR 73), factores de virulencia (VFDB) y genes AMR críticos. Ref: Chen 2016 VFDB; UniProt ToxProt.</div>
+            <div class="bs-interactive-controls">
+              <textarea id="bsToxinSeqInput" class="bs-seq-textarea" rows="3" placeholder="Pega secuencia o código con genes/keywords…"></textarea>
+              <div class="bs-ctrl-row" style="margin-top:6px;">
+                <button class="bs-run-btn" id="bsToxinScanBtn" style="background:rgba(248,81,73,0.12);color:#f85149;border-color:rgba(248,81,73,0.3);">☠️ Escanear toxinas</button>
+                <button class="bs-run-btn" id="bsToxinScanEditorBtn">📝 Escanear desde editor</button>
+              </div>
+            </div>
+            <div id="bsToxinResults" class="bs-toxin-results"></div>
+          </div>
+        </div>
+
+        <!-- ── MODULE 22: Genetic Firewall Designer ── -->
+        <div class="bs-section">
+          <div class="bs-section-header adv-module" data-collapse="bsFirewall">
+            <span class="chevron">▸</span> 🛡️ DISEÑADOR DE FIREWALL GENÉTICO
+            <span class="bs-adv-badge">MULTI-LAYER</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsFirewall">
+            <div class="bs-module-desc">Diseña estrategias de biocontención multicapa combinando auxotrofías, kill switches, contención semántica y firewalls 
+              genéticos. Score compuesto de contención. Ref: Mandell 2015; Chan 2016; Lajoie 2013.</div>
+            <div class="bs-interactive-controls">
+              <div id="bsFirewallOptions" class="bs-firewall-options"></div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsFirewallCalcBtn">🛡️ Calcular firewall</button>
+              </div>
+            </div>
+            <div id="bsFirewallResults" class="bs-firewall-results"></div>
+          </div>
+        </div>
+
+        <!-- ══ MODULE v5: Restriction Enzyme Digestion Simulator ══ -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsRestriction">
+            <span class="chevron">▸</span> 🔪 RESTRICTION ENZYME DIGESTION SIMULATOR
+          </div>
+          <div class="bs-section-body collapsed" id="bsRestriction">
+            <p class="bs-hint">Paste a DNA sequence, select enzymes, and simulate restriction digestion with virtual gel electrophoresis.</p>
+            <textarea id="bsReDigestSeq" class="bs-seq-input" rows="4" placeholder="Paste DNA sequence (FASTA or raw nucleotides)..."></textarea>
+            <div class="bs-ctrl-row"><label class="bs-label">Select enzymes:</label></div>
+            <div id="bsReEnzymeGrid" class="bs-enzyme-grid"></div>
+            <div class="bs-ctrl-row" style="gap:6px;margin-top:6px;">
+              <button class="bs-run-btn" id="bsReDigestBtn">🔪 Digest</button>
+              <button class="bs-run-btn bs-secondary" id="bsReDigestEditorBtn">📄 From editor</button>
+              <select id="bsReQuickPick" class="bs-select" style="max-width:160px;"><option value="">— Quick pick —</option></select>
+            </div>
+            <div id="bsReDigestResults" class="bs-re-results"></div>
+          </div>
+        </div>
+
+        <!-- ══ MODULE v5: Nearest-Neighbor Tm Calculator ══ -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsTmCalc">
+            <span class="chevron">▸</span> 🌡️ PRIMER Tm CALCULATOR (Nearest-Neighbor)
+          </div>
+          <div class="bs-section-body collapsed" id="bsTmCalc">
+            <p class="bs-hint">SantaLucia 1998 unified nearest-neighbor thermodynamics with salt correction (Owczarzy 2004).</p>
+            <textarea id="bsTmSeq" class="bs-seq-input" rows="2" placeholder="Paste oligo/primer sequence (5'→3')..."></textarea>
+            <div class="bs-ctrl-row" style="gap:8px;">
+              <label class="bs-label">Na⁺ (mM): <input id="bsTmNa" type="number" value="50" min="1" max="1000" class="bs-input-sm"></label>
+              <label class="bs-label">Primer (nM): <input id="bsTmConc" type="number" value="250" min="1" max="10000" class="bs-input-sm"></label>
+              <label class="bs-label">Mg²⁺ (mM): <input id="bsTmMg" type="number" value="0" min="0" max="100" class="bs-input-sm"></label>
+            </div>
+            <div class="bs-ctrl-row" style="margin-top:6px;">
+              <button class="bs-run-btn" id="bsTmCalcBtn">🌡️ Calculate Tm</button>
+            </div>
+            <div id="bsTmResults" class="bs-tm-results"></div>
+          </div>
+        </div>
+
+        <!-- ══ MODULE v5: 6-Frame ORF Finder ══ -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsOrfFinder">
+            <span class="chevron">▸</span> 🧬 6-FRAME ORF FINDER & TRANSLATOR
+          </div>
+          <div class="bs-section-body collapsed" id="bsOrfFinder">
+            <p class="bs-hint">Find all Open Reading Frames in 6 reading frames. Translate to protein.</p>
+            <textarea id="bsOrfSeq" class="bs-seq-input" rows="4" placeholder="Paste DNA sequence..."></textarea>
+            <div class="bs-ctrl-row" style="gap:8px;">
+              <label class="bs-label">Min ORF (aa): <input id="bsOrfMinAA" type="number" value="30" min="10" max="500" class="bs-input-sm"></label>
+              <button class="bs-run-btn" id="bsOrfFindBtn">🧬 Find ORFs</button>
+              <button class="bs-run-btn bs-secondary" id="bsOrfEditorBtn">📄 From editor</button>
+            </div>
+            <div id="bsOrfResults" class="bs-orf-results"></div>
+          </div>
+        </div>
+
+        <!-- ══ MODULE v5: Codon Usage Forensic Analyzer ══ -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsCodonForensic">
+            <span class="chevron">▸</span> 🔬 CODON USAGE FORENSIC ANALYZER
+          </div>
+          <div class="bs-section-body collapsed" id="bsCodonForensic">
+            <p class="bs-hint">Analyze codon usage frequencies and identify the source organism via CAI fingerprinting.</p>
+            <textarea id="bsCodonSeq" class="bs-seq-input" rows="4" placeholder="Paste coding DNA sequence..."></textarea>
+            <div class="bs-ctrl-row" style="margin-top:6px;">
+              <button class="bs-run-btn" id="bsCodonAnalyzeBtn">🔬 Analyze Codons</button>
+              <button class="bs-run-btn bs-secondary" id="bsCodonEditorBtn">📄 From editor</button>
+            </div>
+            <div id="bsCodonResults" class="bs-codon-results"></div>
+          </div>
+        </div>
+
+        <!-- ══ MODULE v5: Sequence Complexity & Synthetic DNA Detector ══ -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsComplexity">
+            <span class="chevron">▸</span> 🧪 SEQUENCE COMPLEXITY & SYNTHETIC DNA DETECTOR
+          </div>
+          <div class="bs-section-body collapsed" id="bsComplexity">
+            <p class="bs-hint">Shannon entropy, linguistic complexity, GC profiling, repeat detection, and synthetic vs natural classification.</p>
+            <textarea id="bsComplexSeq" class="bs-seq-input" rows="4" placeholder="Paste DNA sequence..."></textarea>
+            <div class="bs-ctrl-row" style="gap:8px;">
+              <label class="bs-label">Window (nt): <input id="bsComplexWindow" type="number" value="100" min="20" max="1000" class="bs-input-sm"></label>
+              <button class="bs-run-btn" id="bsComplexAnalyzeBtn">🧪 Analyze</button>
+              <button class="bs-run-btn bs-secondary" id="bsComplexEditorBtn">📄 From editor</button>
+            </div>
+            <div id="bsComplexResults" class="bs-complex-results"></div>
+          </div>
+        </div>
+
+        <!-- ══ MODULE v5: Select Agent K-mer Screener ══ -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsSelectScreen">
+            <span class="chevron">▸</span> ☣️ SELECT AGENT SEQUENCE SCREENER (IGSC)
+          </div>
+          <div class="bs-section-body collapsed" id="bsSelectScreen">
+            <p class="bs-hint">Screen DNA against CDC/USDA Select Agent signature sequences using 11-mer k-mer indexing (IGSC framework).</p>
+            <textarea id="bsSelectSeq" class="bs-seq-input" rows="4" placeholder="Paste DNA sequence to screen..."></textarea>
+            <div class="bs-ctrl-row" style="margin-top:6px;">
+              <button class="bs-run-btn bs-danger" id="bsSelectScreenBtn">☣️ Screen Sequence</button>
+              <button class="bs-run-btn bs-secondary" id="bsSelectEditorBtn">📄 From editor</button>
+            </div>
+            <div id="bsSelectResults" class="bs-select-results"></div>
+          </div>
+        </div>
+
+        <!-- ══════════════════════════════════════════════════════════════
+             🔬 BIOSECURITY RISK ENGINEERING WORKBENCH  (v6.0)
+             ══════════════════════════════════════════════════════════════ -->
+
+        <!-- ── §W1: Experiment Risk Planner ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsExpPlanner">
+            <span class="chevron">▸</span> 🧪 EXPERIMENT RISK PLANNER
+            <span class="bs-adv-badge" style="background:#3fb950;">WORKBENCH</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsExpPlanner">
+            <p style="font-size:10px;color:#8b949e;margin:0 0 8px;">Plan your experiment step-by-step. System auto-calculates BSL, PPE, waste protocol and ALARP risk level.</p>
+            <div class="bs-wb-form">
+              <div class="bs-wb-field">
+                <label>Organism</label>
+                <input type="text" id="bsExpOrganism" placeholder="e.g. E. coli K-12, S. cerevisiae..." class="bs-wb-input"/>
+              </div>
+              <div class="bs-wb-field">
+                <label>Risk Group (1-4)</label>
+                <select id="bsExpRiskGroup" class="bs-wb-select">
+                  <option value="1">RG-1 (No disease in healthy adults)</option>
+                  <option value="2">RG-2 (Moderate hazard)</option>
+                  <option value="3">RG-3 (Serious/lethal potential)</option>
+                  <option value="4">RG-4 (High risk, no treatment)</option>
+                </select>
+              </div>
+              <div class="bs-wb-field">
+                <label>Vector Type</label>
+                <select id="bsExpVector" class="bs-wb-select">
+                  <option value="plasmid">Plasmid (non-viral)</option>
+                  <option value="viral">Viral vector</option>
+                  <option value="chromosome">Chromosomal integration</option>
+                  <option value="none">No vector</option>
+                </select>
+              </div>
+              <div class="bs-wb-field">
+                <label>Insert / Genes of Interest</label>
+                <input type="text" id="bsExpInsert" placeholder="e.g. GFP, lacZ, Cas9..." class="bs-wb-input"/>
+              </div>
+              <div class="bs-wb-field">
+                <label>Host Organism</label>
+                <input type="text" id="bsExpHost" placeholder="e.g. DH5α, BL21, HEK293T..." class="bs-wb-input"/>
+              </div>
+              <div class="bs-wb-field">
+                <label>Volume (mL)</label>
+                <input type="number" id="bsExpVolume" value="10" min="0.1" class="bs-wb-input bs-wb-narrow"/>
+              </div>
+              <label style="font-size:11px;color:#c9d1d9;margin:8px 0 4px;display:block;font-weight:600;">Select Lab Activities:</label>
+              <div class="bs-wb-activity-grid" id="bsExpActivityGrid"></div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsExpPlanBtn">📋 Generate Risk Worksheet</button>
+              </div>
+            </div>
+            <div id="bsExpPlanResults"></div>
+          </div>
+        </div>
+
+        <!-- ── §W2: Exposure Dose-Response Calculator ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsQMRA">
+            <span class="chevron">▸</span> ☣️ EXPOSURE RISK CALCULATOR (QMRA)
+            <span class="bs-adv-badge" style="background:#f0883e;">QMRA</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsQMRA">
+            <p style="font-size:10px;color:#8b949e;margin:0 0 8px;">Quantitative Microbial Risk Assessment. Calculate infection probability from lab exposure using published dose-response models (Armstrong 1999, Haas 2014).</p>
+            <div class="bs-wb-form">
+              <div class="bs-wb-field">
+                <label>Pathogen</label>
+                <select id="bsQmraPathogen" class="bs-wb-select">
+                  <option value="">-- Select pathogen --</option>
+                </select>
+              </div>
+              <div class="bs-wb-field">
+                <label>Exposure Activity</label>
+                <select id="bsQmraActivity" class="bs-wb-select">
+                  <option value="">-- Select activity --</option>
+                </select>
+              </div>
+              <div class="bs-wb-row">
+                <div class="bs-wb-field">
+                  <label>Concentration (CFU/mL)</label>
+                  <input type="number" id="bsQmraConc" value="1e6" class="bs-wb-input bs-wb-narrow"/>
+                </div>
+                <div class="bs-wb-field">
+                  <label>Duration (min)</label>
+                  <input type="number" id="bsQmraDuration" value="5" min="1" class="bs-wb-input bs-wb-narrow"/>
+                </div>
+              </div>
+              <div class="bs-wb-row">
+                <div class="bs-wb-field">
+                  <label>Manual dose (CFU, optional)</label>
+                  <input type="number" id="bsQmraDose" placeholder="Leave empty for auto" class="bs-wb-input bs-wb-narrow"/>
+                </div>
+                <div class="bs-wb-field">
+                  <label>Volume (µL, for needlestick)</label>
+                  <input type="number" id="bsQmraVol" value="50" min="1" class="bs-wb-input bs-wb-narrow"/>
+                </div>
+              </div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn bs-danger" id="bsQmraCalcBtn">⚠️ Calculate Exposure Risk</button>
+              </div>
+            </div>
+            <div id="bsQmraResults"></div>
+          </div>
+        </div>
+
+        <!-- ── §W3: Containment Stack Designer ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsContStack">
+            <span class="chevron">▸</span> 🛡️ CONTAINMENT STACK DESIGNER
+            <span class="bs-adv-badge" style="background:#58a6ff;">RELIABILITY</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsContStack">
+            <p style="font-size:10px;color:#8b949e;margin:0 0 8px;">Design multi-layer biocontainment. Add layers, customize failure rates, and calculate combined reliability. P(total failure) = ∏ P(layer failure).</p>
+            <div class="bs-wb-form">
+              <div class="bs-wb-field">
+                <label>Add Containment Layer</label>
+                <select id="bsContLayerSelect" class="bs-wb-select"></select>
+              </div>
+              <button class="bs-run-btn bs-secondary" id="bsContAddBtn">➕ Add Layer</button>
+              <div id="bsContLayers" class="bs-cont-stack-layers"></div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsContCalcBtn">🔒 Calculate Stack Reliability</button>
+              </div>
+            </div>
+            <div id="bsContResults"></div>
+          </div>
+        </div>
+
+        <!-- ── §W4: Risk Matrix Builder ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsRiskMatrix">
+            <span class="chevron">▸</span> 📊 RISK MATRIX HEAT MAP BUILDER
+            <span class="bs-adv-badge" style="background:#d29922;">ISO 31000</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsRiskMatrix">
+            <p style="font-size:10px;color:#8b949e;margin:0 0 8px;">Build a 5×5 risk heat map. Add risks with likelihood & consequence scores. ISO 31000 / AS/NZS 4360 framework.</p>
+            <div class="bs-wb-form">
+              <div class="bs-wb-field">
+                <label>Risk Title</label>
+                <input type="text" id="bsRmTitle" placeholder="e.g. Aerosol release during centrifugation" class="bs-wb-input"/>
+              </div>
+              <div class="bs-wb-row">
+                <div class="bs-wb-field">
+                  <label>Likelihood (1-5)</label>
+                  <select id="bsRmLikelihood" class="bs-wb-select">
+                    <option value="1">1 – Rare</option>
+                    <option value="2">2 – Unlikely</option>
+                    <option value="3" selected>3 – Possible</option>
+                    <option value="4">4 – Likely</option>
+                    <option value="5">5 – Almost certain</option>
+                  </select>
+                </div>
+                <div class="bs-wb-field">
+                  <label>Consequence (1-5)</label>
+                  <select id="bsRmConsequence" class="bs-wb-select">
+                    <option value="1">1 – Negligible</option>
+                    <option value="2">2 – Minor</option>
+                    <option value="3" selected>3 – Moderate</option>
+                    <option value="4">4 – Major</option>
+                    <option value="5">5 – Catastrophic</option>
+                  </select>
+                </div>
+              </div>
+              <div class="bs-wb-field">
+                <label>Mitigations (comma-separated)</label>
+                <input type="text" id="bsRmMitigations" placeholder="e.g. BSC use, sealed rotors, spill kit ready" class="bs-wb-input"/>
+              </div>
+              <div class="bs-wb-field">
+                <label>Owner</label>
+                <input type="text" id="bsRmOwner" placeholder="e.g. PI name, Lab manager" class="bs-wb-input"/>
+              </div>
+              <div class="bs-ctrl-row">
+                <button class="bs-run-btn bs-secondary" id="bsRmAddBtn">➕ Add Risk</button>
+                <button class="bs-run-btn" id="bsRmBuildBtn">📊 Build Heat Map</button>
+                <button class="bs-run-btn bs-secondary" id="bsRmClearBtn">🗑 Clear All</button>
+              </div>
+            </div>
+            <div id="bsRmRiskList" class="bs-rm-risk-list"></div>
+            <div id="bsRmResults"></div>
+          </div>
+        </div>
+
+        <!-- ── §W5: Fault Tree Analyzer ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsFaultTree">
+            <span class="chevron">▸</span> 🌳 INCIDENT FAULT TREE ANALYZER
+            <span class="bs-adv-badge" style="background:#bc8cff;">FTA</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsFaultTree">
+            <p style="font-size:10px;color:#8b949e;margin:0 0 8px;">Build a boolean fault tree to model incident scenarios. Calculate top-event probability, minimal cut sets, and importance measures (Birnbaum). ISO 61025.</p>
+            <div class="bs-wb-form">
+              <label style="font-size:11px;color:#c9d1d9;margin-bottom:4px;display:block;font-weight:600;">Scenario Templates:</label>
+              <div class="bs-ctrl-row" style="margin-bottom:8px;">
+                <button class="bs-run-btn bs-secondary bs-ft-template" data-template="escape">🧫 Organism Escape</button>
+                <button class="bs-run-btn bs-secondary bs-ft-template" data-template="exposure">💉 Lab Exposure</button>
+                <button class="bs-run-btn bs-secondary bs-ft-template" data-template="release">🌍 Environmental Release</button>
+              </div>
+              <label style="font-size:11px;color:#c9d1d9;margin-bottom:4px;display:block;font-weight:600;">Custom Event Builder:</label>
+              <div class="bs-wb-row">
+                <div class="bs-wb-field">
+                  <label>Event Name</label>
+                  <input type="text" id="bsFtEventName" placeholder="e.g. Kill switch failure" class="bs-wb-input"/>
+                </div>
+                <div class="bs-wb-field">
+                  <label>Probability (0-1)</label>
+                  <input type="number" id="bsFtEventProb" value="0.001" min="0" max="1" step="0.001" class="bs-wb-input bs-wb-narrow"/>
+                </div>
+              </div>
+              <div class="bs-ctrl-row">
+                <button class="bs-run-btn bs-secondary" id="bsFtAddEventBtn">➕ Add Basic Event</button>
+              </div>
+              <div id="bsFtEventList" class="bs-ft-event-list"></div>
+              <div class="bs-wb-row" style="margin-top:6px;">
+                <div class="bs-wb-field">
+                  <label>Gate Type</label>
+                  <select id="bsFtGateType" class="bs-wb-select">
+                    <option value="AND">AND (all must occur)</option>
+                    <option value="OR">OR (any can occur)</option>
+                  </select>
+                </div>
+                <div class="bs-wb-field">
+                  <label>Top Event Name</label>
+                  <input type="text" id="bsFtTopName" value="Biosafety Incident" class="bs-wb-input"/>
+                </div>
+              </div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsFtAnalyzeBtn">🌳 Analyze Fault Tree</button>
+              </div>
+            </div>
+            <div id="bsFtResults"></div>
+          </div>
+        </div>
+
+        <!-- ── §W6: Organism Engineering Passport ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsPassport">
+            <span class="chevron">▸</span> 🛂 ORGANISM ENGINEERING PASSPORT
+            <span class="bs-adv-badge" style="background:#f778ba;">PASSPORT</span>
+          </div>
+          <div class="bs-section-body collapsed" id="bsPassport">
+            <p style="font-size:10px;color:#8b949e;margin:0 0 8px;">Generate a digital safety identity card for your engineered organism. Tracks modifications, auto-assesses risk, generates unique ID, and produces a regulatory-ready Safety Data Sheet.</p>
+            <div class="bs-wb-form">
+              <div class="bs-wb-field">
+                <label>Parent Organism *</label>
+                <input type="text" id="bsPpOrganism" placeholder="e.g. Escherichia coli K-12 MG1655" class="bs-wb-input"/>
+              </div>
+              <div class="bs-wb-row">
+                <div class="bs-wb-field">
+                  <label>Researcher</label>
+                  <input type="text" id="bsPpResearcher" placeholder="Your name" class="bs-wb-input"/>
+                </div>
+                <div class="bs-wb-field">
+                  <label>Institution</label>
+                  <input type="text" id="bsPpInstitution" placeholder="University / Lab" class="bs-wb-input"/>
+                </div>
+              </div>
+              <div class="bs-wb-row">
+                <div class="bs-wb-field">
+                  <label>Project Name</label>
+                  <input type="text" id="bsPpProject" placeholder="Project title" class="bs-wb-input"/>
+                </div>
+                <div class="bs-wb-field">
+                  <label>Purpose</label>
+                  <select id="bsPpPurpose" class="bs-wb-select">
+                    <option value="basic_research">Basic research</option>
+                    <option value="applied_research">Applied research</option>
+                    <option value="therapeutic">Therapeutic development</option>
+                    <option value="industrial">Industrial production</option>
+                    <option value="educational">Educational</option>
+                    <option value="environmental">Environmental application</option>
+                  </select>
+                </div>
+              </div>
+              <label style="font-size:11px;color:#c9d1d9;margin:8px 0 4px;display:block;font-weight:600;">Genetic Modifications:</label>
+              <div class="bs-wb-row">
+                <div class="bs-wb-field">
+                  <label>Modification Name</label>
+                  <input type="text" id="bsPpModName" placeholder="e.g. GFP reporter insertion" class="bs-wb-input"/>
+                </div>
+                <div class="bs-wb-field">
+                  <label>Type</label>
+                  <select id="bsPpModType" class="bs-wb-select">
+                    <option value="gene insert">Gene insert</option>
+                    <option value="gene knockout">Gene knockout</option>
+                    <option value="promoter swap">Promoter replacement</option>
+                    <option value="crispr edit">CRISPR edit</option>
+                    <option value="resistance marker">Resistance marker</option>
+                    <option value="toxin gene">Toxin/virulence gene</option>
+                    <option value="reporter gene">Reporter gene</option>
+                    <option value="regulatory element">Regulatory element</option>
+                    <option value="viral element">Viral element</option>
+                    <option value="gene drive">Gene drive</option>
+                  </select>
+                </div>
+              </div>
+              <div class="bs-wb-field">
+                <label>Source Organism</label>
+                <input type="text" id="bsPpModSource" placeholder="e.g. Aequorea victoria (GFP)" class="bs-wb-input"/>
+              </div>
+              <div class="bs-ctrl-row">
+                <button class="bs-run-btn bs-secondary" id="bsPpAddModBtn">➕ Add Modification</button>
+              </div>
+              <div id="bsPpModList" class="bs-pp-mod-list"></div>
+              <div class="bs-ctrl-row" style="margin-top:8px;">
+                <button class="bs-run-btn" id="bsPpGenerateBtn">🛂 Generate Passport</button>
+              </div>
+            </div>
+            <div id="bsPpResults"></div>
+          </div>
+        </div>
+
+        <!-- ── Regulatory Matrix ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsMatrix">
+            <span class="chevron">▸</span> MARCO REGULATORIO (11)
+          </div>
+          <div class="bs-section-body collapsed" id="bsMatrix">
+            <div class="bs-reg-matrix" id="bsRegMatrix"></div>
+          </div>
+        </div>
+
+        <!-- ── Audit Timeline ── -->
+        <div class="bs-section">
+          <div class="bs-section-header" data-collapse="bsAuditLog">
+            <span class="chevron">▸</span> AUDIT TRAIL (SHA-256)
+          </div>
+          <div class="bs-section-body collapsed" id="bsAuditLog">
+            <div class="bs-audit-chain" id="bsAuditChain">
+              <div class="bs-audit-empty">Log vacío — las acciones se registrarán aquí</div>
+            </div>
+            <div class="bs-audit-controls">
+              <button class="bs-audit-btn" id="bsVerifyChain">🔗 Verificar Cadena</button>
+              <button class="bs-audit-btn" id="bsExportAudit">📤 Exportar Log</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- SETTINGS PANEL -->
+    <div class="sidebar-panel" id="panel-settings">
+      <div class="sidebar-header"><span>CONFIGURACIÓN</span></div>
+      <div class="sidebar-content">
+        <div class="setting-group">
+          <label>Tema</label>
+          <select id="themeSel">
+            <option value="dna-night" selected>🌙 DNA Night (Dark)</option>
+            <option value="lab-light">☀️ Lab Light</option>
+          </select>
+        </div>
+        <div class="setting-group">
+          <label>Organismo por defecto</label>
+          <select id="defaultOrg">
+            <option value="ecoli" selected>E. coli K-12</option>
+            <option value="yeast">S. cerevisiae</option>
+            <option value="bsub">B. subtilis</option>
+            <option value="human">H. sapiens</option>
+          </select>
+        </div>
+        <div class="setting-group">
+          <label>Nivel BSL</label>
+          <select id="bslLevel">
+            <option value="1" selected>BSL-1</option>
+            <option value="2">BSL-2</option>
+            <option value="3">BSL-3</option>
+          </select>
+        </div>
+        <div class="setting-group">
+          <label>Auto-save</label>
+          <input type="checkbox" id="autoSave" checked>
+        </div>
+        <div class="setting-group">
+          <label>Font Size</label>
+          <input type="range" min="10" max="24" value="14" id="fontSize">
+          <span id="fontSizeVal">14px</span>
+        </div>
+        <div class="setting-group">
+          <label>Telemetría profesional</label>
+          <div style="font-size:12px;color:#8b949e;line-height:1.5;margin-bottom:8px;" id="telemetryStatusSummary">Cargando estado de telemetría…</div>
+          <label style="display:flex;align-items:center;gap:8px;margin:6px 0;">
+            <input type="checkbox" id="telemetryAnalyticsOptIn">
+            <span>Usage analytics opt-in</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;margin:6px 0;">
+            <input type="checkbox" id="telemetryCrashOptIn">
+            <span>Crash reporting opt-in (Sentry)</span>
+          </label>
+          <button id="saveTelemetryPreferencesBtn" style="margin-top:8px;border:1px solid #30363d;background:#161b22;color:#e6edf3;border-radius:8px;padding:8px 10px;cursor:pointer;">Guardar telemetría</button>
+        </div>
+        <div class="setting-group">
+          <label>Marketplace de extensiones</label>
+          <div id="extensionMarketplaceSummary" style="font-size:12px;color:#8b949e;margin-bottom:8px;line-height:1.4;">Registry synbiomarketplace.io</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="openExtensionMarketplaceBtn" style="border:1px solid #30363d;background:#161b22;color:#e6edf3;border-radius:8px;padding:8px 10px;cursor:pointer;">Abrir Marketplace</button>
+            <button id="importExtensionVsixBtn" style="border:1px solid #30363d;background:#161b22;color:#f0f6fc;border-radius:8px;padding:8px 10px;cursor:pointer;">Importar .synbio.vsix</button>
+            <button id="copyExtensionSdkBtn" style="border:1px solid #30363d;background:#161b22;color:#58a6ff;border-radius:8px;padding:8px 10px;cursor:pointer;">Copiar SDK TS</button>
+          </div>
+        </div>
+
+        <!-- ═══════════════════════════════════════════════════════════════
+             Seguridad de datos en reposo (vault, keychain, rotación)
+             ═══════════════════════════════════════════════════════════════ -->
+        <div class="setting-group" id="securitySettingsGroup" style="border-top:1px solid #30363d;padding-top:14px;margin-top:12px;">
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#f0f6fc;">
+            🔐 Seguridad de datos en reposo
+            <span id="securityVaultBadge" style="font-size:10px;padding:2px 8px;border-radius:10px;background:#30363d;color:#8b949e;letter-spacing:0.4px;">CARGANDO…</span>
+          </label>
+          <div id="securityVaultSummary" style="font-size:12px;color:#8b949e;line-height:1.55;margin:6px 0 10px;">
+            Cargando estado del vault…
+          </div>
+
+          <div id="securityVaultUnlock" style="display:none;background:#1c2128;border:1px solid #f85149;border-radius:8px;padding:10px;margin-bottom:10px;">
+            <div style="font-size:12px;color:#ffa198;margin-bottom:6px;">El vault está bloqueado. Introduce la contraseña para desbloquear:</div>
+            <div style="display:flex;gap:6px;">
+              <input type="password" id="securityUnlockInput" placeholder="Contraseña del vault" style="flex:1;background:#0d1117;border:1px solid #30363d;color:#e6edf3;border-radius:6px;padding:6px 8px;font-size:12px;">
+              <button id="securityUnlockBtn" style="border:1px solid #f85149;background:#f85149;color:#0d1117;border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:600;">Desbloquear</button>
+            </div>
+            <div id="securityUnlockHint" style="font-size:11px;color:#8b949e;margin-top:6px;display:none;"></div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr;gap:6px;margin-bottom:10px;">
+            <button id="securityManagePassphraseBtn" style="border:1px solid #30363d;background:#161b22;color:#e6edf3;border-radius:6px;padding:8px 10px;cursor:pointer;font-size:12px;text-align:left;">
+              <span style="display:inline-block;width:18px;">🔑</span> Configurar / cambiar contraseña del vault
+            </button>
+            <button id="securityRotateKeyBtn" style="border:1px solid #30363d;background:#161b22;color:#e6edf3;border-radius:6px;padding:8px 10px;cursor:pointer;font-size:12px;text-align:left;">
+              <span style="display:inline-block;width:18px;">🔁</span> Rotar clave de cifrado
+            </button>
+            <button id="securityLockNowBtn" style="border:1px solid #30363d;background:#161b22;color:#e6edf3;border-radius:6px;padding:8px 10px;cursor:pointer;font-size:12px;text-align:left;">
+              <span style="display:inline-block;width:18px;">🔒</span> Bloquear vault ahora
+            </button>
+            <button id="securityViewAuditBtn" style="border:1px solid #30363d;background:#161b22;color:#58a6ff;border-radius:6px;padding:8px 10px;cursor:pointer;font-size:12px;text-align:left;">
+              <span style="display:inline-block;width:18px;">📋</span> Ver registro de auditoría
+            </button>
+          </div>
+
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:#c9d1d9;cursor:pointer;">
+            <input type="checkbox" id="securitySensitivePolicy">
+            <span>Pedir contraseña al acceder a datos sensibles (exportar protocolos, evidencia, etc.)</span>
+          </label>
+
+          <div id="securityRotationsSummary" style="font-size:11px;color:#6e7681;margin-top:8px;line-height:1.5;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TUTORIALS PANEL -->
+    <div class="sidebar-panel" id="panel-tutorials">
+      <div class="sidebar-header">
+        <span>TUTORIALES</span>
+      </div>
+      <div class="sidebar-content" id="tutorialsContent">
+        <!-- Populated by tutorials-engine.js -->
+      </div>
+    </div>
+
+    <!-- DIFF/MERGE PANEL -->
+    <div class="sidebar-panel" id="panel-diff">
+      <div class="sidebar-header">
+        <span>DIFF / MERGE BIOLÓGICO</span>
+      </div>
+      <div class="sidebar-content" id="diffContent">
+        <!-- Populated by bio-diff-engine.js -->
+      </div>
+    </div>
+
+    <!-- BOOKMARKS PANEL -->
+    <div class="sidebar-panel" id="panel-bookmarks">
+      <div class="sidebar-header">
+        <span>BOOKMARKS & NAVEGACIÓN</span>
+      </div>
+      <div class="sidebar-content" id="bookmarksContent">
+        <!-- Populated by bio-bookmarks-engine.js -->
+      </div>
+    </div>
+
+    <!-- BIOLOGICAL OUTLINE PANEL -->
+    <div class="sidebar-panel" id="panel-outline">
+      <div class="sidebar-header">
+        <span>BIOLOGICAL OUTLINE</span>
+        <button class="sidebar-action" id="refreshOutlineBtn" title="Refresh Outline">↻</button>
+      </div>
+      <div class="sidebar-content" id="outlineContent" style="overflow-y:auto;padding:0;">
+        <!-- Populated by bio-outline-engine.js -->
+      </div>
+    </div>
+
+    <!-- SOURCE CONTROL (GIT) PANEL -->
+    <div class="sidebar-panel" id="panel-scm">
+      <div class="sidebar-header">
+        <span>CONTROL DE VERSIONES</span>
+        <button class="sidebar-action" id="refreshGitBtn" title="Refresh Git">↻</button>
+      </div>
+      <div class="sidebar-content" id="panel-scm-content" style="overflow-y:auto;padding:0;">
+        <!-- Populated by git-engine.js -->
+      </div>
+    </div>
+
+    <!-- Resize handle -->
+    <div class="sidebar-resize" id="sidebarResize"></div>
+  </div>
+
+  <!-- ── MAIN CONTENT ── -->
+  <div class="main-content">
+    <!-- Editor Area -->
+    <div class="editor-area" id="editorArea">
+      <!-- Welcome screen (shown when no file open) -->
+      <div class="welcome-screen" id="welcomeScreen">
+        <div class="welcome-logo">
+          <svg viewBox="0 0 64 64" width="80" height="80" fill="none">
+            <path d="M20 6c0 10 24 14 24 26s-24 14-24 26" stroke="#3fb950" stroke-width="3" stroke-linecap="round"/>
+            <path d="M44 6c0 10-24 14-24 26s24 14 24 26" stroke="#58a6ff" stroke-width="3" stroke-linecap="round"/>
+            <line x1="24" y1="16" x2="40" y2="16" stroke="#484f58" stroke-width="2"/>
+            <line x1="20" y1="24" x2="44" y2="24" stroke="#484f58" stroke-width="2"/>
+            <line x1="20" y1="32" x2="44" y2="32" stroke="#484f58" stroke-width="2"/>
+            <line x1="20" y1="40" x2="44" y2="40" stroke="#484f58" stroke-width="2"/>
+            <line x1="24" y1="48" x2="40" y2="48" stroke="#484f58" stroke-width="2"/>
+          </svg>
+        </div>
+        <h1 class="welcome-title">SynBio Studio</h1>
+        <p class="welcome-subtitle">The Professional IDE for Synthetic Biology</p>
+
+        <div class="welcome-authority is-pending" id="welcomeAuthorityCard">
+          <div class="welcome-authority-header">
+            <span class="welcome-authority-kicker">Mapa Vivo rector</span>
+            <span class="welcome-authority-state" id="welcomeAuthorityState">Pendiente</span>
+          </div>
+          <div class="welcome-authority-title" id="welcomeAuthorityTitle">La rama activa del Mapa Vivo gobierna el resto del Studio</div>
+          <p class="welcome-authority-detail" id="welcomeAuthorityDetail">Hipotesis, constructos, variantes, simulaciones, datasets, riesgos y decisiones pasan a ser la autoridad central del entorno.</p>
+          <div class="welcome-authority-pills">
+            <span class="welcome-authority-pill" id="welcomeAuthorityOrigin">Origen: grafo vivo del programa</span>
+            <span class="welcome-authority-pill" id="welcomeAuthorityDocument">Rama: pendiente</span>
+            <span class="welcome-authority-pill" id="welcomeAuthorityScope">Impacto: canvas, simulacion, lab, resultados, seguridad y terminal</span>
+          </div>
+        </div>
+
+        <div class="welcome-code-workbench" id="welcomeCodeWorkbench">
+          <div class="welcome-code-workbench-header">
+            <div>
+              <span class="welcome-code-workbench-kicker">Mapa Vivo Workbench</span>
+              <div class="welcome-code-workbench-title" id="welcomeCodeWorkbenchTitle">El centro del Studio ya no es un archivo: es una rama viva con gates, evidencia y decisiones</div>
+            </div>
+            <p class="welcome-code-workbench-detail" id="welcomeCodeWorkbenchDetail">Trabaja conectando hipotesis, constructos, variantes, simulaciones, datasets, protocolos, riesgos y aprobaciones.</p>
+          </div>
+          <div class="welcome-code-workbench-actions">
+            <button class="welcome-btn primary" id="btn-code-workbench">
+              <span class="welcome-btn-icon">⌘</span>
+              Abrir Mapa Vivo
+            </button>
+            <button class="welcome-btn" id="btn-code-symbols">
+              <span class="welcome-btn-icon">#</span>
+              Ramas
+            </button>
+            <button class="welcome-btn" id="btn-code-search">
+              <span class="welcome-btn-icon">/</span>
+              Gates
+            </button>
+            <button class="welcome-btn" id="btn-code-diff">
+              <span class="welcome-btn-icon">=</span>
+              Decisiones
+            </button>
+            <button class="welcome-btn" id="btn-code-research">
+              <span class="welcome-btn-icon">?</span>
+              Investigar
+            </button>
+            <button class="welcome-btn" id="btn-code-debug">
+              <span class="welcome-btn-icon">!</span>
+              Bioseguridad
+            </button>
+            <button class="welcome-btn" id="btn-code-inline-ai">
+              <span class="welcome-btn-icon">*</span>
+              Capturar activo
+            </button>
+          </div>
+          <div class="welcome-code-shortcuts">
+            <span class="welcome-code-chip" id="welcomeCodeWorkbenchDocument">Estado: abre el Mapa Vivo para activar una rama</span>
+            <span class="welcome-code-chip">Promover rama</span>
+            <span class="welcome-code-chip">Bloquear riesgo</span>
+            <span class="welcome-code-chip">Go/No-go</span>
+            <span class="welcome-code-chip">Lanzar Studio</span>
+          </div>
+        </div>
+
+        <div class="welcome-actions">
+          <button class="welcome-btn primary" id="btn-open-workflows">
+            <span class="welcome-btn-icon">🧭</span>
+            Workflows guiados
+          </button>
+          <button class="welcome-btn primary" id="btn-new-file">
+            <span class="welcome-btn-icon">+</span>
+            Nuevo Archivo BioScript
+          </button>
+          <button class="welcome-btn" id="btn-open-file">
+            <span class="welcome-btn-icon">📂</span>
+            Abrir Archivo...
+          </button>
+          <button class="welcome-btn" id="btn-open-folder">
+            <span class="welcome-btn-icon">📁</span>
+            Abrir Carpeta...
+          </button>
+        </div>
+
+        <div class="welcome-features">
+          <div class="welcome-feature">
+            <span class="feature-icon">🧬</span>
+            <div>
+              <strong>Design</strong>
+              <p>SBOL Visual diagrams, CRISPR gRNA, AI assistant</p>
+            </div>
+          </div>
+          <div class="welcome-feature">
+            <span class="feature-icon">⚡</span>
+            <div>
+              <strong>Compile</strong>
+              <p>BioScript → IR with real-time error checking</p>
+            </div>
+          </div>
+          <div class="welcome-feature">
+            <span class="feature-icon">🔬</span>
+            <div>
+              <strong>Simulate</strong>
+              <p>Gillespie SSA, FBA, genetic debugger</p>
+            </div>
+          </div>
+          <div class="welcome-feature">
+            <span class="feature-icon">🧪</span>
+            <div>
+              <strong>Validate</strong>
+              <p>Wet-lab validation, Bayesian learning, 92 tests</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="welcome-quick">
+          <h3>Ejemplo rápido</h3>
+          <pre class="welcome-code"><span class="kw">circuit</span> <span class="fn">inverter</span> {
+    <span class="kw">promoter</span>: <span class="str">J23101</span>   <span class="cm">// Anderson 1000 RPU</span>
+    <span class="kw">rbs</span>:      <span class="str">B0034</span>    <span class="cm">// Elowitz & Leibler</span>
+    <span class="kw">gene</span> <span class="fn">tetR</span> {
+        <span class="kw">sequence</span>: <span class="str">"ATGAAAGTTATATTCG..."</span>
+        <span class="kw">product</span>:  <span class="str">TetR</span>
+    }
+    <span class="kw">terminator</span>: <span class="str">B0015</span> <span class="cm">// 98.4% efficiency</span>
+}</pre>
+        </div>
+
+        <div class="welcome-footer">
+          <span>v1.1.0</span>
+          <span>·</span>
+          <span>54 comandos</span>
+          <span>·</span>
+          <span>150+ partes reales</span>
+          <span>·</span>
+          <span>92 tests · 90% coverage</span>
+        </div>
+      </div>
+
+      <!-- Breadcrumb Navigation Bar -->
+      <div class="breadcrumb-bar" id="breadcrumbBar" style="display:none;"></div>
+
+      <!-- Monaco Editor Container (hidden until file opened) -->
+      <div class="editor-container" id="editorContainer" style="display:none;">
+        <div id="monacoEditor" style="flex:1;height:100%;min-width:0;"></div>
+        <!-- Genetic Minimap Panel (replaces Monaco text minimap) -->
+        <div class="bio-minimap-panel" id="bioMinimapPanel">
+          <div class="bio-minimap-header">
+            <div class="bio-minimap-toggles">
+              <button class="bio-minimap-toggle-btn active" data-view="linear" title="Linear map">☰</button>
+              <button class="bio-minimap-toggle-btn" data-view="circular" title="Circular plasmid">◉</button>
+            </div>
+            <span class="bio-minimap-stats"></span>
+          </div>
+          <canvas class="bio-minimap-canvas"></canvas>
+        </div>
+      </div>
+      <!-- Minimap Tooltip (positioned absolutely in document) -->
+      <div class="bio-minimap-tooltip" id="bioMinimapTooltip" style="display:none;"></div>
+
+      <!-- Circuit Canvas Container (hidden until activated) -->
+      <div class="circuit-canvas-container" id="circuitCanvasContainer" style="display:none;"></div>
+
+      <!-- Tool Panel Container (hidden until tool opened) -->
+      <div class="tool-panel-container" id="toolPanelContainer" style="display:none;"></div>
+    </div>
+
+    <!-- ── BOTTOM PANEL (Terminal / Output / Problems / Compiler Outputs) ── -->
+    <div class="bottom-panel" id="bottomPanel">
+      <div class="bottom-panel-tabs">
+        <div class="bottom-tab active" data-tab="output">OUTPUT</div>
+        <div class="bottom-tab" data-tab="problems">PROBLEMS</div>
+        <div class="bottom-tab" data-tab="terminal">TERMINAL</div>
+        <div class="bottom-tab" data-tab="ports">PORTS</div>
+        <div class="bottom-tab" data-tab="llvm-ir">LLVM IR</div>
+        <div class="bottom-tab" data-tab="sbol-sbml">SBOL/SBML</div>
+        <div class="bottom-tab" data-tab="opentrons">OPENTRONS</div>
+        <div class="bottom-tab" data-tab="cost">COST</div>
+        <div class="bottom-tab" data-tab="protocol">PROTOCOL</div>
+        <div class="bottom-tab" data-tab="analysis">ANALYSIS</div>
+        <div class="bottom-panel-actions">
+          <button id="clearOutputBtn" title="Clear">🗑️</button>
+          <button id="toggleBottomBtn" title="Close">✕</button>
+        </div>
+      </div>
+      <div class="bottom-content" id="bottomContent">
+        <div class="bottom-pane active" id="pane-output">
+          <div class="output-line info">🧬 SynBio Studio v1.1.0 initialized</div>
+          <div class="output-line info">📡 LSP server: connecting...</div>
+          <div class="output-line success">✅ BioScript language registered</div>
+          <div class="output-line info">📦 Loaded 150+ standard biological parts</div>
+          <div class="output-line info">🔬 Ready to design genetic circuits</div>
+        </div>
+        <div class="bottom-pane" id="pane-problems">
+          <div class="output-line dim">No problems detected</div>
+        </div>
+        <div class="bottom-pane" id="pane-terminal">
+          <div id="xterm-container" style="width:100%;height:100%;"></div>
+        </div>
+        <div class="bottom-pane" id="pane-ports">
+          <div class="output-line dim">Local services and ports will appear here...</div>
+        </div>
+        <div class="bottom-pane" id="pane-llvm-ir">
+          <pre class="compiler-output-pre" id="llvm-ir-content" style="margin:0;padding:8px;font-family:'Cascadia Code','Fira Code',monospace;font-size:12px;overflow:auto;height:100%;white-space:pre;color:#d4d4d4;background:#1e1e1e;">Compile to generate LLVM IR output…</pre>
+        </div>
+        <div class="bottom-pane" id="pane-sbol-sbml">
+          <div style="display:flex;height:100%;">
+            <div style="flex:1;overflow:auto;border-right:1px solid #333;">
+              <div style="padding:4px 8px;background:#252526;color:#569cd6;font-weight:bold;font-size:11px;">SBOL 3.0</div>
+              <pre class="compiler-output-pre" id="sbol-content" style="margin:0;padding:8px;font-family:monospace;font-size:11px;overflow:auto;white-space:pre;color:#d4d4d4;">Compile to generate SBOL output…</pre>
+            </div>
+            <div style="flex:1;overflow:auto;">
+              <div style="padding:4px 8px;background:#252526;color:#569cd6;font-weight:bold;font-size:11px;">SBML Level 3</div>
+              <pre class="compiler-output-pre" id="sbml-content" style="margin:0;padding:8px;font-family:monospace;font-size:11px;overflow:auto;white-space:pre;color:#d4d4d4;">Compile to generate SBML output…</pre>
+            </div>
+          </div>
+        </div>
+        <div class="bottom-pane" id="pane-opentrons">
+          <pre class="compiler-output-pre" id="opentrons-content" style="margin:0;padding:8px;font-family:'Cascadia Code','Fira Code',monospace;font-size:12px;overflow:auto;height:100%;white-space:pre;color:#d4d4d4;background:#1e1e1e;">Compile to generate OpenTrons OT-2 protocol…</pre>
+        </div>
+        <div class="bottom-pane" id="pane-cost">
+          <div id="cost-content" style="padding:12px;overflow:auto;height:100%;color:#d4d4d4;font-family:sans-serif;font-size:13px;">Compile to generate cost estimate…</div>
+        </div>
+        <div class="bottom-pane" id="pane-protocol">
+          <div id="protocol-content" style="padding:12px;overflow:auto;height:100%;color:#d4d4d4;font-family:sans-serif;font-size:13px;">Compile to generate lab protocol…</div>
+        </div>
+        <div class="bottom-pane" id="pane-analysis">
+          <div id="analysis-content" style="padding:12px;overflow:auto;height:100%;color:#d4d4d4;font-family:sans-serif;font-size:13px;">Compile to generate MIR analysis & optimization report…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ STATUS BAR ═══════════════════ -->
+<div class="statusbar" id="statusbar">
+  <div class="statusbar-left">
+    <!-- Hidden until version control is enabled (opt-in): no fake branch on boot. -->
+    <span class="status-item branch" id="statusBranch" title="Git branch" style="display:none;">🧬 main</span>
+    <span class="status-item" id="statusErrors" title="Errors">✓ 0 errors</span>
+    <span class="status-item" id="statusWarnings" title="Warnings">⚠ 0 warnings</span>
+    <span class="status-item status-item-authority is-pending" id="statusAuthority" title="Estado del Mapa Vivo central">◎ Mapa Vivo: pendiente</span>
+  </div>
+  <div class="statusbar-right">
+    <span class="status-item" id="statusCursor">Ln 1, Col 1</span>
+    <span class="status-item" id="statusLang">BioScript</span>
+    <span class="status-item" id="statusEncoding">UTF-8</span>
+    <span class="status-item lsp-status" id="statusLSP" title="Language Server">● LSP</span>
+    <span class="status-item" id="statusEnv" title="Active Environment">🐍 system</span>
+    <span class="status-item" title="Biosafety Level">BSL-1</span>
+  </div>
+</div>
+
+<div class="quick-access-overlay hidden" id="quickAccessOverlay" aria-hidden="true">
+  <div class="quick-access-backdrop" data-qa-close="overlay"></div>
+  <div class="quick-access-panel" role="dialog" aria-modal="true" aria-labelledby="quickAccessTitle">
+    <div class="quick-access-header">
+      <div>
+        <div class="quick-access-kicker" id="quickAccessKicker">BioScript Quick Access</div>
+        <div class="quick-access-title" id="quickAccessTitle">Command Palette biologica</div>
+      </div>
+      <div class="quick-access-mode-pills" id="quickAccessModePills">
+        <button type="button" class="quick-access-mode-pill active" data-qa-mode="commands">Comandos</button>
+        <button type="button" class="quick-access-mode-pill" data-qa-mode="files">Archivos</button>
+        <button type="button" class="quick-access-mode-pill" data-qa-mode="symbols">Simbolos</button>
+        <button type="button" class="quick-access-mode-pill" data-qa-mode="references">Referencias</button>
+      </div>
+    </div>
+    <label class="quick-access-input-shell" for="quickAccessInput">
+      <span class="quick-access-prefix" id="quickAccessPrefix">&gt;</span>
+      <input id="quickAccessInput" class="quick-access-input" type="text" autocomplete="off" spellcheck="false" placeholder="Escribe una accion, archivo, simbolo o referencia...">
+      <span class="quick-access-hint" id="quickAccessHint">Ctrl+Shift+P comandos · Ctrl+P archivos · Ctrl+T simbolos · Shift+F12 referencias</span>
+    </label>
+    <div class="quick-access-meta" id="quickAccessMeta">Sin resultados todavia.</div>
+    <div class="quick-access-results" id="quickAccessResults"></div>
+    <div class="quick-access-peek" id="quickAccessPeek"></div>
+  </div>
+</div>
+
+<!-- ═══════════════════ LOCAL VENDOR LIBRARIES ═══════════════════ -->
+<script src="vendor/xterm.js"></script>
+<script src="vendor/xterm-addon-fit.js"></script>
+<script src="vendor/chart.umd.js"></script>
+
+<!-- ═══════════════════ SCRIPTS ═══════════════════ -->
+<script src="panels/display-layout-manager.js"></script>
+<script src="panels/circuit-canvas.js"></script>
+<script src="panels/security-engine.js"></script>
+<script src="panels/sbol-visual-engine.js"></script>
+<script src="panels/design-oracle-engine.js"></script>
+<script src="panels/auto-layout-engine.js"></script>
+<script src="panels/network-diagram-engine.js"></script>
+<script src="panels/explorer-data.js"></script>
+<script src="panels/real-algorithms.js"></script>
+<script src="panels/bio-databases.js"></script>
+<script src="panels/sbol-export.js"></script>
+<script src="panels/interactive-charts.js"></script>
+<script src="panels/llm-integration.js"></script>
+<script src="panels/synth-providers.js"></script>
+<script src="panels/tool-panels.js"></script>
+<script src="panels/blast-engine.js"></script>
+<script src="panels/fba-engine.js"></script>
+<script src="panels/tool-panels-ext.js"></script>
+<script src="panels/sim-engine.js"></script>
+<script src="panels/simulation-runtime.js"></script>
+<script src="panels/sim-engine-advanced.js"></script>
+<script src="panels/stochastic-engine.js"></script>
+<script src="panels/multiscale-engine.js"></script>
+<script src="panels/sbml-io-engine.js"></script>
+<script src="panels/biosafety-engine.js"></script>
+<script src="panels/biosafety-tools-engine.js"></script>
+<script src="panels/intellisense-engine.js"></script>
+<script src="panels/task-workflows-engine.js"></script>
+<script src="panels/tutorials-engine.js"></script>
+<script src="panels/bio-snippets-engine.js"></script>
+<script src="panels/bio-diagnostics-engine.js"></script>
+<script src="panels/bio-diff-engine.js"></script>
+<script src="panels/bio-multicursor-engine.js"></script>
+<script src="panels/bio-bookmarks-engine.js"></script>
+<script src="panels/bio-minimap-engine.js"></script>
+<script src="panels/bio-sequence-workbench.js"></script>
+<script src="panels/bio-outline-engine.js"></script>
+<script src="panels/project-engine.js"></script>
+<script src="panels/workspace-engine.js"></script>
+<script src="panels/git-engine.js"></script>
+<script src="panels/dbtl-git-core.js"></script>
+<script src="panels/dbtl-git-engine.js"></script>
+<script src="panels/synbio-build-engine.js"></script>
+<script src="panels/synbio-terminal-engine.js"></script>
+<script src="panels/plasmid-map-engine.js"></script>
+<script src="panels/protein-structure-engine.js"></script>
+<script src="panels/msa-engine.js"></script>
+<script src="panels/phylo-engine.js"></script>
+<script src="panels/rna-structure-engine.js"></script>
+<script src="panels/protein-function-engine.js"></script>
+<script src="panels/opentrons-engine.js"></script>
+<script src="panels/plate-reader-engine.js"></script>
+<script src="panels/ngs-engine.js"></script>
+<script src="panels/fcs-cytometry-engine.js"></script>
+    <script src="panels/collaborative-engine.js"></script>
+  <script src="panels/instrument-import-engine.js"></script>
+    <script src="panels/lab-notebook-engine.js"></script>
+  <script src="panels/extension-marketplace-engine.js"></script>
+  <script src="panels/bio-testing-engine.js"></script>
+    <script src="panels/design-review-engine.js"></script>
+    <script src="panels/python-api-engine.js"></script>
+    <script src="panels/large-sequence-viewer.js"></script>
+    <script src="panels/results-engine.js"></script>
+    <script src="panels/experiments-engine.js"></script>
+    <script src="panels/translational-atlas-data.js"></script>
+    <script src="panels/translational-atlas-workbench.js"></script>
+    <script src="panels/translational-evidence-core.js"></script>
+    <script src="panels/translational-evidence-studio.js"></script>
+    <script src="panels/translational-atlas-sources.js"></script>
+    <script src="panels/chassis-studio-data.js"></script>
+    <script src="panels/chassis-studio-workbench.js"></script>
+    <script src="panels/chassis-studio-atlas.js"></script>
+    <script src="panels/atlas-point-workspace.js"></script>
+    <script src="vendor/three.min.js"></script>
+    <script src="panels/circuit-construct-3d.js"></script>
+    <script src="vendor/3dmol.min.js"></script>
+    <script src="panels/atlas-specimen-workspace.js"></script>
+    <script src="panels/organism-atlas-model.js"></script>
+    <script src="panels/organism-atlas-viewer.js"></script>
+    <script src="panels/program-map-engine.js"></script>
+    <script src="panels/fold-studio-core.js"></script>
+    <script src="panels/fold-studio-structure.js"></script>
+    <script src="panels/fold-studio-explorer.js"></script>
+    <script src="panels/fold-studio-lab-core.js"></script>
+    <script src="panels/fold-studio-lab.js"></script>
+    <script src="panels/fold-studio-engine.js"></script>
+    <script src="panels/protein-design-core.js"></script>
+    <script src="panels/protein-design-workbench.js"></script>
+    <script src="panels/construct-forensics-core.js"></script>
+    <script src="panels/construct-forensics-workbench.js"></script>
+    <script src="panels/simulation-studio-core.js"></script>
+    <script src="panels/simulation-studio-workbench.js"></script>
+    <script src="panels/cellforge-core.js"></script>
+    <script src="panels/cellforge-continuum-core.js"></script>
+    <script src="panels/cellforge-analysis-core.js"></script>
+    <script src="panels/cellforge-analysis-panel.js"></script>
+    <script src="panels/cellforge-continuum.js"></script>
+    <script src="panels/cellforge-workbench.js"></script>
+    <script src="panels/systems-foundry-core.js"></script>
+    <script src="panels/systems-foundry-runtime.js"></script>
+    <script src="panels/systems-foundry-engineering.js"></script>
+    <script src="panels/systems-foundry-control.js"></script>
+    <script src="panels/systems-foundry-workbench.js"></script>
+    <script src="panels/host-circuit-core.js"></script>
+    <script src="panels/host-system-context.js"></script>
+    <script src="panels/host-circuit-workbench.js"></script>
+    <script src="panels/workspace-auto-open.js"></script>
+    <script src="panels/app.js"></script>
+    <script src="panels/compiler-outputs-engine.js"></script>
+<script src="panels/bottom-panel-actions-engine.js"></script>
+  <script src="panels/bottom-panel-workbench-engine.js"></script>
+<script src="panels/status-bar-bridge.js"></script>
+
+</body>
+</html>

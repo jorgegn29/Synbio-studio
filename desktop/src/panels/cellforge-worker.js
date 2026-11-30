@@ -1,0 +1,3 @@
+importScripts('cellforge-core.js');
+importScripts('cellforge-continuum-core.js');
+self.onmessage=event=>{const{id,kind,model,config,data,scenarios,parameters}=event.data;try{const progress=message=>self.postMessage({id,progress:message});const result=kind==='landscape'?CellForgeContinuumCore.scan(model,config,data,parameters,progress):kind==='calibrate'?CellForgeCore.calibrate(model,config,data):kind==='compare'?scenarios.map((s,i)=>{progress(`Escenario ${i+1}/${scenarios.length} · ${s.name}`);return CellForgeCore.run(s.model,s.config,s.data);}):CellForgeCore.run(model,config,data,progress);self.postMessage({id,result});}catch(error){self.postMessage({id,error:error.message});}};

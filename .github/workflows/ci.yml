@@ -195,6 +195,23 @@ jobs:
           python scripts/sbml_timecourse.py /tmp/synbio-web-exports
 
   # ─────────────────────────────────────────────
+  # Desktop sources recovered from the v1.1.0 installer
+  # ─────────────────────────────────────────────
+  desktop:
+    name: Desktop source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Test desktop cores and syntax-check the Electron sources
+        run: npm run test:desktop
+
+  # ─────────────────────────────────────────────
   # VS Code Extension Package
   # ─────────────────────────────────────────────
   package:

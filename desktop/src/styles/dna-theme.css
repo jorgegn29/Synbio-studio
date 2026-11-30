@@ -1,0 +1,215 @@
+/* ============================================================================
+   SynBio Studio — DNA Night Theme (dna-theme.css)
+   Bio-inspired color palette with DNA/organism accents
+   ============================================================================ */
+
+/* ── DNA Night (default dark theme) ────────────────────────────────────────── */
+[data-theme="dna-night"], :root {
+  /* Base surfaces (GitHub dark-dimmed palette) */
+  --bg-primary:       #0d1117;
+  --bg-secondary:     #161b22;
+  --bg-tertiary:      #1c2128;
+  --bg-input:         #0d1117;
+  --bg-hover:         rgba(255, 255, 255, 0.04);
+  --bg-active:        rgba(255, 255, 255, 0.06);
+  --bg-selection:     rgba(63, 185, 80, 0.12);
+
+  /* Borders */
+  --border:           #30363d;
+  --border-active:    #58a6ff;
+  --border-subtle:    #21262d;
+
+  /* Text */
+  --text-primary:     #e6edf3;
+  --text-secondary:   #8b949e;
+  --text-dim:         #484f58;
+  --text-link:        #58a6ff;
+
+  /* DNA strand colors — the signature palette */
+  --dna-adenine:      #3fb950;  /* Green — A base */
+  --dna-thymine:      #f85149;  /* Red   — T base */
+  --dna-cytosine:     #58a6ff;  /* Blue  — C base */
+  --dna-guanine:      #d29922;  /* Gold  — G base */
+  --dna-backbone:     #bc8cff;  /* Purple — backbone */
+
+  /* Accent aliases */
+  --accent-green:     var(--dna-adenine);
+  --accent-red:       var(--dna-thymine);
+  --accent-blue:      var(--dna-cytosine);
+  --accent-yellow:    var(--dna-guanine);
+  --accent-purple:    var(--dna-backbone);
+  --accent-orange:    #f0883e;
+  --accent-cyan:      #56d4dd;
+  --accent-pink:      #db61a2;
+
+  /* Semantic */
+  --success:          var(--dna-adenine);
+  --error:            var(--dna-thymine);
+  --warning:          var(--dna-guanine);
+  --info:             var(--dna-cytosine);
+
+  /* Syntax highlighting (Monaco theme reference) */
+  --syntax-keyword:   var(--dna-backbone);
+  --syntax-function:  var(--dna-cytosine);
+  --syntax-string:    var(--dna-adenine);
+  --syntax-number:    var(--accent-orange);
+  --syntax-comment:   var(--text-dim);
+  --syntax-type:      var(--dna-guanine);
+  --syntax-variable:  var(--text-primary);
+  --syntax-operator:  var(--dna-thymine);
+  --syntax-constant:  var(--accent-cyan);
+
+  /* SBOL Part colors */
+  --sbol-promoter:    #3fb950;
+  --sbol-rbs:         #f0883e;
+  --sbol-cds:         #58a6ff;
+  --sbol-terminator:  #f85149;
+  --sbol-origin:      #d29922;
+  --sbol-operator:    #bc8cff;
+  --sbol-insulator:   #56d4dd;
+  --sbol-backbone:    #8b949e;
+
+  /* Organism chassis indicators */
+  --chassis-ecoli:    #3fb950;
+  --chassis-yeast:    #d29922;
+  --chassis-mammalian:#f85149;
+  --chassis-cellfree: #58a6ff;
+  --chassis-plant:    #2ea043;
+
+  /* BSL levels */
+  --bsl1:             #3fb950;
+  --bsl2:             #d29922;
+  --bsl3:             #f0883e;
+  --bsl4:             #f85149;
+
+  /* Scrollbars */
+  --scrollbar-bg:     var(--bg-secondary);
+  --scrollbar-thumb:  #30363d;
+  --scrollbar-hover:  var(--text-dim);
+}
+
+/* ── Lab Light Theme ───────────────────────────────────────────────────────── */
+[data-theme="lab-light"] {
+  --bg-primary:       #ffffff;
+  --bg-secondary:     #f6f8fa;
+  --bg-tertiary:      #eef1f5;
+  --bg-input:         #ffffff;
+  --bg-hover:         rgba(0, 0, 0, 0.04);
+  --bg-active:        rgba(0, 0, 0, 0.06);
+  --bg-selection:     rgba(9, 105, 218, 0.12);
+
+  --border:           #d0d7de;
+  --border-active:    #0969da;
+  --border-subtle:    #e8ecf0;
+
+  --text-primary:     #1f2328;
+  --text-secondary:   #656d76;
+  --text-dim:         #8c959f;
+  --text-link:        #0969da;
+
+  --dna-adenine:      #1a7f37;
+  --dna-thymine:      #cf222e;
+  --dna-cytosine:     #0969da;
+  --dna-guanine:      #9a6700;
+  --dna-backbone:     #8250df;
+
+  --syntax-keyword:   #8250df;
+  --syntax-function:  #0969da;
+  --syntax-string:    #0a3069;
+  --syntax-number:    #0550ae;
+  --syntax-comment:   #8c959f;
+  --syntax-type:      #953800;
+  --syntax-variable:  #24292f;
+  --syntax-operator:  #cf222e;
+  --syntax-constant:  #0550ae;
+
+  --scrollbar-bg:     var(--bg-secondary);
+  --scrollbar-thumb:  #c2c9d1;
+  --scrollbar-hover:  #8c959f;
+}
+
+/* ── Midnight Ocean Theme ──────────────────────────────────────────────────── */
+[data-theme="midnight-ocean"] {
+  --bg-primary:       #011627;
+  --bg-secondary:     #0b2942;
+  --bg-tertiary:      #13354e;
+  --bg-input:         #011627;
+  --border:           #1d3b53;
+  --border-active:    #82aaff;
+  --text-primary:     #d6deeb;
+  --text-secondary:   #7fdbca;
+  --text-dim:         #4f6479;
+
+  --dna-adenine:      #addb67;
+  --dna-thymine:      #ef5350;
+  --dna-cytosine:     #82aaff;
+  --dna-guanine:      #ffcb6b;
+  --dna-backbone:     #c792ea;
+
+  --syntax-keyword:   #c792ea;
+  --syntax-function:  #82aaff;
+  --syntax-string:    #addb67;
+  --syntax-number:    #f78c6c;
+  --syntax-comment:   #4f6479;
+  --syntax-type:      #ffcb6b;
+}
+
+/* ── Theme Transition ──────────────────────────────────────────────────────── */
+body {
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+/* ── DNA Decorative Elements ───────────────────────────────────────────────── */
+.dna-accent-bar {
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    var(--dna-adenine)  0%,
+    var(--dna-cytosine) 33%,
+    var(--dna-backbone) 66%,
+    var(--dna-guanine)  100%
+  );
+  border-radius: 2px;
+}
+
+.dna-gradient-text {
+  background: linear-gradient(90deg, var(--dna-adenine), var(--dna-cytosine));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.dna-glow {
+  box-shadow: 0 0 12px rgba(63, 185, 80, 0.2), 0 0 24px rgba(88, 166, 255, 0.1);
+}
+
+/* ── SBOL Glyph Colors ────────────────────────────────────────────────────── */
+.sbol-promoter    { color: var(--sbol-promoter); }
+.sbol-rbs         { color: var(--sbol-rbs); }
+.sbol-cds         { color: var(--sbol-cds); }
+.sbol-terminator  { color: var(--sbol-terminator); }
+.sbol-origin      { color: var(--sbol-origin); }
+.sbol-operator    { color: var(--sbol-operator); }
+.sbol-insulator   { color: var(--sbol-insulator); }
+.sbol-backbone    { color: var(--sbol-backbone); }
+
+/* ── BSL Level Badges ──────────────────────────────────────────────────────── */
+.bsl-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: 4px;
+  font-size: 11px; font-weight: 600;
+}
+.bsl-badge.bsl-1 { background: rgba(63,185,80,0.15); color: var(--bsl1); border: 1px solid rgba(63,185,80,0.3); }
+.bsl-badge.bsl-2 { background: rgba(210,153,34,0.15); color: var(--bsl2); border: 1px solid rgba(210,153,34,0.3); }
+.bsl-badge.bsl-3 { background: rgba(240,136,62,0.15); color: var(--bsl3); border: 1px solid rgba(240,136,62,0.3); }
+.bsl-badge.bsl-4 { background: rgba(248,81,73,0.15); color: var(--bsl4); border: 1px solid rgba(248,81,73,0.3); }
+
+/* ── Organism Chassis Indicators ───────────────────────────────────────────── */
+.chassis-dot {
+  width: 8px; height: 8px; border-radius: 50%; display: inline-block;
+}
+.chassis-ecoli     .chassis-dot { background: var(--chassis-ecoli); }
+.chassis-yeast     .chassis-dot { background: var(--chassis-yeast); }
+.chassis-mammalian .chassis-dot { background: var(--chassis-mammalian); }
+.chassis-cellfree  .chassis-dot { background: var(--chassis-cellfree); }
+.chassis-plant     .chassis-dot { background: var(--chassis-plant); }

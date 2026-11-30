@@ -2,7 +2,7 @@
 
 On 9 November 2026 Jorge Guillem Najarro described three workbenches in his current desktop application, and asked for that description to be published on GitHub. This page follows that account. The walkthrough below is his description. The download table is a static inspection of release v1.1.0, not a run of the installer and not a laboratory test.
 
-The Electron sources are not in this repository. The current Windows download is [release v1.1.0](https://github.com/jorgegn29/Synbio-studio/releases/tag/v1.1.0). Release [v1.0.3](https://github.com/jorgegn29/Synbio-studio/releases/tag/v1.0.3) stays archived: its asset is the 13 October 2026 installer, published again on 17 October 2026 as `SynBio-Studio-1.0.0-Windows-x64-Setup.zip`, and that package contains application 1.0.0.
+The Electron application source from that installer is in [`desktop/`](../desktop/). The current Windows download is [release v1.1.0](https://github.com/jorgegn29/Synbio-studio/releases/tag/v1.1.0). Release [v1.0.3](https://github.com/jorgegn29/Synbio-studio/releases/tag/v1.0.3) stays archived: its asset is the 13 October 2026 installer, published again on 17 October 2026 as `SynBio-Studio-1.0.0-Windows-x64-Setup.zip`, and that package contains application 1.0.0.
 
 | Item | Value |
 |------|--------|
@@ -14,7 +14,7 @@ The Electron sources are not in this repository. The current Windows download is
 
 A static inspection of that installer, without running it, found Fold Studio Core (`src/panels/fold-studio-core.js`), Protein Design Studio (`src/panels/protein-design-workbench.js`), and Construct Forensics (`src/panels/construct-forensics-core.js`). Protein Design Studio includes the ProteinMPNN weights `v_48_020.pt` at `src/vendor/proteinmpnn/vanilla_model_weights/v_48_020.pt`. ProteinMPNN needs the user's own Python with PyTorch and NumPy. On Windows the packaged application looks for the system `python`, and the installer does not ship that interpreter. ESMFold depends on the configured external service. The archived v1.0.3 package does not contain these three workbenches.
 
-The three workbenches belong to the desktop application. They are not part of the sibling VS Code extension in [`client/`](../client/). That extension's entry point does not register commands.
+The three workbenches are implemented in [`desktop/src/panels/`](../desktop/src/panels/). They are not part of the sibling VS Code extension in [`client/`](../client/). That extension's entry point does not register commands.
 
 ## A path through the three workbenches
 
@@ -83,8 +83,10 @@ This repository does not report a laboratory confirmation of those sequences, a 
 
 ## What this repository contains, and what v1.0.0 contained
 
-The source tree in this repository is not the three workbenches above. Release v1.1.0 is the installer that contains them. Release v1.0.3 remains the archived copy of the v1.0.0 package.
+The three workbenches are in [`desktop/`](../desktop/), recovered from the v1.1.0 installer. Release v1.0.3 remains the archived copy of the v1.0.0 package. The ProteinMPNN weight file is not committed; `desktop/src/vendor/proteinmpnn/README.md` records its SHA-256 and the download command.
 
-In this repository, [`POST /api/structure/esmfold`](../python-engine/server.py) is an optional helper that sends a protein sequence to Meta's public ESMFold API. The helper accepts 10 to 400 amino acids and needs the optional `httpx` install. It does not load 1BRS, overlay a design on a template, or run ProteinMPNN. [`python-engine/models/`](../python-engine/models/) does not contain ProteinMPNN weights. [`client/src/real-protein-analysis.ts`](../client/src/real-protein-analysis.ts) calculates ProtParam-style properties. [`client/src/sequence-alignment.ts`](../client/src/sequence-alignment.ts) implements pairwise alignment; the extension entry point does not register it.
+[`desktop/src/assets/fold-1brs-assembly.pdb`](../desktop/src/assets/fold-1brs-assembly.pdb) is the included structure. [`desktop/src/panels/protein-design-core.js`](../desktop/src/panels/protein-design-core.js) builds the ProteinMPNN job. [`desktop/mcp-server/fold-service.js`](../desktop/mcp-server/fold-service.js) sends a designed sequence to the ESM Atlas HTTP API when a prediction is requested.
+
+[`POST /api/structure/esmfold`](../python-engine/server.py) is a separate optional helper that sends a protein sequence to Meta's public ESMFold API. The helper accepts 10 to 400 amino acids and needs the optional `httpx` install. It does not load 1BRS, overlay a design on a template, or run ProteinMPNN. [`python-engine/models/`](../python-engine/models/) does not contain ProteinMPNN weights. [`client/src/real-protein-analysis.ts`](../client/src/real-protein-analysis.ts) calculates ProtParam-style properties. [`client/src/sequence-alignment.ts`](../client/src/sequence-alignment.ts) implements pairwise alignment; the extension entry point does not register it.
 
 In the archived v1.0.0 installer, the protein-structure panel fetches models from AlphaFold DB or RCSB. Its ESMFold tab calls the public API through the packaged Python engine. The name ProteinMPNN appears there only as a link to <https://github.com/dauparas/ProteinMPNN>. The AB1 importer reads one chromatogram and can align it to one expected sequence; it does not run the batch comparison described above.

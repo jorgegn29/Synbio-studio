@@ -11,10 +11,11 @@
     "build:client": "cd client && npm run build",
     "watch": "cd client && npm run watch",
     "lint": "cd client && npm run lint",
-    "test": "npm run test:client && npm run test:rust && npm run test:python",
+    "test": "npm run test:client && npm run test:rust && npm run test:python && npm run test:desktop",
     "test:client": "npm test --workspace client",
     "test:rust": "cargo test --manifest-path server/Cargo.toml",
-    "test:python": "python3 -m pytest python-engine"
+    "test:python": "python3 -m pytest python-engine",
+    "test:desktop": "node --test desktop/test/*.test.js && node desktop/scripts/check-syntax.mjs"
   },
   "repository": {
     "type": "git",

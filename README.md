@@ -5,7 +5,7 @@ Open-source toolkit for writing genetic-circuit designs in BioScript and compili
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24319986.svg)](https://doi.org/10.5281/zenodo.24319986)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green)](LICENSE)
 
-This README describes the source in this repository. The Electron desktop tree referred to in older drafts (`synbio-studio/`) is not published here. Older notes in [TECHNICAL_README.md](TECHNICAL_README.md), [README-IMPACTO.md](README-IMPACTO.md), [README-GITHUB.md](README-GITHUB.md), and [client/README.md](client/README.md) are design notes. They are not a feature inventory, and this repository does not report laboratory validation.
+This README describes the source in this repository. The Electron application from the v1.1.0 Windows installer is in [`desktop/`](desktop/). Older notes in [TECHNICAL_README.md](TECHNICAL_README.md), [README-IMPACTO.md](README-IMPACTO.md), [README-GITHUB.md](README-GITHUB.md), and [client/README.md](client/README.md) are design notes. They are not a feature inventory, and this repository does not report laboratory validation.
 
 ## Try it
 
@@ -13,7 +13,7 @@ This README describes the source in this repository. The Electron desktop tree r
 
 [github.com/jorgegn29/Synbio-studio/releases/latest](https://github.com/jorgegn29/Synbio-studio/releases/latest)
 
-The asset is `SynBio-Studio-1.1.0-Windows-x64-Setup.exe` (release v1.1.0, 289,743,361 bytes). SHA-256: `b5777836a49c4860b84362fcc12f996aa2cb3221bddc31fa670a007146180ea9`. Its Electron sources are not in this repository, so the sections below describe only the code a reader can build from this tree. Release [v1.0.3](https://github.com/jorgegn29/Synbio-studio/releases/tag/v1.0.3) stays archived. Its asset is `SynBio-Studio-1.0.0-Windows-x64-Setup.zip`, and that package contains application 1.0.0.
+The asset is `SynBio-Studio-1.1.0-Windows-x64-Setup.exe` (release v1.1.0, 289,743,361 bytes). SHA-256: `b5777836a49c4860b84362fcc12f996aa2cb3221bddc31fa670a007146180ea9`. The application source from that installer is in [`desktop/`](desktop/). Release [v1.0.3](https://github.com/jorgegn29/Synbio-studio/releases/tag/v1.0.3) stays archived. Its asset is `SynBio-Studio-1.0.0-Windows-x64-Setup.zip`, and that package contains application 1.0.0.
 
 **Author's current desktop application.** A static inspection of the v1.1.0 installer, without running it, confirms application version 1.1.0 and the presence of Fold Studio Core, Protein Design Studio, and Construct Forensics. Protein Design Studio includes the ProteinMPNN weights `v_48_020.pt`. ProteinMPNN needs the user's own Python with PyTorch and NumPy; the packaged application looks for the system `python`. ESMFold depends on the configured external service. [docs/desktop-current-build.md](docs/desktop-current-build.md) records Jorge Guillem Najarro's 9 November 2026 account of those workbenches, including the inputs, the included 1BRS and synthetic forensic examples, and the limits he stated.
 
@@ -36,6 +36,7 @@ GitHub Actions runs both scripts on Ubuntu. The repressilator script needs a loc
 | [`client/`](client/) | TypeScript libraries and headless tests aimed at a VS Code extension |
 | [`python-engine/`](python-engine/) | Local FastAPI service for simulation and optional models |
 | [`web-demo/`](web-demo/) | Next.js browser preview |
+| [`desktop/`](desktop/) | Electron application source from the v1.1.0 installer |
 | [`examples/`](examples/) | BioScript examples compiled by the Rust tests |
 | [`paper/`](paper/) | Draft Journal of Open Source Software paper |
 
@@ -78,7 +79,7 @@ Rate keys on a named section (`k_txn`, `k_tln`, `k_leak`, the two degradation ra
 
 SBOL3 output includes an Interaction for genetic production of each unit (SBO:0000589) and an Interaction for each `~>` link (inhibition SBO:0000169, or stimulation SBO:0000170 when the compiler classifies the regulator as an activator). Participations point at the promoter and CDS features. The in-browser compiler in `web-demo/` reads `~>` and writes those interactions and the protein link. It does not read `kinetics` blocks. `POST /api/compile` in the Python engine is a separate parser and does not apply this syntax either.
 
-`scripts/repressilator_biomd12.py` compiles one repressilator with the BIOMD0000000012 rates (Elowitz and Leibler, Nature 2000; the BioModels file uses minutes, and the script converts them to the export's seconds) and integrates it in pure Python. `cargo test` runs the same comparison. The script is not required in GitHub Actions. Package manifests in this tree stay at 1.0.1. The v1.1.0 number belongs to the Windows installer and the Zenodo record cited below; this change does not retag either.
+`scripts/repressilator_biomd12.py` compiles one repressilator with the BIOMD0000000012 rates (Elowitz and Leibler, Nature 2000; the BioModels file uses minutes, and the script converts them to the export's seconds) and integrates it in pure Python. `cargo test` runs the same comparison. The script is not required in GitHub Actions. The root and `client/` manifests stay at 1.0.1. `desktop/package.json` is 1.1.0 because that is the application version inside the installer. The Zenodo record cited below is also v1.1.0. This change does not retag the release.
 
 Example files `examples/hello-biology.bio`, `examples/test-lsp-real.bio`, `examples/test-extension.bio`, and `examples/DEMO-complete-circuit.bioscript` are compiled by `cargo test`. When `sbol3` and `python-libsbml` import successfully, that test also runs [scripts/validate_exports.py](scripts/validate_exports.py). Without those packages the schema check is skipped. Continuous integration installs them.
 
@@ -117,6 +118,14 @@ Endpoints that need an extra program or Python extra:
 ### Browser preview
 
 [`web-demo/`](web-demo/) is a Next.js application with an in-browser BioScript path. Build and hosting details are in [web-demo/README.md](web-demo/README.md). The Hugging Face Space above is the public preview.
+
+### Desktop application
+
+[`desktop/`](desktop/) is the Electron source recovered from the v1.1.0 installer. [desktop/README.md](desktop/README.md) lists the panels, the files that were not committed (Electron binaries, the PyInstaller engine, `synbio-lsp.exe`, third-party bundles, and the ProteinMPNN weights), and the commands that test the source.
+
+Fold Studio can request a structure from the ESM Atlas service (`https://api.esmatlas.com/foldSequence/v1/pdb/`). That request needs the network. ProteinMPNN runs locally only after the weight file is downloaded and the user's Python has PyTorch and NumPy. The included forensic batch is synthetic, generated by `demo()` in `desktop/src/panels/construct-forensics-core.js`. The included structure file is `desktop/src/assets/fold-1brs-assembly.pdb`.
+
+`npm run test:desktop` runs those Node tests and `node --check` on the desktop scripts. It does not launch Electron.
 
 ## Install from source (Linux and macOS)
 
@@ -174,13 +183,14 @@ From the repository root, after the install above:
 npm test
 ```
 
-That command runs three suites, in order:
+That command runs four suites, in order:
 
 | Script | What it runs |
 |--------|----------------|
 | `npm run test:client` | Mocha in `client/`: unit, integration, performance, benchmark, and smoke tests. These do not launch VS Code. |
 | `npm run test:rust` | `cargo test --manifest-path server/Cargo.toml` |
 | `npm run test:python` | `python3 -m pytest python-engine` (the engine gauntlet: health, the Python compile endpoint, one ODE model, a seeded SSA pair, and rejection of an unsafe rate law) |
+| `npm run test:desktop` | Node tests for Fold Studio, Protein Design job construction, and Construct Forensics, then `node --check` on `desktop/` |
 
 Run a single suite with `npm run test:client`, `npm run test:rust`, or `npm run test:python`.
 
