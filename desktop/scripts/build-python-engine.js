@@ -47,6 +47,9 @@ function resolvePythonLauncher() {
     process.env.SYNBIO_PYTHON_EXE ? { command: process.env.SYNBIO_PYTHON_EXE, argsPrefix: [] } : null,
     { command: path.join(workspaceRoot, '.venv', 'Scripts', 'python.exe'), argsPrefix: [] },
     { command: path.join(engineRoot, '.venv', 'Scripts', 'python.exe'), argsPrefix: [] },
+    { command: path.join(workspaceRoot, '.venv', 'bin', 'python'), argsPrefix: [] },
+    { command: path.join(engineRoot, '.venv', 'bin', 'python'), argsPrefix: [] },
+    { command: 'python3', argsPrefix: [] },
     { command: 'python', argsPrefix: [] },
     { command: 'py', argsPrefix: ['-3'] },
   ].filter(Boolean);

@@ -23,7 +23,9 @@
     "test": "node --test test/*.test.js",
     "check": "node scripts/check-syntax.mjs",
     "stage-vendor": "node scripts/stage-vendor.mjs",
-    "fetch-proteinmpnn-weights": "node scripts/fetch-proteinmpnn-weights.mjs"
+    "fetch-proteinmpnn-weights": "node scripts/fetch-proteinmpnn-weights.mjs",
+    "package:win": "node scripts/package-windows.js",
+    "package:win:dir": "node scripts/package-windows.js --dir-only"
   },
   "dependencies": {
     "@sentry/electron": "7.10.0",
@@ -39,7 +41,10 @@
     "xterm-addon-fit": "0.8.0"
   },
   "devDependencies": {
-    "electron": "28.3.3"
+    "@electron/asar": "3.4.1",
+    "@electron/get": "2.0.3",
+    "electron": "28.3.3",
+    "esbuild": "0.19.12"
   },
   "optionalDependencies": {
     "node-pty": "1.1.0"

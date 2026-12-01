@@ -17,7 +17,7 @@ const electronExe = path.join(appDir, 'node_modules', 'electron', 'dist',
 if (!fs.existsSync(electronExe)) {
   console.error('No se encontró Electron en:');
   console.error('  ' + electronExe);
-  console.error('Ejecuta npm install dentro de synbio-studio.');
+  console.error('Ejecuta npm ci dentro de desktop/.');
   process.exit(1);
 }
 

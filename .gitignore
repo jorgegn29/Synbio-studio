@@ -68,6 +68,8 @@ temp/
 
 # Desktop app: installed deps, staged third-party bundles, ProteinMPNN weights
 desktop/node_modules/
+desktop/release/
+desktop/build/
 desktop/src/vendor/*.js
 desktop/src/vendor/*.css
 desktop/src/vendor/monaco-editor/

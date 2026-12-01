@@ -4,7 +4,7 @@
 
 - `vendor/xterm.js`, `vendor/xterm.css`, `vendor/xterm-addon-fit.js`
 - `vendor/chart.umd.js`
-- `vendor/three.min.js`
+- `vendor/three.min.js` (built from `three/build/three.module.js`; three 0.180.0 does not ship `three.min.js`)
 - `vendor/3dmol.min.js`
 - `vendor/monaco-editor/min/vs/loader.js`
 

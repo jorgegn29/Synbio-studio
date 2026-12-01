@@ -45,27 +45,29 @@ Fold Studio's ESMFold path posts the sequence to `https://api.esmatlas.com/foldS
 
 Interface strings are written in the panel files in Spanish and English. There is no separate ES/EN catalog in the package. The `locales/*.pak` files in the installer are Chromium UI packs, not SynBio Studio translations.
 
-## Run from this source
-
-These commands install libraries and check the source. They do not produce the Windows installer.
+## Run and package from this source
 
 ```bash
 cd desktop
-npm install
+npm ci
 npm test
 npm run check
+npm start
 ```
 
 `npm test` runs the Node tests for Construct Forensics, Fold Studio, and Protein Design job construction. `npm run check` parses every `.js` and `.mjs` file with `node --check`.
 
-Staging the editor and 3D bundles, then fetching the ProteinMPNN checkpoint:
+`npm start` opens the window with Electron 28.3.3, the same runtime version read from `SynBio Studio.exe` in the v1.1.0 installer (Chrome 120.0.6099.291). Direct dependencies are pinned to the versions inside that installer's `app.asar`, and `node-pty` is pinned to 1.1.0 from `app.asar.unpacked`. `desktop/package-lock.json` records the resolved tree. `npm ci` uses that lockfile.
 
-```bash
-npm run stage-vendor
-npm run fetch-proteinmpnn-weights
-```
+### Windows directory and installer
 
-`npm start` opens the window with Electron 28.3.3, the same runtime version read from `SynBio Studio.exe` in the v1.1.0 installer (Chrome 120.0.6099.291). Direct dependencies are pinned to the versions inside that installer's `app.asar`, and `node-pty` is pinned to 1.1.0 from `app.asar.unpacked`. `desktop/package-lock.json` records the resolved tree. `npm install` uses that lockfile.
+`npm run package:win:dir` builds `desktop/release/win-unpacked`. It stages the Monaco, Three, 3Dmol, xterm, and Chart.js files from `node_modules`, writes `build/icon.ico`, downloads the Electron 28.3.3 Windows x64 zip, renames `electron.exe` to `SynBio Studio.exe`, and packs `resources/app.asar`. That directory step does not require Windows or Wine. It does not rewrite the exe version resource or embed the icon into the exe. `npm run package:win` then looks for Inno Setup 6 (`ISCC.exe`, or `INNO_SETUP_ISCC`). The script `scripts/build-inno-installer.js` compiles `installer/synbio-studio.iss` into `desktop/release/inno/SynBio-Studio-1.1.0-Windows-x64-Setup.exe`. Inno Setup runs on Windows and uses `build/icon.ico` as the installer icon.
+
+If `server/target/release/synbio-lsp.exe` or `desktop/build/python-engine-dist/synbio-engine` already exists, the packager copies them into `resources/`. A Linux `synbio-lsp` binary is not copied into the Windows tree. `node scripts/build-python-engine.js` runs PyInstaller for the engine in `python-engine/`; it looks for `python3` as well as Windows `python.exe`. ProteinMPNN weights are not packed. `npm run fetch-proteinmpnn-weights` downloads them separately.
+
+This is a rebuild from the source in this repository. It is not a bit-for-bit copy of the installer attached to release v1.1.0. GitHub Actions does not run the packager. The installer users should download is still the asset on the latest GitHub release. The Hugging Face Space remains a browser preview.
+
+`npm run stage-vendor` and `npm run fetch-proteinmpnn-weights` are also available on their own. `release/` and `build/` are gitignored.
 
 ## Tests
 
