@@ -65,7 +65,7 @@ npm run stage-vendor
 npm run fetch-proteinmpnn-weights
 ```
 
-Opening the window needs Electron, which the installer embedded and this `package.json` does not pin. The main process also requires the packages listed under `dependencies` (`jszip`, `sql.js`, `electron-updater`, `@sentry/electron`). `node-pty` is optional.
+`npm start` opens the window with Electron 28.3.3, the same runtime version read from `SynBio Studio.exe` in the v1.1.0 installer (Chrome 120.0.6099.291). Direct dependencies are pinned to the versions inside that installer's `app.asar`, and `node-pty` is pinned to 1.1.0 from `app.asar.unpacked`. `desktop/package-lock.json` records the resolved tree. `npm install` uses that lockfile.
 
 ## Tests
 
