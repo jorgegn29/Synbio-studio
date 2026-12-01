@@ -1,3 +1,5 @@
+This note was stored in the v1.1.0 package and is dated 13 November 2026. It is not the inventory of the git repository. The repository inventory is the root README. The sentences below are the text from that package. They were not re-tested for this commit.
+
 ## SynBio Studio 1.1.0 · Actualización acumulativa · 2026-11-13
 
 Esta edición conserva el instalador Inno Setup de Windows, su identidad de aplicación, los idiomas español/inglés, los accesos directos y las asociaciones de BioScript. Actualiza la aplicación con el conjunto actual de funcionalidades del proyecto.

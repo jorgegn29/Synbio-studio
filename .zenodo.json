@@ -1,19 +1,34 @@
 {
+  "title": "SynBio Studio",
+  "upload_type": "software",
+  "version": "1.1.0",
+  "license": "AGPL-3.0-only",
+  "description": "SynBio Studio is an AGPL-3.0 toolkit for writing genetic-circuit designs in BioScript and compiling them to SBOL, SBML, FASTA, and GenBank. The published v1.1.0 Windows installer is SynBio-Studio-1.1.0-Windows-x64-Setup.exe. ESMFold calls a configured external service and does not run offline. This file is metadata for a deposit. It does not edit the already published Zenodo record.",
   "creators": [
     {
       "name": "Guillem Najarro, Jorge",
       "orcid": "0009-0001-7272-2817",
-      "affiliation": "Independent Researcher"
+      "affiliation": "Independent Researcher, Bioinformatics and Synthetic Biology, Catarroja, España"
     }
   ],
-  "title": "SynBio Studio",
-  "upload_type": "software",
-  "license": "AGPL-3.0-only",
   "keywords": [
     "synthetic biology",
     "bioinformatics",
     "bio-design automation",
     "SBOL",
     "SBML"
-  ]
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.5281/zenodo.23436205",
+      "relation": "isVersionOf",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "https://github.com/jorgegn29/Synbio-studio",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ],
+  "notes": "Published version DOI for v1.1.0: 10.5281/zenodo.24319986 (17 November 2026). Concept DOI: 10.5281/zenodo.23436205. Record 10.5281/zenodo.23436206 is the v1.0.3 deposit."
 }
