@@ -9,15 +9,21 @@ This README describes the source in this repository. The Electron application fr
 
 ## Try it
 
-**Windows installer (primary).** The packaged Windows application is the installer attached to the latest GitHub release:
+Use them in this order.
+
+**1. Windows installer (primary).** The packaged application is the installer on the latest GitHub release:
 
 [github.com/jorgegn29/Synbio-studio/releases/latest](https://github.com/jorgegn29/Synbio-studio/releases/latest)
 
-The asset is `SynBio-Studio-1.1.0-Windows-x64-Setup.exe` (release v1.1.0, 289,743,361 bytes). SHA-256: `b5777836a49c4860b84362fcc12f996aa2cb3221bddc31fa670a007146180ea9`. The application source from that installer is in [`desktop/`](desktop/). Release [v1.0.3](https://github.com/jorgegn29/Synbio-studio/releases/tag/v1.0.3) stays archived. Its asset is `SynBio-Studio-1.0.0-Windows-x64-Setup.zip`, and that package contains application 1.0.0.
+The current asset is `SynBio-Studio-1.1.0-Windows-x64-Setup.exe` (release v1.1.0, published 17 November 2026, 289,743,361 bytes, Inno Setup 6.7.0). SHA-256: `b5777836a49c4860b84362fcc12f996aa2cb3221bddc31fa670a007146180ea9`. There is no newer GitHub release. Release [v1.0.3](https://github.com/jorgegn29/Synbio-studio/releases/tag/v1.0.3) stays archived. Its asset is `SynBio-Studio-1.0.0-Windows-x64-Setup.zip`, and that package contains application 1.0.0.
 
-**Author's current desktop application.** A static inspection of the v1.1.0 installer, without running it, confirms application version 1.1.0 and the presence of Fold Studio Core, Protein Design Studio, and Construct Forensics. Protein Design Studio includes the ProteinMPNN weights `v_48_020.pt`. ProteinMPNN needs the user's own Python with PyTorch and NumPy; the packaged application looks for the system `python`. ESMFold depends on the configured external service. [docs/desktop-current-build.md](docs/desktop-current-build.md) records Jorge Guillem Najarro's 9 November 2026 account of those workbenches, including the inputs, the included 1BRS and synthetic forensic examples, and the limits he stated.
+The v1.1.0 executable is Electron 28.3.3. A static inspection of the installer, and the source later extracted from it, show Fold Studio, Protein Design Studio (ProteinMPNN weights `v_48_020.pt`), and Construct Forensics, together with the earlier desktop panels. ProteinMPNN needs the user's own Python with PyTorch and NumPy. The installer does not ship that interpreter. ESMFold calls the configured external service (`https://api.esmatlas.com/foldSequence/v1/pdb/` in the desktop fold service). It does not run offline. [docs/desktop-current-build.md](docs/desktop-current-build.md) records Jorge Guillem Najarro's 9 November 2026 account of those three workbenches.
 
-**Browser preview (secondary).** A hosted preview of the interface is at <https://huggingface.co/spaces/jorgegn29/synbio-studio>. The same preview can be built locally from [`web-demo/`](web-demo/).
+The git tag `v1.1.0` does not contain [`desktop/`](desktop/). That directory was added on the default branch after the tag, in pull requests 18–21. It is the application source recovered from the installer, not a bit-for-bit rebuild of the published executable.
+
+**2. Build from this repository.** The commands in [Install from source](#install-from-source-linux-and-macos) build the Rust compiler, the TypeScript client, and the Python engine. The desktop window and a Windows directory are separate commands in [desktop/README.md](desktop/README.md): `cd desktop && npm ci && npm start` opens Electron 28.3.3, and `npm run package:win:dir` writes `desktop/release/win-unpacked`. `npm run package:win` continues to an Inno Setup 6 installer only when `ISCC.exe` is available. GitHub Actions does not build that installer.
+
+**3. Browser preview (secondary).** A hosted preview of the smaller web interface is at <https://huggingface.co/spaces/jorgegn29/synbio-studio>. The same preview can be built locally from [`web-demo/`](web-demo/). It is not the Windows application. A companion Space, <https://huggingface.co/spaces/jorgegn29/synbio-studio-engine>, hosts a Python engine interface. Those Space pages are maintained on Hugging Face.
 
 ## Quick examples
 
@@ -173,7 +179,7 @@ Run the compiler and the engine from the repository root, with the virtual envir
 python python-engine/server.py
 ```
 
-On Windows, the packaged zip is the intended way to try the application. The same source commands work in PowerShell if `python` is on `PATH` and the virtual environment is activated with `.\.venv\Scripts\Activate.ps1`.
+On Windows, the installer named above is the intended way to try the desktop application. The same source commands work in PowerShell if `python` is on `PATH` and the virtual environment is activated with `.\.venv\Scripts\Activate.ps1`.
 
 ## Running tests
 
@@ -190,9 +196,9 @@ That command runs four suites, in order:
 | `npm run test:client` | Mocha in `client/`: unit, integration, performance, benchmark, and smoke tests. These do not launch VS Code. |
 | `npm run test:rust` | `cargo test --manifest-path server/Cargo.toml` |
 | `npm run test:python` | `python3 -m pytest python-engine` (the engine gauntlet: health, the Python compile endpoint, one ODE model, a seeded SSA pair, and rejection of an unsafe rate law) |
-| `npm run test:desktop` | Node tests for Fold Studio, Protein Design job construction, and Construct Forensics, then `node --check` on `desktop/` |
+| `npm run test:desktop` | Node tests for Fold Studio, Protein Design, Construct Forensics, CellForge, the simulation core, host-circuit checks, DBTL naming, and Systems Foundry compilation, then `node --check` on `desktop/` |
 
-Run a single suite with `npm run test:client`, `npm run test:rust`, or `npm run test:python`.
+Run a single suite with `npm run test:client`, `npm run test:rust`, `npm run test:python`, or `npm run test:desktop`.
 
 The extension-host suite is not part of `npm test`:
 
@@ -228,6 +234,8 @@ Jorge Guillem Najarro is the maintainer and the author recorded in [CITATION.cff
 Outputs of the compiler and the engine are computational. This repository does not report a laboratory validation, a clinical use, or a certification against biosafety regulations.
 
 ## How to cite
+
+Cite the version that you used. The version DOI for the published v1.1.0 record is <https://doi.org/10.5281/zenodo.24319986> (17 November 2026). The concept DOI, which Zenodo uses for the software record across versions, is <https://doi.org/10.5281/zenodo.23436205>. Record `10.5281/zenodo.23436206` is the archived v1.0.3 deposit, not the concept DOI and not v1.1.0.
 
 Guillem Najarro, J. (2026). SynBio Studio (v1.1.0). Zenodo. <https://doi.org/10.5281/zenodo.24319986>
 
