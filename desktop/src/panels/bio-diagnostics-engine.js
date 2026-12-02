@@ -1,13 +1,16 @@
 /* ============================================================================
    SynBio Studio — Real-Time Biological Diagnostics Engine
 
-   5 professional diagnostic rules running on every keystroke:
+   5 professional diagnostic rules running on every keystroke,
+   plus a context-passport check when the source declares one:
 
    ① GC% out of range for synthesis providers (IDT, Twist, GenScript)
    ② Repeat sequences that block DNA synthesis (direct, inverted, homo­polymer)
    ③ Gibson Assembly overlap Tm violations (SantaLucia NN model)
    ④ Plasmid size exceeding transformation limit for the organism
    ⑤ Promoter–organism incompatibility (σ70 vs eukaryotic, T7 without DE3, etc.)
+   ⑥ Context passport (W-CTX): heuristic distance from a characterized context.
+      There is no separate rule registry; runDiagnostics calls each function.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -700,6 +703,97 @@ window.BioDiagnostics = (function () {
     return markers;
   }
 
+  function contextPassport() {
+    if (typeof ContextPassportCore !== 'undefined') return ContextPassportCore;
+    if (typeof globalThis !== 'undefined' && globalThis.ContextPassportCore) return globalThis.ContextPassportCore;
+    return null;
+  }
+
+  function fieldValue(line, name) {
+    const match = line.match(new RegExp(name + '\\s*:\\s*"?([^",}]+)"?', 'i'));
+    return match ? match[1].trim() : '';
+  }
+
+  function readContext(lines) {
+    const host = fieldValue(lines, 'host');
+    const medium = fieldValue(lines, 'medium');
+    const temperature = Number(fieldValue(lines, 'temperature'));
+    const origin = fieldValue(lines, 'origin');
+    const copy = fieldValue(lines, 'copy_number') || fieldValue(lines, 'copy');
+    const instrument = fieldValue(lines, 'instrument');
+    const commit = fieldValue(lines, 'commit');
+    const tag = fieldValue(lines, 'tag');
+    return {
+      host: host || undefined,
+      medium: medium || undefined,
+      temperatureC: Number.isFinite(temperature) && fieldValue(lines, 'temperature') !== '' ? temperature : undefined,
+      origin: origin || undefined,
+      copyNumber: copy === '' ? undefined : (Number.isFinite(Number(copy)) && copy !== '' ? Number(copy) : copy),
+      instrument: instrument || undefined,
+      dbtl: commit || tag ? { commit: commit || undefined, tag: tag || undefined } : undefined,
+    };
+  }
+
+  function parsePassportBlocks(raw) {
+    const parts = [];
+    let context = null;
+    const chunks = String(raw || '').split(/\n/);
+    let mode = null;
+    let name = '';
+    let buf = [];
+    function flush() {
+      if (!mode) return;
+      const value = readContext(buf.join('\n'));
+      if (mode === 'context') context = value;
+      else parts.push({ name, passport: value, line: buf.line });
+      mode = null;
+      buf = [];
+    }
+    chunks.forEach((line, index) => {
+      const start = line.match(/^\s*(passport|context)\s*(\w+)?\s*\{/i);
+      if (start && !mode) {
+        mode = start[1].toLowerCase();
+        name = start[2] || 'part';
+        buf = [];
+        buf.line = index + 1;
+        return;
+      }
+      if (mode) {
+        if (line.includes('}')) flush();
+        else buf.push(line);
+      }
+    });
+    return { parts, context };
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 6 — Context passport. Heuristic only; not a prediction.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagContextPassport(blocks) {
+    const core = contextPassport();
+    if (!core) return [];
+    const markers = [];
+    for (const block of blocks) {
+      const parsed = parsePassportBlocks(block.raw);
+      if (!parsed.context && !parsed.parts.length) continue;
+      const target = parsed.context || { host: block.organism, copyNumber: block.copy_number };
+      const parts = parsed.parts.length ? parsed.parts : block.promoters.map((promoter) => ({ name: promoter.name }));
+      const result = core.checkDesign(parts, target);
+      result.diagnostics.forEach((diagnostic, index) => {
+        const line = parsed.parts[index] && parsed.parts[index].line ? block.startLine + parsed.parts[index].line - 1 : block.startLine;
+        markers.push({
+          severity: diagnostic.severity,
+          startLine: line,
+          endLine: line,
+          message: diagnostic.message,
+          source: 'ContextPassport',
+          code: 'W-CTX',
+        });
+      });
+    }
+    return markers;
+  }
+
   /* ═══════════════════════════════════════════════════════════════════════
      §8 — MASTER DIAGNOSTIC RUNNER
      ═══════════════════════════════════════════════════════════════════════ */
@@ -730,6 +824,9 @@ window.BioDiagnostics = (function () {
 
     // Rule 5: Promoter-organism incompatibility
     markers.push(...diagPromoterCompat(blocks));
+
+    // Rule 6: Context passport. Skipped unless the source declares one.
+    markers.push(...diagContextPassport(blocks));
 
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
@@ -780,6 +877,7 @@ window.BioDiagnostics = (function () {
     ORGANISM_CLASS,
     TRANSFORM_LIMITS,
     parseBlocks,
+    diagContextPassport,
   };
 
 })();
