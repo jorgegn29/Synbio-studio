@@ -56,6 +56,27 @@ window.SBOLExport = (function () {
     'small_molecule': `${NS.sbo}0000247`,
   };
 
+  function contextPassport() {
+    if (typeof ContextPassportCore !== 'undefined') return ContextPassportCore;
+    if (typeof globalThis !== 'undefined' && globalThis.ContextPassportCore) return globalThis.ContextPassportCore;
+    return null;
+  }
+
+  function provForPassport(passport, displayId) {
+    const core = contextPassport();
+    if (!core || !passport) return { inner: '', extra: '' };
+    const prov = core.toProv(passport);
+    const activity = `https://synbio.studio/prov/${encodeURIComponent(displayId)}/characterization`;
+    let inner = '';
+    if (prov.wasDerivedFrom) inner += `    <prov:wasDerivedFrom>${xmlEscape(prov.wasDerivedFrom)}</prov:wasDerivedFrom>\n`;
+    inner += `    <prov:wasGeneratedBy rdf:resource="${xmlEscape(activity)}"/>\n`;
+    const generated = prov.wasGeneratedBy || {};
+    const extra = `  <prov:Activity rdf:about="${xmlEscape(activity)}">\n` +
+      `    <dcterms:description>${xmlEscape(generated.label || '')}</dcterms:description>\n` +
+      `  </prov:Activity>\n\n`;
+    return { inner, extra };
+  }
+
   /**
    * Escape XML special characters
    */
@@ -120,7 +141,10 @@ window.SBOLExport = (function () {
     if (opts.sequence) {
       xml += `    <sbol:hasSequence rdf:resource="${xmlEscape(seqUri)}"/>\n`;
     }
+    const prov = provForPassport(opts.passport, opts.displayId);
+    xml += prov.inner;
     xml += `  </sbol:Component>\n\n`;
+    xml += prov.extra;
 
     return xml;
   }
