@@ -10,6 +10,8 @@
    ④ Plasmid size exceeding transformation limit for the organism
    ⑤ Promoter–organism incompatibility (σ70 vs eukaryotic, T7 without DE3, etc.)
    ⑥ Context passport (W-CTX): heuristic distance from a characterized context.
+      A passport instrument is also compared with the declared bench instrument ids.
+   ⑦ Bench feasibility (E-LAB / W-LAB): a construction plan against a declared bench.
       There is no separate rule registry; runDiagnostics calls each function.
 
    All thresholds from real vendor specs & published literature.
@@ -769,7 +771,7 @@ window.BioDiagnostics = (function () {
   /* ─────────────────────────────────────────────────────────────────────
      RULE 6 — Context passport. Heuristic only; not a prediction.
      ───────────────────────────────────────────────────────────────────── */
-  function diagContextPassport(blocks) {
+  function diagContextPassport(blocks, code) {
     const core = contextPassport();
     if (!core) return [];
     const markers = [];
@@ -777,6 +779,8 @@ window.BioDiagnostics = (function () {
       const parsed = parsePassportBlocks(block.raw);
       if (!parsed.context && !parsed.parts.length) continue;
       const target = parsed.context || { host: block.organism, copyNumber: block.copy_number };
+      const declared = parseBenchSource(code);
+      if (declared.manifest) target.benchInstruments = (declared.manifest.instruments || []).map((item) => item.id);
       const parts = parsed.parts.length ? parsed.parts : block.promoters.map((promoter) => ({ name: promoter.name }));
       const result = core.checkDesign(parts, target);
       result.diagnostics.forEach((diagnostic, index) => {
@@ -792,6 +796,35 @@ window.BioDiagnostics = (function () {
       });
     }
     return markers;
+  }
+
+  function benchCore() {
+    if (typeof BenchCapabilityCore !== 'undefined') return BenchCapabilityCore;
+    if (typeof globalThis !== 'undefined' && globalThis.BenchCapabilityCore) return globalThis.BenchCapabilityCore;
+    return null;
+  }
+
+  function parseBenchSource(code) {
+    const core = benchCore();
+    if (!core || !/^\s*(bench|plan)\s*\{/m.test(String(code || ''))) return { manifest: null, steps: [] };
+    return core.parseDeclaredBench(code);
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 7 — Bench feasibility. A declared bench is not a scheduler.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagBench(code) {
+    const core = benchCore();
+    const parsed = parseBenchSource(code);
+    if (!core || !parsed.manifest) return [];
+    return core.checkPlan(parsed.steps, parsed.manifest).diagnostics.map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: `${item.message} Suggested fix (not applied): ${item.fix.summary}`,
+      source: 'BenchLint',
+      code: item.code,
+    }));
   }
 
   /* ═══════════════════════════════════════════════════════════════════════
@@ -826,7 +859,10 @@ window.BioDiagnostics = (function () {
     markers.push(...diagPromoterCompat(blocks));
 
     // Rule 6: Context passport. Skipped unless the source declares one.
-    markers.push(...diagContextPassport(blocks));
+    markers.push(...diagContextPassport(blocks, code));
+
+    // Rule 7: Bench feasibility. Skipped unless the source declares a bench.
+    markers.push(...diagBench(code));
 
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
@@ -878,6 +914,7 @@ window.BioDiagnostics = (function () {
     TRANSFORM_LIMITS,
     parseBlocks,
     diagContextPassport,
+    diagBench,
   };
 
 })();
