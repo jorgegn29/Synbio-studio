@@ -94,6 +94,14 @@
       out.instrument = 1;
       axes.push('instrument');
     }
+    const benchList = Array.isArray(target.benchInstruments) ? target.benchInstruments : [];
+    if (text(passport.instrument) && benchList.length && !axes.includes('instrument')) {
+      const present = benchList.some((item) => key(item && item.id ? item.id : item) === key(passport.instrument));
+      if (!present) {
+        out.instrument = 1;
+        axes.push('instrument');
+      }
+    }
     return { distances: out, axes };
   }
 

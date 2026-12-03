@@ -136,6 +136,7 @@
     order: 'DBTL-Order',
     metrics: 'DBTL-Metrics',
     project: 'DBTL-Project',
+    bench: 'DBTL-Bench',
   };
 
   function getPhase(phaseId) {
@@ -373,6 +374,7 @@
     push(TRAILER_KEYS.phase, phase);
     push(TRAILER_KEYS.circuit, context.circuit);
     push(TRAILER_KEYS.project, context.project);
+    push(TRAILER_KEYS.bench, context.bench);
     push(TRAILER_KEYS.organism, context.organism);
     if (Number.isFinite(Number(context.biosafety))) {
       push(TRAILER_KEYS.biosafety, `BSL-${Number(context.biosafety)}`);
@@ -783,6 +785,7 @@
         last_synthesis_tag: refs.synthesis || previous?.last_synthesis_tag || null,
         last_validated_tag: refs.validated || previous?.last_validated_tag || null,
         last_design_tag: refs.design || previous?.last_design_tag || null,
+        bench_manifest: input.bench || previous?.bench_manifest || null,
         history,
       },
     };
@@ -797,6 +800,7 @@
     if ((current.last_synthesis_tag || null) !== (next.last_synthesis_tag || null)) return true;
     if ((current.last_validated_tag || null) !== (next.last_validated_tag || null)) return true;
     if ((current.last_design_tag || null) !== (next.last_design_tag || null)) return true;
+    if ((current.bench_manifest || null) !== (next.bench_manifest || null)) return true;
     const currentHistory = Array.isArray(current.history) ? current.history.length : 0;
     const nextHistory = Array.isArray(next.history) ? next.history.length : 0;
     return currentHistory !== nextHistory;

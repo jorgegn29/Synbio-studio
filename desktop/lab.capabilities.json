@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "lab.capabilities",
+  "instruments": [
+    {
+      "id": "thermocycler",
+      "gradient": false,
+      "rampCPerSec": 3,
+      "plateFormats": [96],
+      "minVolumeUl": 10,
+      "maxVolumeUl": 100
+    },
+    {
+      "id": "pipette-p10",
+      "gradient": false,
+      "plateFormats": [96],
+      "minVolumeUl": 1,
+      "maxVolumeUl": 10
+    }
+  ],
+  "incubationTemperaturesC": [30, 37],
+  "stock": [
+    { "id": "BsaI", "kind": "enzyme", "quantity": 20, "unit": "µL" }
+  ],
+  "shifts": [
+    { "operator": "day", "minutes": 240 }
+  ]
+}
