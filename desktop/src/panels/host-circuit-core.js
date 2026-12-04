@@ -4,6 +4,7 @@
   else root.HostCircuitCore = api;
 })(globalThis, function () {
   'use strict';
+  const VERSION = 1;
   function profile(org, settings = {}) {
     const name = String(org.name || ''); const category = String(org.category || '');
     const text = `${name} ${category}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -70,5 +71,5 @@
     if (p.ecoli && p.family === 'bacteria') return ['    promoter: BBa_J23100', '    rbs: BBa_B0034', '    gene: BBa_E0040', '    terminator: BBa_B0015'];
     return [`    // Borrador para ${org.name}; selecciona partes documentadas antes de compilar.`, '    promoter: TODO_PROMOTER', p.translation === 'bacterial' ? '    rbs: TODO_RBS' : '    // Declarar contexto de inicio de traduccion especifico del sistema', '    gene: TODO_CDS', '    terminator: TODO_TERMINATION'];
   }
-  return { profile, parts, audit, starter };
+  return { VERSION, profile, parts, audit, starter };
 });

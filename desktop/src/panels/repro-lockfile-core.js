@@ -1,0 +1,476 @@
+/* Design lockfile.
+   Canonicalizes a compiled design and the resolved inputs that affect a
+   build, then hashes that payload with SHA-256. The same inputs produce
+   the same build signature, including when object keys arrive in a
+   different order. check() compares a later snapshot with the lock and
+   names the input that drifted. It does not rerun a simulation. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.ReproLockfileCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const VERSION = 1;
+  const FORMAT = 'synbio.lock';
+  const loaded = new Map();
+
+  const SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+
+  function rotr(n, x) {
+    return (x >>> n) | (x << (32 - n));
+  }
+
+  function sha256(message) {
+    const bytes = new TextEncoder().encode(String(message));
+    const bitLen = bytes.length * 8;
+    const padded = new Uint8Array(((bytes.length + 9 + 63) >> 6) << 6);
+    padded.set(bytes);
+    padded[bytes.length] = 0x80;
+    const view = new DataView(padded.buffer);
+    const lengthAt = padded.length - 8;
+    view.setUint32(lengthAt, Math.floor(bitLen / 0x100000000));
+    view.setUint32(lengthAt + 4, bitLen >>> 0);
+
+    let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    const w = new Uint32Array(64);
+
+    for (let offset = 0; offset < padded.length; offset += 64) {
+      for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(7, w[i - 15]) ^ rotr(18, w[i - 15]) ^ (w[i - 15] >>> 3);
+        const s1 = rotr(17, w[i - 2]) ^ rotr(19, w[i - 2]) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const s1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+        const ch = (e & f) ^ (~e & g);
+        const temp1 = (h + s1 + ch + SHA256_K[i] + w[i]) >>> 0;
+        const s0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const temp2 = (s0 + maj) >>> 0;
+        h = g; g = f; f = e;
+        e = (d + temp1) >>> 0;
+        d = c; c = b; b = a;
+        a = (temp1 + temp2) >>> 0;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+    return [h0, h1, h2, h3, h4, h5, h6, h7].map((word) => word.toString(16).padStart(8, '0')).join('');
+  }
+
+  function text(value) {
+    return String(value ?? '').trim();
+  }
+
+  function canonicalize(value) {
+    if (value === null || typeof value !== 'object') return JSON.stringify(value);
+    if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
+    const keys = Object.keys(value).filter((key) => value[key] !== undefined).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalize(value[key])}`).join(',')}}`;
+  }
+
+  function loadModule(file, globalName) {
+    if (typeof require === 'function') {
+      if (loaded.has(file)) return loaded.get(file);
+      try {
+        const mod = require(`./${file}`);
+        loaded.set(file, mod);
+        return mod;
+      } catch (_) { /* classic browser script */ }
+    }
+    if (typeof globalThis !== 'undefined' && globalThis[globalName]) return globalThis[globalName];
+    return null;
+  }
+
+  function versionOf(file, globalName, field) {
+    const mod = loadModule(file, globalName);
+    const value = mod && mod[field || 'VERSION'];
+    return value == null || value === '' ? 'unknown' : String(value);
+  }
+
+  function liveVersions() {
+    return {
+      hostCircuit: versionOf('host-circuit-core.js', 'HostCircuitCore'),
+      simEngine: versionOf('sim-engine.js', 'SimEngine'),
+      stochasticEngine: versionOf('stochastic-engine.js', 'StochasticEngine'),
+      databaseClient: versionOf('bio-databases.js', 'BioDatabases'),
+      databaseCatalog: versionOf('bio-databases.js', 'BioDatabases', 'CATALOG_VERSION'),
+    };
+  }
+
+  function chosen(value, fallback) {
+    return value == null || value === '' ? fallback : String(value);
+  }
+
+  function fixedSeed(value) {
+    if (value === null || value === undefined) return null;
+    const token = text(value).toLowerCase();
+    if (token === '' || token === 'none' || token === 'auto' || token === 'null') return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  function isStochastic(algorithm) {
+    return /^(gillespie|tau-leaping|tau-leaping-sbml|ssa)$/i.test(text(algorithm));
+  }
+
+  function plain(value) {
+    if (Array.isArray(value)) {
+      return value.map((item) => (item && typeof item === 'object' ? plain(item) : item));
+    }
+    if (!value || typeof value !== 'object') return {};
+    const out = {};
+    for (const key of Object.keys(value)) {
+      const item = value[key];
+      if (item === undefined || typeof item === 'function') continue;
+      out[key] = item && typeof item === 'object' ? plain(item) : item;
+    }
+    return out;
+  }
+
+  function sequenceHash(sequence) {
+    return sha256(text(sequence).replace(/\s+/g, '').toUpperCase());
+  }
+
+  function designHash(design) {
+    if (design == null) return sha256('');
+    if (typeof design === 'string') return sha256(design);
+    return sha256(canonicalize(design));
+  }
+
+  function lineOf(value) {
+    return Number.isInteger(value) ? value : null;
+  }
+
+  function buildPayload(input) {
+    const source = input || {};
+    const live = liveVersions();
+    const sim = source.simulation || {};
+    const records = (Array.isArray(source.records) ? source.records : []).map((record) => {
+      const row = {
+        element: text(record.element || record.id || record.accession || 'record'),
+        accession: text(record.accession),
+        version: text(record.version),
+        source: text(record.source),
+      };
+      if (record.sequence != null) row.sequenceHash = sequenceHash(record.sequence);
+      else if (record.sequenceHash) row.sequenceHash = text(record.sequenceHash);
+      return row;
+    }).sort((a, b) => `${a.element}\0${a.accession}`.localeCompare(`${b.element}\0${b.accession}`));
+    const sequences = (Array.isArray(source.sequences) ? source.sequences : []).map((sequence) => ({
+      id: text(sequence.id || sequence.element || 'sequence'),
+      sequenceHash: sequence.sequence != null ? sequenceHash(sequence.sequence) : text(sequence.sequenceHash),
+    })).sort((a, b) => a.id.localeCompare(b.id));
+    return {
+      designHash: designHash(source.design),
+      hostCircuit: chosen(source.hostCircuit, live.hostCircuit),
+      simulation: {
+        algorithm: text(sim.algorithm || 'unspecified'),
+        seed: fixedSeed(sim.seed),
+        simEngine: chosen(sim.simEngine, live.simEngine),
+        stochasticEngine: chosen(sim.stochasticEngine, live.stochasticEngine),
+        parameters: plain(sim.parameters),
+      },
+      databases: {
+        client: chosen(source.databaseClient, live.databaseClient),
+        catalog: chosen(source.databaseCatalog, live.databaseCatalog),
+      },
+      records,
+      sequences,
+    };
+  }
+
+  function createLock(input) {
+    const payload = buildPayload(input);
+    return {
+      format: FORMAT,
+      lockVersion: VERSION,
+      signature: sha256(canonicalize(payload)),
+      payload,
+    };
+  }
+
+  function diagnostic(code, severity, element, line, message) {
+    return { code, severity, element, line: lineOf(line), message };
+  }
+
+  function recordMatch(records, record) {
+    const list = Array.isArray(records) ? records : [];
+    return list.find((item) => item.element === record.element)
+      || list.find((item) => item.accession && item.accession === record.accession)
+      || null;
+  }
+
+  function check(lock, current) {
+    const diagnostics = [];
+    if (!lock || lock.format !== FORMAT || !lock.payload) {
+      diagnostics.push(diagnostic('E-REPRO', 'error', 'lock', null, 'synbio.lock is missing a payload.'));
+      return { diagnostics, match: false };
+    }
+    const locked = lock.payload;
+    const expected = sha256(canonicalize(locked));
+    if (lock.signature !== expected) {
+      diagnostics.push(diagnostic('E-REPRO', 'error', 'lock', null, 'The stored build signature does not match the lock payload.'));
+    }
+
+    const now = current || {};
+    const live = liveVersions();
+    const simNow = now.simulation || {};
+    const simWas = locked.simulation || {};
+    const simEngine = chosen(simNow.simEngine, live.simEngine);
+    const stochasticEngine = chosen(simNow.stochasticEngine, live.stochasticEngine);
+    if (String(simWas.simEngine) !== simEngine) {
+      diagnostics.push(diagnostic(
+        'E-REPRO', 'error', 'sim-engine', simNow.line,
+        `Simulation engine version changed from sim-engine@${simWas.simEngine} to sim-engine@${simEngine}.`,
+      ));
+    }
+    if (String(simWas.stochasticEngine) !== stochasticEngine) {
+      diagnostics.push(diagnostic(
+        'E-REPRO', 'error', 'stochastic-engine', simNow.line,
+        `Stochastic engine version changed from stochastic-engine@${simWas.stochasticEngine} to stochastic-engine@${stochasticEngine}.`,
+      ));
+    }
+
+    const hostNow = chosen(now.hostCircuit, live.hostCircuit);
+    if (String(locked.hostCircuit) !== hostNow) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'host-circuit', now.hostLine,
+        `host-circuit-core version changed from ${locked.hostCircuit} to ${hostNow}.`,
+      ));
+    }
+    const clientNow = chosen(now.databaseClient, live.databaseClient);
+    const catalogNow = chosen(now.databaseCatalog, live.databaseCatalog);
+    const databases = locked.databases || {};
+    if (String(databases.client) !== clientNow || String(databases.catalog) !== catalogNow) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'bio-databases', now.databaseLine,
+        `bio-databases version changed from client ${databases.client} / catalog ${databases.catalog} to client ${clientNow} / catalog ${catalogNow}.`,
+      ));
+    }
+
+    const algorithm = simNow.algorithm != null && simNow.algorithm !== '' ? simNow.algorithm : simWas.algorithm;
+    if (text(simNow.algorithm) && text(simWas.algorithm) && text(simNow.algorithm) !== text(simWas.algorithm)) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'algorithm', simNow.line,
+        `Simulation algorithm changed from ${simWas.algorithm} to ${simNow.algorithm}.`,
+      ));
+    }
+    const seed = Object.prototype.hasOwnProperty.call(simNow, 'seed') ? fixedSeed(simNow.seed) : fixedSeed(simWas.seed);
+    if (isStochastic(algorithm) && seed === null) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'seed', simNow.seedLine || simNow.line,
+        'Stochastic simulation has no fixed seed.',
+      ));
+    } else if (isStochastic(algorithm) && fixedSeed(simWas.seed) !== null && seed !== fixedSeed(simWas.seed)) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'seed', simNow.seedLine || simNow.line,
+        `Stochastic seed changed from ${simWas.seed} to ${seed}.`,
+      ));
+    }
+
+    if (simNow.parameters) {
+      if (canonicalize(plain(simNow.parameters)) !== canonicalize(simWas.parameters || {})) {
+        diagnostics.push(diagnostic(
+          'W-REPRO', 'warning', 'parameters', simNow.line,
+          'Simulation parameters differ from the lock.',
+        ));
+      }
+    }
+    if (now.design !== undefined && designHash(now.design) !== locked.designHash) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'design', now.designLine,
+        'Compiled design differs from the locked hash.',
+      ));
+    }
+
+    if (Array.isArray(now.records)) {
+      for (const record of now.records) {
+        const element = text(record.element || record.id || record.accession || 'record');
+        const accession = text(record.accession);
+        const version = text(record.version);
+        const prev = recordMatch(locked.records, { element, accession });
+        if (!prev) {
+          diagnostics.push(diagnostic('W-REPRO', 'warning', element, record.line, `Accession ${accession} is not in the lock.`));
+        } else if (prev.accession !== accession || prev.version !== version) {
+          const message = prev.accession === accession
+            ? `Accession ${accession} was updated from version ${prev.version} to version ${version}.`
+            : `Accession ${element} was updated from ${prev.accession} version ${prev.version} to ${accession} version ${version}.`;
+          diagnostics.push(diagnostic('W-REPRO', 'warning', element, record.line, message));
+        }
+        if (prev && record.sequence != null) {
+          const hash = sequenceHash(record.sequence);
+          if (prev.sequenceHash && prev.sequenceHash !== hash) {
+            diagnostics.push(diagnostic(
+              'W-REPRO', 'warning', element, record.line,
+              `Sequence ${element} differs from the locked hash.`,
+            ));
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(now.sequences)) {
+      for (const sequence of now.sequences) {
+        const id = text(sequence.id || sequence.element || 'sequence');
+        const prev = (locked.sequences || []).find((item) => item.id === id);
+        const hash = sequence.sequence != null ? sequenceHash(sequence.sequence) : text(sequence.sequenceHash);
+        if (!prev) {
+          diagnostics.push(diagnostic('W-REPRO', 'warning', id, sequence.line, `Sequence ${id} is not in the lock.`));
+        } else if (prev.sequenceHash !== hash) {
+          diagnostics.push(diagnostic('W-REPRO', 'warning', id, sequence.line, `Sequence ${id} differs from the locked hash.`));
+        }
+      }
+    }
+
+    return { diagnostics, match: diagnostics.length === 0, signature: expected };
+  }
+
+  function extractObject(text, start) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) return text.slice(start, i + 1);
+      }
+    }
+    return null;
+  }
+
+  function markerAt(code) {
+    const match = String(code || '').match(/(^|\n)[ \t]*synbio\.lock[ \t]*(?:\r?\n|$)/);
+    if (!match) return null;
+    const start = match.index + (match[1] ? match[1].length : 0);
+    const line = String(code || '').slice(0, start).split(/\n/).length;
+    return { index: start, line };
+  }
+
+  function parseEmbeddedLock(code) {
+    const text = String(code || '');
+    const marker = markerAt(text);
+    if (marker) {
+      const brace = text.indexOf('{', marker.index);
+      if (brace < 0) return null;
+      const json = extractObject(text, brace);
+      if (!json) return null;
+      try {
+        const parsed = JSON.parse(json);
+        return parsed && parsed.format === FORMAT ? parsed : null;
+      } catch (_) {
+        return null;
+      }
+    }
+    const trimmed = text.trim();
+    if (!trimmed.startsWith('{')) return null;
+    try {
+      const parsed = JSON.parse(trimmed);
+      return parsed && parsed.format === FORMAT ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function environmentFromSource(code) {
+    const lines = String(code || '').split(/\n/);
+    const records = [];
+    const sequences = [];
+    let sawRecord = false;
+    let sawSequence = false;
+    const simulation = {};
+    let sawSimulation = false;
+    const out = {};
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^\s*synbio\.lock\s*$/.test(line)) break;
+      const sequence = line.match(/^\s*sequence\s+(\S+)\s+([A-Za-z*]+)\s*$/i);
+      const accession = line.match(/^\s*accession\s+(\S+)\s+(\S+)\s+(\S+)\s*$/i);
+      const simulate = line.match(/^\s*simulate\s+(\S+)(?:\s+seed\s+(\S+))?\s*$/i);
+      const version = line.match(/^\s*(sim_engine|stochastic_engine|host_circuit|database_client|database_catalog)\s+(\S+)\s*$/i);
+      if (sequence) {
+        sawSequence = true;
+        sequences.push({ id: sequence[1], sequence: sequence[2], line: i + 1 });
+      } else if (accession) {
+        sawRecord = true;
+        records.push({ element: accession[1], accession: accession[2], version: accession[3], line: i + 1 });
+      } else if (simulate) {
+        sawSimulation = true;
+        simulation.algorithm = simulate[1];
+        simulation.seed = simulate[2] === undefined ? null : simulate[2];
+        simulation.seedLine = i + 1;
+        simulation.line = i + 1;
+      } else if (version) {
+        const value = version[2];
+        if (version[1] === 'sim_engine') {
+          simulation.simEngine = value;
+          simulation.line = i + 1;
+          sawSimulation = true;
+        } else if (version[1] === 'stochastic_engine') {
+          simulation.stochasticEngine = value;
+          simulation.line = simulation.line || i + 1;
+          sawSimulation = true;
+        } else if (version[1] === 'host_circuit') {
+          out.hostCircuit = value;
+          out.hostLine = i + 1;
+        } else if (version[1] === 'database_client') {
+          out.databaseClient = value;
+          out.databaseLine = i + 1;
+        } else {
+          out.databaseCatalog = value;
+          out.databaseLine = out.databaseLine || i + 1;
+        }
+      }
+    }
+    if (sawSimulation) out.simulation = simulation;
+    if (sawRecord) out.records = records;
+    if (sawSequence) out.sequences = sequences;
+    return out;
+  }
+
+  function versionToken(lockOrInput) {
+    const lock = lockOrInput && lockOrInput.format === FORMAT ? lockOrInput : createLock(lockOrInput || {});
+    return `${FORMAT}@${lock.signature}`;
+  }
+
+  function serialize(lock) {
+    return canonicalize(lock);
+  }
+
+  return {
+    VERSION,
+    FORMAT,
+    sha256,
+    canonicalize,
+    sequenceHash,
+    createLock,
+    check,
+    parseEmbeddedLock,
+    environmentFromSource,
+    versionToken,
+    serialize,
+    liveVersions,
+  };
+});

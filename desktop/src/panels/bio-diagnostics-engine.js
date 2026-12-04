@@ -13,12 +13,14 @@
       A passport instrument is also compared with the declared bench instrument ids.
    ⑦ Bench feasibility (E-LAB / W-LAB): a construction plan against a declared bench.
       There is no separate rule registry; runDiagnostics calls each function.
+   ⑧ Reproducibility (E-REPRO / W-REPRO): when a synbio.lock block is present,
+      compare the current inputs with that lock.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
 'use strict';
 
-window.BioDiagnostics = (function () {
+const BioDiagnostics = (function () {
 
   /* ═══════════════════════════════════════════════════════════════════════
      §1 — SYNTHESIS PROVIDER SPECS  (IDT gBlocks, Twist, GenScript, …)
@@ -827,12 +829,54 @@ window.BioDiagnostics = (function () {
     }));
   }
 
+  function reproCore() {
+    if (typeof require === 'function') {
+      try { return require('./repro-lockfile-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof ReproLockfileCore !== 'undefined') return ReproLockfileCore;
+    if (typeof globalThis !== 'undefined' && globalThis.ReproLockfileCore) return globalThis.ReproLockfileCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 8 — Design lock. Runs only when the source carries a synbio.lock.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagRepro(code) {
+    const core = reproCore();
+    const text = String(code || '');
+    const hasMarker = /(?:^|\n)[ \t]*synbio\.lock[ \t]*(?:\r?\n|$)/.test(text);
+    const hasDocument = text.trim().startsWith('{') && text.includes('"synbio.lock"');
+    if (!core || (!hasMarker && !hasDocument)) return [];
+    const lock = core.parseEmbeddedLock(text);
+    const marker = text.split(/\n/).findIndex((line) => /^\s*synbio\.lock\s*$/.test(line));
+    const markerLine = marker >= 0 ? marker + 1 : 1;
+    if (!lock) {
+      return [{
+        severity: 'error',
+        startLine: markerLine,
+        endLine: markerLine,
+        message: 'synbio.lock is present but its JSON payload could not be read.',
+        source: 'ReproLock',
+        code: 'E-REPRO',
+      }];
+    }
+    const current = core.environmentFromSource(text);
+    return core.check(lock, current).diagnostics.map((item) => ({
+      severity: item.severity,
+      startLine: item.line || markerLine,
+      endLine: item.line || markerLine,
+      message: item.message,
+      source: 'ReproLock',
+      code: item.code,
+    }));
+  }
+
   /* ═══════════════════════════════════════════════════════════════════════
      §8 — MASTER DIAGNOSTIC RUNNER
      ═══════════════════════════════════════════════════════════════════════ */
 
   /**
-   * Run ALL 5 diagnostic rules on the given code.
+   * Run the diagnostic rules on the given code.
    * @param {string} code — Full BioScript source from the editor
    * @returns {Array} Array of marker objects: { severity, startLine, endLine, message, source, code }
    *   severity: 'error' | 'warning' | 'info'
@@ -863,6 +907,9 @@ window.BioDiagnostics = (function () {
 
     // Rule 7: Bench feasibility. Skipped unless the source declares a bench.
     markers.push(...diagBench(code));
+
+    // Rule 8: Design lock. Skipped unless the source carries a synbio.lock.
+    markers.push(...diagRepro(code));
 
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
@@ -915,6 +962,9 @@ window.BioDiagnostics = (function () {
     parseBlocks,
     diagContextPassport,
     diagBench,
+    diagRepro,
   };
 
 })();
+if (typeof window !== 'undefined') window.BioDiagnostics = BioDiagnostics;
+if (typeof module === 'object' && module.exports) module.exports = BioDiagnostics;

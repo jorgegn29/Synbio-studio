@@ -13,8 +13,9 @@
    Uri Alon "Introduction to Systems Biology" (2019)
    ============================================================================ */
 
-window.SimEngine = (function () {
+const SimEngine = (function () {
   'use strict';
+  const VERSION = 1;
 
   /* ═══════════════════════════════════════════════════════════════════════════
      §1 — KINETIC PARAMETERS DATABASE (real values from literature)
@@ -2949,6 +2950,7 @@ window.SimEngine = (function () {
      §9 — PUBLIC API
      ═══════════════════════════════════════════════════════════════════════════ */
   return {
+    VERSION,
     // Core
     parseCircuit,
     buildModel,
@@ -2978,3 +2980,5 @@ window.SimEngine = (function () {
     get isRunning() { return _twinState.running; },
   };
 })();
+if (typeof window !== 'undefined') window.SimEngine = SimEngine;
+if (typeof module === 'object' && module.exports) module.exports = SimEngine;
