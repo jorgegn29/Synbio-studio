@@ -21,14 +21,16 @@
    - Gillespie, "Approximate accelerated stochastic simulation" (2001)
    ============================================================================ */
 
-window.StochasticEngine = (() => {
+const StochasticEngine = (() => {
   'use strict';
+
+  const VERSION = 1;
 
   // ═══════════════════════════════════════════════════════════════════════════
   // §1 — WORKER POOL
   // ═══════════════════════════════════════════════════════════════════════════
 
-  const MAX_WORKERS = Math.min(navigator.hardwareConcurrency || 4, 8);
+  const MAX_WORKERS = Math.min((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4, 8);
   const WORKER_IDLE_TTL_MS = 60000;
   let _workers = [];
   let _workerReady = [];
@@ -92,6 +94,7 @@ window.StochasticEngine = (() => {
    * @param {number}  p.nReplicas - Total number of replicas
    * @param {number}  [p.outputInterval] - Sampling interval
    * @param {number}  [p.epsilon]  - Tau-leaping tolerance
+   * @param {number|null} [p.seed] - Fixed mulberry32 seed. Null leaves the run unseeded.
    * @param {function} [p.onProgress] - Progress callback(done, total)
    * @param {function} [p.onReplica]  - Per-replica callback(idx, trajectory)
    * @returns {Promise<{ trajectories: Object[][], stats: Object, elapsed: number }>}
@@ -150,6 +153,7 @@ window.StochasticEngine = (() => {
           replicaOffset: offset,
           outputInterval: p.outputInterval || (p.tMax / 500),
           epsilon: p.epsilon || 0.03,
+          seed: p.seed === null || p.seed === undefined || p.seed === '' ? null : Number(p.seed),
           // SBML fields
           speciesIds: p.speciesIds,
           initialState: p.initialState,
@@ -211,8 +215,10 @@ window.StochasticEngine = (() => {
     });
   }
 
-  window.addEventListener('pagehide', _terminatePool);
-  window.addEventListener('beforeunload', _terminatePool);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', _terminatePool);
+    window.addEventListener('beforeunload', _terminatePool);
+  }
 
   // ═══════════════════════════════════════════════════════════════════════════
   // §3 — STATISTICS ENGINE
@@ -523,8 +529,12 @@ window.StochasticEngine = (() => {
                 <input type="number" id="stoEpsilon" class="sto-input" value="0.03" min="0.001" max="0.5" step="0.005" />
               </div>
               <div class="sto-field">
+                <label>Semilla:</label>
+                <input type="number" id="stoSeed" class="sto-input" placeholder="vacío" step="1" />
+              </div>
+              <div class="sto-field">
                 <label>Workers: <span id="stoWorkerCount">${MAX_WORKERS}</span></label>
-                <div class="sto-dim">Hardware concurrency: ${navigator.hardwareConcurrency || '?'}</div>
+                <div class="sto-dim">Hardware concurrency: ${(typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || '?'}</div>
               </div>
             </div>
             <div class="sto-row">
@@ -669,6 +679,8 @@ window.StochasticEngine = (() => {
     const nReplicas = parseInt(container.querySelector('#stoReplicas')?.value) || 100;
     const tMax = parseFloat(container.querySelector('#stoTMax')?.value) || 360;
     const epsilon = parseFloat(container.querySelector('#stoEpsilon')?.value) || 0.03;
+    const seedText = container.querySelector('#stoSeed')?.value;
+    const seed = seedText === undefined || String(seedText).trim() === '' ? null : Number(seedText);
 
     const runBtn = container.querySelector('#stoRunBtn');
     const stopBtn = container.querySelector('#stoStopBtn');
@@ -736,6 +748,8 @@ window.StochasticEngine = (() => {
           outputInterval: tMax / 500,
         };
       }
+
+      payload.seed = Number.isFinite(seed) ? seed : null;
 
       _log(`▶ Ejecutando ${nReplicas} réplicas [${payload.algorithm}] en ${MAX_WORKERS} workers…`, 'info');
 
@@ -1270,7 +1284,7 @@ window.StochasticEngine = (() => {
     document.head.appendChild(style);
   }
 
-  _injectStyles();
+  if (typeof document !== 'undefined') _injectStyles();
 
   // ═══════════════════════════════════════════════════════════════════════════
   // §8 — HELPERS
@@ -1291,6 +1305,7 @@ window.StochasticEngine = (() => {
   // ═══════════════════════════════════════════════════════════════════════════
 
   return {
+    VERSION,
     runParallelReplicas,
     computeStatistics,
     buildSBMLWorkerPayload,
@@ -1305,3 +1320,5 @@ window.StochasticEngine = (() => {
     terminateWorkers: _terminatePool,
   };
 })();
+if (typeof window !== 'undefined') window.StochasticEngine = StochasticEngine;
+if (typeof module === 'object' && module.exports) module.exports = StochasticEngine;

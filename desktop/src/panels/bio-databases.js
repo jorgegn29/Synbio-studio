@@ -5,7 +5,9 @@
  */
 'use strict';
 
-window.BioDatabases = (function () {
+const BioDatabases = (function () {
+  const VERSION = 1;
+  const CATALOG_VERSION = 1;
 
   // ──────────────────────────────────────────────────────────────────
   // §1  NCBI E-utilities (Entrez)
@@ -340,6 +342,8 @@ window.BioDatabases = (function () {
   // PUBLIC API
   // ──────────────────────────────────────────────────────────────────
   return {
+    VERSION,
+    CATALOG_VERSION,
     // NCBI
     ncbiSearch,
     ncbiFetch,
@@ -359,3 +363,5 @@ window.BioDatabases = (function () {
   };
 
 })();
+if (typeof window !== 'undefined') window.BioDatabases = BioDatabases;
+if (typeof module === 'object' && module.exports) module.exports = BioDatabases;

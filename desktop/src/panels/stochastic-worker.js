@@ -7,7 +7,7 @@
      - SBML-compiled ODE system for tau-leaping (general reactions)
    
    Communication protocol:
-     IN:  { type: 'run', payload: { algorithm, model, tMax, ... } }
+     IN:  { type: 'run', payload: { algorithm, model, tMax, seed, ... } }
      OUT: { type: 'progress', replicaIdx, done, total }
      OUT: { type: 'result',   replicaIdx, trajectory }
      OUT: { type: 'complete', stats }
@@ -15,9 +15,36 @@
    ============================================================================ */
 'use strict';
 
-/* ─── Message handler ─── */
-self.onmessage = function (e) {
-  const msg = e.data;
+function loadPrng() {
+  if (typeof SeededPrng !== 'undefined') return SeededPrng;
+  if (typeof require === 'function') {
+    try { return require('./seeded-prng.js'); } catch (_) { /* classic worker */ }
+  }
+  if (typeof importScripts === 'function') {
+    importScripts('seeded-prng.js');
+    return SeededPrng;
+  }
+  throw new Error('SeededPrng is not loaded');
+}
+
+let _rand = function () { throw new Error('PRNG is not seeded for this replica'); };
+function rand() { return _rand(); }
+
+function bindReplica(payload, rep) {
+  const prng = loadPrng();
+  const index = (Number(payload.replicaOffset) || 0) + rep;
+  const fixed = payload.seed !== null && payload.seed !== undefined && payload.seed !== '';
+  const seed = fixed ? prng.mix(payload.seed, index) : prng.mix(prng.entropy(), index);
+  _rand = prng.mulberry32(seed);
+}
+
+function defaultEmit(msg) {
+  if (typeof self !== 'undefined' && typeof self.postMessage === 'function') self.postMessage(msg);
+}
+let emitImpl = defaultEmit;
+function emit(msg) { emitImpl(msg); }
+
+function handleMessage(msg) {
   if (!msg || msg.type !== 'run') return;
   try {
     const p = msg.payload;
@@ -32,12 +59,16 @@ self.onmessage = function (e) {
         runTauLeapingSBML(p);
         break;
       default:
-        self.postMessage({ type: 'error', message: `Unknown algorithm: ${p.algorithm}` });
+        emit({ type: 'error', message: `Unknown algorithm: ${p.algorithm}` });
     }
   } catch (err) {
-    self.postMessage({ type: 'error', message: err.message || String(err) });
+    emit({ type: 'error', message: err.message || String(err) });
   }
-};
+}
+
+if (typeof importScripts === 'function' && typeof window === 'undefined') {
+  self.onmessage = function (e) { handleMessage(e.data); };
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    §1 — GILLESPIE DIRECT METHOD (exact SSA)
@@ -51,6 +82,7 @@ function runGillespieDirect(p) {
   const dt = outputInterval || (tMax / 500);
 
   for (let rep = 0; rep < nReplicas; rep++) {
+    bindReplica(p, rep);
     let mRNA = 0, protein = 0, t = 0, events = 0;
     const trajectory = [];
     let nextOutput = 0;
@@ -71,12 +103,12 @@ function runGillespieDirect(p) {
       if (a0 <= 0) { t = tMax; break; }
 
       // Time to next reaction
-      const tau = -Math.log(Math.random()) / a0;
+      const tau = -Math.log(rand()) / a0;
       t += tau;
       if (t > tMax) break;
 
       // Select reaction
-      const r = Math.random() * a0;
+      const r = rand() * a0;
       if (r < a1) mRNA++;
       else if (r < a1 + a2) mRNA = Math.max(0, mRNA - 1);
       else if (r < a1 + a2 + a3) protein++;
@@ -91,13 +123,13 @@ function runGillespieDirect(p) {
       nextOutput += dt;
     }
 
-    self.postMessage({
+    emit({
       type: 'result',
       replicaIdx: replicaOffset + rep,
       trajectory,
       events,
     });
-    self.postMessage({
+    emit({
       type: 'progress',
       replicaIdx: replicaOffset + rep,
       done: rep + 1,
@@ -126,6 +158,7 @@ function runTauLeaping(p) {
   const dt = outputInterval || (tMax / 500);
 
   for (let rep = 0; rep < nReplicas; rep++) {
+    bindReplica(p, rep);
     let mRNA = 0, protein = 0, t = 0;
     const trajectory = [];
     let nextOutput = 0;
@@ -168,12 +201,12 @@ function runTauLeaping(p) {
       if (tau < tauThreshold) {
         // Exact SSA for nSSA steps
         for (let s = 0; s < nSSA && t < tMax; s++) {
-          const r1 = Math.random();
+          const r1 = rand();
           const dt_ssa = -Math.log(r1) / a0;
           t += dt_ssa;
           if (t > tMax) break;
 
-          const r2 = Math.random() * a0;
+          const r2 = rand() * a0;
           const a1 = a[0], a12 = a[0] + a[1], a123 = a12 + a[2];
           if (r2 < a1) mRNA++;
           else if (r2 < a12) mRNA = Math.max(0, mRNA - 1);
@@ -216,14 +249,14 @@ function runTauLeaping(p) {
       nextOutput += dt;
     }
 
-    self.postMessage({
+    emit({
       type: 'result',
       replicaIdx: replicaOffset + rep,
       trajectory,
       leaps: totalLeaps,
       ssaSteps: totalSSA,
     });
-    self.postMessage({
+    emit({
       type: 'progress',
       replicaIdx: replicaOffset + rep,
       done: rep + 1,
@@ -288,6 +321,7 @@ function runTauLeapingSBML(p) {
   const dt = outputInterval || (tMax / 500);
 
   for (let rep = 0; rep < nReplicas; rep++) {
+    bindReplica(p, rep);
     const x = new Int32Array(n);
     for (let i = 0; i < n; i++) x[i] = Math.round(initialState[i]);
 
@@ -335,13 +369,13 @@ function runTauLeapingSBML(p) {
       if (tau < tauThreshold) {
         // Fall back to exact SSA
         for (let s = 0; s < nSSAFallback && t < tMax; s++) {
-          const dt_ssa = -Math.log(Math.random()) / a0;
+          const dt_ssa = -Math.log(rand()) / a0;
           t += dt_ssa;
           if (t > tMax) break;
 
           // Select reaction
           let cumA = 0;
-          const r = Math.random() * a0;
+          const r = rand() * a0;
           for (let j = 0; j < m; j++) {
             cumA += a[j];
             if (r < cumA) {
@@ -387,14 +421,14 @@ function runTauLeapingSBML(p) {
       nextOutput += dt;
     }
 
-    self.postMessage({
+    emit({
       type: 'result',
       replicaIdx: replicaOffset + rep,
       trajectory,
       leaps: totalLeaps,
       ssaSteps: totalSSA,
     });
-    self.postMessage({
+    emit({
       type: 'progress',
       replicaIdx: replicaOffset + rep,
       done: rep + 1,
@@ -450,12 +484,12 @@ function _poisson(lambda) {
     let k = 0, p = 1;
     do {
       k++;
-      p *= Math.random();
+      p *= rand();
     } while (p > L);
     return k - 1;
   }
   // Normal approximation for large λ
-  const u1 = Math.random(), u2 = Math.random();
+  const u1 = rand(), u2 = rand();
   const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
   return Math.max(0, Math.round(lambda + Math.sqrt(lambda) * z));
 }
@@ -520,4 +554,24 @@ function _evalASTWorker(node, scope) {
     }
     default: return 0;
   }
+}
+
+function trajectoriesOf(run, payload) {
+  const messages = [];
+  const previous = emitImpl;
+  emitImpl = (msg) => messages.push(msg);
+  try {
+    run(payload);
+  } finally {
+    emitImpl = previous;
+  }
+  return messages.filter((msg) => msg.type === 'result').map((msg) => msg.trajectory);
+}
+
+function simulateGillespie(payload) {
+  return trajectoriesOf(runGillespieDirect, payload);
+}
+
+if (typeof module === 'object' && module.exports) {
+  module.exports = { simulateGillespie };
 }
