@@ -5,7 +5,7 @@
  */
 'use strict';
 
-window.SBOLExport = (function () {
+const SBOLExport = (function () {
 
   // SBOL3 namespace URIs
   const NS = {
@@ -430,12 +430,49 @@ window.SBOLExport = (function () {
   // ──────────────────────────────────────────────────────────────────
   // PUBLIC API
   // ──────────────────────────────────────────────────────────────────
+  function reproCore() {
+    if (typeof require === 'function') {
+      try { return require('./repro-lockfile-core.js'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof ReproLockfileCore !== 'undefined') return ReproLockfileCore;
+    if (typeof globalThis !== 'undefined' && globalThis.ReproLockfileCore) return globalThis.ReproLockfileCore;
+    return null;
+  }
+
+  /**
+   * Write SBOL or GenBank, then compare it with a synbio.lock when one is passed.
+   * E-REPRO withholds the document. W-REPRO keeps it and adds a comment with the diff.
+   */
+  function exportReviewed(format, opts) {
+    const kind = format === 'genbank' ? 'genbank' : 'sbol';
+    const source = opts || {};
+    const document = kind === 'genbank' ? generateGenBank(source) : generateDocument(source);
+    const core = reproCore();
+    if (!core || !source.lock) {
+      return {
+        content: document,
+        review: {
+          format: kind,
+          status: 'unlocked',
+          proceed: true,
+          diagnostics: [],
+          diff: { changed: false, lines: [], text: '' },
+          summary: 'No synbio.lock was provided. The export was not compared with a lock.',
+        },
+      };
+    }
+    const current = source.current || core.currentFromExport(source);
+    const review = core.reviewExport({ format: kind, lock: source.lock, current });
+    return { content: core.annotateExport(kind, document, review), review };
+  }
+
   return {
     // SBOL3 generation
     createComponent,
     createCompositeComponent,
     generateDocument,
     validateSBOL,
+    exportReviewed,
     // Other formats
     generateGenBank,
     generateFASTA,
@@ -447,3 +484,5 @@ window.SBOLExport = (function () {
   };
 
 })();
+if (typeof window !== 'undefined') window.SBOLExport = SBOLExport;
+if (typeof module === 'object' && module.exports) module.exports = SBOLExport;

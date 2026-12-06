@@ -427,9 +427,13 @@ window.ToolPanelsExt = (function () {
     let mime = 'text/plain;charset=utf-8';
     let filters = [{ name: 'Text', extensions: ['txt'] }];
     let validation = { valid: true, errors: [] };
+    let exportKind = null;
+    let exportOpts = null;
+    let repro = null;
 
     if (format === 'sbol3' && typeof SBOLExport !== 'undefined') {
-      content = SBOLExport.generateDocument({
+      exportKind = 'sbol';
+      exportOpts = {
         namespace: ns,
         name: 'synbio_export',
         version,
@@ -440,7 +444,8 @@ window.ToolPanelsExt = (function () {
           role: mapPartRole(p.type),
           sequence: p.sequence || fullSeq,
         })),
-      });
+      };
+      content = SBOLExport.generateDocument(exportOpts);
       validation = SBOLExport.validateSBOL(content);
       filename = 'synbio-export.sbol.xml';
       mime = 'application/xml;charset=utf-8';
@@ -454,12 +459,14 @@ window.ToolPanelsExt = (function () {
         cursor = end + 1;
         return { type: mapPartRole(p.type) === 'cds' ? 'CDS' : mapPartRole(p.type), start, end, name: p.displayId };
       });
-      content = SBOLExport.generateGenBank({
+      exportKind = 'genbank';
+      exportOpts = {
         name: 'synbio_export',
         description: 'Exported from SynBio Studio',
         sequence: fullSeq,
         features,
-      });
+      };
+      content = SBOLExport.generateGenBank(exportOpts);
       filename = 'synbio-export.gb';
       mime = 'chemical/seq-na-genbank;charset=utf-8';
       filters = [{ name: 'GenBank', extensions: ['gb', 'gbk'] }];
@@ -524,8 +531,36 @@ window.ToolPanelsExt = (function () {
       filename = 'synbio-export.txt';
     }
 
-    window._lastToolExport = { filename, content, format, validation, parts: parts.length };
-    return { content, filename, mime, filters, format, parts, validation, fullSeq };
+    if (exportOpts && exportKind && typeof SBOLExport !== 'undefined' && typeof SBOLExport.exportReviewed === 'function' && typeof ReproLockfileCore !== 'undefined') {
+      const lock = ReproLockfileCore.parseEmbeddedLock(sourceText);
+      if (lock) {
+        const fromSource = ReproLockfileCore.environmentFromSource(sourceText);
+        const current = ReproLockfileCore.currentFromExport({
+          ...exportOpts,
+          simulation: fromSource.simulation,
+          records: fromSource.records,
+          hostCircuit: fromSource.hostCircuit,
+          databaseClient: fromSource.databaseClient,
+          databaseCatalog: fromSource.databaseCatalog,
+        });
+        if (fromSource.sequences) current.sequences = fromSource.sequences;
+        const reviewed = SBOLExport.exportReviewed(exportKind, { ...exportOpts, lock, current });
+        content = reviewed.content;
+        repro = reviewed.review;
+        if (repro && repro.proceed === false) {
+          filename = 'synbio-export-withheld.txt';
+          mime = 'text/plain;charset=utf-8';
+          filters = [{ name: 'Text', extensions: ['txt'] }];
+          validation = {
+            valid: false,
+            errors: (repro.diagnostics || []).filter((item) => item.code === 'E-REPRO').map((item) => item.message),
+          };
+        }
+      }
+    }
+
+    window._lastToolExport = { filename, content, format, validation, parts: parts.length, repro };
+    return { content, filename, mime, filters, format, parts, validation, fullSeq, repro };
   }
   
   // Real Tm calculation for a codon overhang
@@ -3368,6 +3403,12 @@ window.ToolPanelsExt = (function () {
           if (payload.validation && !payload.validation.valid) {
             (payload.validation.errors || []).slice(0, 3).forEach(err => {
               reports.push({ text: `⚠ ${err}`, cls: 'warning' });
+            });
+          }
+          if (payload.repro) {
+            reports.push({ text: payload.repro.summary, cls: payload.repro.proceed ? 'info' : 'warning' });
+            (payload.repro.diff && payload.repro.diff.lines || []).slice(0, 8).forEach((line) => {
+              reports.push({ text: line.text, cls: 'info' });
             });
           }
           reports.push({ text: `ℹ️ Archivo listo: ${payload.filename}`, cls: 'info' });
