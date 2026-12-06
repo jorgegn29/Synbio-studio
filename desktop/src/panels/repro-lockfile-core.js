@@ -174,7 +174,7 @@
       id: text(sequence.id || sequence.element || 'sequence'),
       sequenceHash: sequence.sequence != null ? sequenceHash(sequence.sequence) : text(sequence.sequenceHash),
     })).sort((a, b) => a.id.localeCompare(b.id));
-    return {
+    const payload = {
       designHash: designHash(source.design),
       hostCircuit: chosen(source.hostCircuit, live.hostCircuit),
       simulation: {
@@ -191,6 +191,21 @@
       records,
       sequences,
     };
+    const parts = partsOf(source);
+    if (parts) payload.parts = parts;
+    return payload;
+  }
+
+  function partsOf(source) {
+    const raw = Array.isArray(source && source.parts)
+      ? source.parts
+      : (source && source.design && Array.isArray(source.design.parts) ? source.design.parts : null);
+    if (!raw || !raw.length) return null;
+    return raw.map((part) => ({
+      id: text(part.id || part.displayId || part.name || 'part'),
+      role: text(part.role || part.type || ''),
+      sequenceHash: part.sequence != null ? sequenceHash(part.sequence) : text(part.sequenceHash || ''),
+    })).sort((a, b) => a.id.localeCompare(b.id));
   }
 
   function createLock(input) {
@@ -409,6 +424,7 @@
       const sequence = line.match(/^\s*sequence\s+(\S+)\s+([A-Za-z*]+)\s*$/i);
       const accession = line.match(/^\s*accession\s+(\S+)\s+(\S+)\s+(\S+)\s*$/i);
       const simulate = line.match(/^\s*simulate\s+(\S+)(?:\s+seed\s+(\S+))?\s*$/i);
+      const parameter = line.match(/^\s*parameter\s+(\S+)\s+(\S+)\s*$/i);
       const version = line.match(/^\s*(sim_engine|stochastic_engine|host_circuit|database_client|database_catalog)\s+(\S+)\s*$/i);
       if (sequence) {
         sawSequence = true;
@@ -422,6 +438,12 @@
         simulation.seed = simulate[2] === undefined ? null : simulate[2];
         simulation.seedLine = i + 1;
         simulation.line = i + 1;
+      } else if (parameter) {
+        sawSimulation = true;
+        const parsed = Number(parameter[2]);
+        simulation.parameters = simulation.parameters || {};
+        simulation.parameters[parameter[1]] = Number.isFinite(parsed) ? parsed : parameter[2];
+        simulation.line = simulation.line || i + 1;
       } else if (version) {
         const value = version[2];
         if (version[1] === 'sim_engine') {
@@ -450,6 +472,219 @@
     return out;
   }
 
+  function valueText(value) {
+    if (value === null || value === undefined || value === '') return 'none';
+    return String(value);
+  }
+
+  function diffLine(section, element, message) {
+    return { section, element, text: message };
+  }
+
+  function diffLock(lock, current) {
+    const lines = [];
+    if (!lock || !lock.payload) return { changed: false, lines, text: '' };
+    const locked = lock.payload;
+    const now = current || {};
+    const lockedParts = Array.isArray(locked.parts) ? locked.parts : null;
+    const currentParts = partsOf(now);
+    if (lockedParts && currentParts) {
+      const before = new Map(lockedParts.map((part) => [part.id, part]));
+      const after = new Map(currentParts.map((part) => [part.id, part]));
+      for (const [id, part] of after) {
+        const prev = before.get(id);
+        if (!prev) {
+          lines.push(diffLine('part', id, `Part ${id}: added${part.role ? `, role ${part.role}` : ''}.`));
+        } else {
+          if ((prev.role || '') !== (part.role || '')) {
+            lines.push(diffLine('part', id, `Part ${id}: role ${valueText(prev.role)} -> ${valueText(part.role)}.`));
+          }
+          if ((prev.sequenceHash || '') !== (part.sequenceHash || '')) {
+            lines.push(diffLine('part', id, `Part ${id}: sequence differs from the lock.`));
+          }
+        }
+      }
+      for (const id of before.keys()) {
+        if (!after.has(id)) lines.push(diffLine('part', id, `Part ${id}: removed.`));
+      }
+    }
+
+    if (Array.isArray(now.sequences)) {
+      const before = new Map((locked.sequences || []).map((sequence) => [sequence.id, sequence]));
+      const after = new Map(now.sequences.map((sequence) => [text(sequence.id || sequence.element || 'sequence'), {
+        sequenceHash: sequence.sequence != null ? sequenceHash(sequence.sequence) : text(sequence.sequenceHash),
+      }]));
+      const noted = new Set(lines.filter((line) => line.text.includes('sequence differs')).map((line) => line.element));
+      for (const [id, sequence] of after) {
+        const prev = before.get(id);
+        if (!prev) {
+          const listed = currentParts && currentParts.some((part) => part.id === id);
+          if (!listed) lines.push(diffLine('part', id, `Part ${id}: added.`));
+        } else if (prev.sequenceHash !== sequence.sequenceHash && !noted.has(id)) {
+          lines.push(diffLine('part', id, `Part ${id}: sequence differs from the lock.`));
+        }
+      }
+      if (!currentParts) {
+        for (const id of before.keys()) {
+          if (!after.has(id)) lines.push(diffLine('part', id, `Part ${id}: removed.`));
+        }
+      }
+    }
+
+    if (Array.isArray(now.records)) {
+      for (const record of now.records) {
+        const element = text(record.element || record.id || record.accession || 'record');
+        const accession = text(record.accession);
+        const version = text(record.version);
+        const prev = recordMatch(locked.records, { element, accession });
+        if (!prev) {
+          lines.push(diffLine('input', element, `Accession ${accession || element}: added.`));
+        } else if (prev.accession !== accession || prev.version !== version) {
+          lines.push(diffLine('input', element, `Accession ${prev.accession}: version ${prev.version} -> ${accession} version ${version}.`));
+        }
+      }
+    }
+
+    const simNow = now.simulation || {};
+    const simWas = locked.simulation || {};
+    if (simNow.parameters) {
+      const before = simWas.parameters || {};
+      const after = plain(simNow.parameters);
+      const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
+      for (const key of keys) {
+        if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue;
+        const message = before[key] === undefined
+          ? `Parameter ${key}: added ${valueText(after[key])}.`
+          : after[key] === undefined
+            ? `Parameter ${key}: removed.`
+            : `Parameter ${key}: ${valueText(before[key])} -> ${valueText(after[key])}.`;
+        lines.push(diffLine('parameter', key, message));
+      }
+    }
+    if (text(simNow.algorithm) && text(simWas.algorithm) && text(simNow.algorithm) !== text(simWas.algorithm)) {
+      lines.push(diffLine('input', 'algorithm', `Input algorithm: ${simWas.algorithm} -> ${simNow.algorithm}.`));
+    }
+    if (Object.prototype.hasOwnProperty.call(simNow, 'seed') && fixedSeed(simWas.seed) !== fixedSeed(simNow.seed)) {
+      lines.push(diffLine('input', 'seed', `Input seed: ${valueText(fixedSeed(simWas.seed))} -> ${valueText(fixedSeed(simNow.seed))}.`));
+    }
+    if (simNow.simEngine != null && simNow.simEngine !== '' && String(simWas.simEngine) !== String(simNow.simEngine)) {
+      lines.push(diffLine('input', 'sim-engine', `Input sim-engine: ${simWas.simEngine} -> ${simNow.simEngine}.`));
+    }
+    if (simNow.stochasticEngine != null && simNow.stochasticEngine !== '' && String(simWas.stochasticEngine) !== String(simNow.stochasticEngine)) {
+      lines.push(diffLine('input', 'stochastic-engine', `Input stochastic-engine: ${simWas.stochasticEngine} -> ${simNow.stochasticEngine}.`));
+    }
+    if (now.hostCircuit != null && now.hostCircuit !== '' && String(locked.hostCircuit) !== String(now.hostCircuit)) {
+      lines.push(diffLine('input', 'host-circuit', `Input host-circuit: ${locked.hostCircuit} -> ${now.hostCircuit}.`));
+    }
+    const databases = locked.databases || {};
+    if (now.databaseClient != null && now.databaseClient !== '' && String(databases.client) !== String(now.databaseClient)) {
+      lines.push(diffLine('input', 'bio-databases', `Input bio-databases client: ${databases.client} -> ${now.databaseClient}.`));
+    }
+    if (now.databaseCatalog != null && now.databaseCatalog !== '' && String(databases.catalog) !== String(now.databaseCatalog)) {
+      lines.push(diffLine('input', 'bio-databases', `Input bio-databases catalog: ${databases.catalog} -> ${now.databaseCatalog}.`));
+    }
+    if (now.design !== undefined && designHash(now.design) !== locked.designHash) {
+      const namedSequence = lines.some((line) => line.section === 'part' && line.text.includes('sequence'));
+      if (!namedSequence) lines.push(diffLine('part', 'design', 'Compiled design differs from the locked hash.'));
+    }
+    return { changed: lines.length > 0, lines, text: lines.map((line) => line.text).join('\n') };
+  }
+
+  function reviewExport(input) {
+    const format = text(input && input.format) === 'genbank' ? 'genbank' : 'sbol';
+    const lock = input && input.lock;
+    if (!lock) {
+      return {
+        format,
+        status: 'unlocked',
+        proceed: true,
+        diagnostics: [],
+        diff: { changed: false, lines: [], text: '' },
+        summary: 'No synbio.lock was provided. The export was not compared with a lock.',
+      };
+    }
+    const report = check(lock, input.current);
+    const diff = diffLock(lock, input.current);
+    const blocked = report.diagnostics.some((item) => item.code === 'E-REPRO');
+    const warned = report.diagnostics.some((item) => item.code === 'W-REPRO') || diff.changed;
+    let summary = 'Export matches the lock.';
+    if (blocked) summary = 'Export withheld. The lock reports E-REPRO.';
+    else if (warned) summary = 'Export can be written. The lock reports a difference.';
+    return {
+      format,
+      status: blocked ? 'blocked' : warned ? 'warning' : 'match',
+      proceed: !blocked,
+      diagnostics: report.diagnostics,
+      diff,
+      summary,
+    };
+  }
+
+  function reviewNotes(review) {
+    const rows = [];
+    if (!review.proceed) rows.push(review.summary);
+    (review.diagnostics || []).forEach((item) => {
+      if (!review.proceed || item.code === 'E-REPRO' || item.code === 'W-REPRO') {
+        rows.push(`${item.code} ${item.element}: ${item.message}`);
+      }
+    });
+    if (review.diff && review.diff.lines.length) review.diff.lines.forEach((line) => rows.push(line.text));
+    else if (review.proceed && review.status === 'match') rows.push('synbio.lock matches this export.');
+    return rows;
+  }
+
+  function annotateExport(format, document, review) {
+    if (!review || review.status === 'unlocked') return document;
+    const notes = reviewNotes(review);
+    if (!review.proceed) {
+      return [`synbio.lock withheld this ${format} export.`, ...notes, ''].join('\n');
+    }
+    if (format === 'genbank') {
+      const comment = notes.map((line) => `COMMENT     ${line}`).join('\n') + '\n';
+      const at = String(document).indexOf('FEATURES');
+      if (at < 0) return comment + document;
+      return document.slice(0, at) + comment + document.slice(at);
+    }
+    const safe = notes.join(' ').replace(/--/g, '-');
+    const comment = `<!-- synbio.lock ${safe} -->\n`;
+    const text = String(document);
+    const nl = text.indexOf('\n');
+    if (nl < 0) return comment + text;
+    return text.slice(0, nl + 1) + comment + text.slice(nl + 1);
+  }
+
+  function currentFromExport(opts) {
+    const source = opts || {};
+    const components = source.components || source.parts || [];
+    const out = {};
+    if (components.length) {
+      out.design = {
+        name: text(source.name || ''),
+        parts: components.map((part) => ({
+          id: part.displayId || part.id || part.name,
+          role: part.role || part.type || '',
+          sequence: part.sequence || '',
+        })),
+      };
+      const sequences = components.filter((part) => part.sequence).map((part) => ({
+        id: part.displayId || part.id || part.name,
+        sequence: part.sequence,
+      }));
+      if (sequences.length) out.sequences = sequences;
+    } else if (source.sequence) {
+      const id = text(source.name || 'sequence');
+      out.design = { name: id, parts: [{ id, role: 'sequence', sequence: source.sequence }] };
+      out.sequences = [{ id, sequence: source.sequence }];
+    }
+    if (source.simulation) out.simulation = source.simulation;
+    if (source.records) out.records = source.records;
+    if (source.sequences && !out.sequences) out.sequences = source.sequences;
+    if (source.hostCircuit != null) out.hostCircuit = source.hostCircuit;
+    if (source.databaseClient != null) out.databaseClient = source.databaseClient;
+    if (source.databaseCatalog != null) out.databaseCatalog = source.databaseCatalog;
+    return out;
+  }
+
   function versionToken(lockOrInput) {
     const lock = lockOrInput && lockOrInput.format === FORMAT ? lockOrInput : createLock(lockOrInput || {});
     return `${FORMAT}@${lock.signature}`;
@@ -467,6 +702,10 @@
     sequenceHash,
     createLock,
     check,
+    diffLock,
+    reviewExport,
+    annotateExport,
+    currentFromExport,
     parseEmbeddedLock,
     environmentFromSource,
     versionToken,

@@ -14,7 +14,8 @@
    ⑦ Bench feasibility (E-LAB / W-LAB): a construction plan against a declared bench.
       There is no separate rule registry; runDiagnostics calls each function.
    ⑧ Reproducibility (E-REPRO / W-REPRO): when a synbio.lock block is present,
-      compare the current inputs with that lock.
+      compare the current inputs with that lock. A readable diff of parts,
+      parameters, and inputs is an info marker, REPRO-DIFF.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -861,7 +862,7 @@ const BioDiagnostics = (function () {
       }];
     }
     const current = core.environmentFromSource(text);
-    return core.check(lock, current).diagnostics.map((item) => ({
+    const markers = core.check(lock, current).diagnostics.map((item) => ({
       severity: item.severity,
       startLine: item.line || markerLine,
       endLine: item.line || markerLine,
@@ -869,6 +870,18 @@ const BioDiagnostics = (function () {
       source: 'ReproLock',
       code: item.code,
     }));
+    const diff = core.diffLock(lock, current);
+    if (diff.changed) {
+      markers.push({
+        severity: 'info',
+        startLine: markerLine,
+        endLine: markerLine,
+        message: diff.text,
+        source: 'ReproLock',
+        code: 'REPRO-DIFF',
+      });
+    }
+    return markers;
   }
 
   /* ═══════════════════════════════════════════════════════════════════════
