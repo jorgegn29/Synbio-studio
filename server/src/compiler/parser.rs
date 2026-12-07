@@ -229,6 +229,7 @@ impl Parser {
     fn parse_circuit_body(&mut self) -> ParseResult<CircuitBody> {
         let start = self.current_span().start;
         let mut kill_switch = None;
+        let mut design_purpose = None;
         let mut statements = Vec::new();
         let mut connections = Vec::new();
         let mut kinetics = crate::compiler::kinetics::KineticParams::default();
@@ -248,6 +249,12 @@ impl Parser {
             // Kill switch
             if self.check(&Token::KillSwitch) {
                 kill_switch = Some(self.parse_kill_switch()?);
+                continue;
+            }
+
+            // `purpose: research` records why the design exists. It is metadata.
+            if self.is_design_purpose() {
+                design_purpose = Some(self.parse_design_purpose()?);
                 continue;
             }
 
@@ -282,6 +289,7 @@ impl Parser {
 
         Ok(CircuitBody {
             kill_switch,
+            design_purpose,
             statements,
             connections,
             kinetics,
@@ -347,6 +355,30 @@ impl Parser {
             delay,
             span: start..self.previous_span().end,
         })
+    }
+
+    fn is_design_purpose(&self) -> bool {
+        match self.current_token() {
+            Some(Token::Identifier(name)) if name == "purpose" => {
+                matches!(self.peek_token(), Some(Token::Colon))
+            }
+            _ => false,
+        }
+    }
+
+    fn parse_design_purpose(&mut self) -> ParseResult<String> {
+        let _name = self.parse_identifier()?;
+        self.expect(Token::Colon)?;
+        let raw = match self.current_token().cloned() {
+            Some(Token::String(value)) => {
+                self.advance();
+                value
+            }
+            _ => self.parse_name()?.name,
+        };
+        self.try_consume(&Token::Comma);
+        self.try_consume(&Token::Semicolon);
+        Ok(crate::compiler::design_purpose::normalize(&raw))
     }
 
     /// Mechanism may be an identifier (`CcdB`) or a description string.
@@ -1913,5 +1945,31 @@ mod tests {
             assert!(circuit.is_safe);
             assert!(circuit.body.kill_switch.is_some());
         }
+    }
+
+    #[test]
+    fn test_parse_design_purpose() {
+        let source = r#"
+            circuit Noted {
+                purpose: "human_enhancement"
+                pTet -> GFP
+            }
+        "#;
+        let mut parser = Parser::new(source).unwrap();
+        let program = parser.parse_program().unwrap();
+        let Item::Circuit(circuit) = &program.items[0] else {
+            panic!("expected a circuit");
+        };
+        assert_eq!(
+            circuit.body.design_purpose.as_deref(),
+            Some("human_enhancement")
+        );
+        let notes = crate::compiler::design_purpose::compile_notes(&program);
+        assert!(notes
+            .iter()
+            .any(|note| note.contains("no es asesoramiento legal")));
+        assert!(notes
+            .iter()
+            .any(|note| note.contains("no crea un protocolo")));
     }
 }

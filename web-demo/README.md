@@ -15,7 +15,11 @@
 | **Exportar** | SBOL 3.0 XML, FASTA, GenBank |
 | **6 ejemplos** | Hello Biology, Toggle Switch, Repressilator, Biosensor, AND Gate, Quorum Sensing |
 
-## 🚀 Desarrollo local
+## Humanidad 2.0 / Humanity 2.0
+
+`/humanidad/` is a twelve-step page in the same ES/EN switch as the rest of the demo. A step loads one of the circuits already in this demo, or runs the in-browser Gillespie SSA several times with fixed seeds. The spread is that of the classical SSA. There is no quantum backend. The year-2050 paragraph copies those counts into a template and says it is not a prediction. Choosing research, industry, therapeutic, or human enhancement writes `purpose:` into the active file and adds diagnostic `PURPOSE`. The literacy card describes this page's compiler, SSA, keyword scan, and local sequence tools. This page does not call a language model. Mass and pI of a compiled CDS are available. A 3D fold is not.
+
+## Desarrollo local
 
 ```bash
 cd web-demo

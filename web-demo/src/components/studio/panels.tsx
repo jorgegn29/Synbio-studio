@@ -17,7 +17,8 @@ import {
   NodeCanvas, PlasmidGauge, pointMutation, ProgramaView, TerminatorCard, TransdermalEditor, WorkspaceTasks,
 } from './tour-views';
 import { ReleaseBanner } from './release-notice';
-import { LanguageSwitch } from './i18n';
+import { LanguageSwitch, useLocale } from './i18n';
+import { HumanityView } from './humanity-view';
 
 const BioEditor = dynamic(() => import('@/components/BioEditor'), { ssr: false });
 
@@ -38,6 +39,7 @@ function Button({ children, onClick, tone = 'ghost' }: { children: React.ReactNo
 
 export function Sidebar() {
   const studio = useStudio();
+  const { lang } = useLocale();
   if (studio.activity === 'explorer') return <Explorer />;
   if (studio.activity === 'search') return <SearchPane />;
   if (studio.activity === 'parts') return <PartsPane />;
@@ -45,14 +47,15 @@ export function Sidebar() {
   if (studio.activity === 'outline') return <OutlinePane />;
   if (studio.activity === 'bookmarks') return <BookmarkPane />;
   if (studio.activity === 'panels') return <PanelList />;
-  const centerFor: Record<string, 'map' | 'workflows' | 'sim' | 'design' | 'lab' | 'results' | 'atlas' | 'chassis' | 'safety' | 'tutorials' | 'diff' | 'settings' | undefined> = {
+  const centerFor: Record<string, 'map' | 'workflows' | 'sim' | 'design' | 'lab' | 'results' | 'atlas' | 'chassis' | 'safety' | 'tutorials' | 'diff' | 'settings' | 'humanity' | undefined> = {
     map: 'map', workflows: 'workflows', sim: 'sim', design: 'design', lab: 'lab', results: 'results',
     atlas: 'atlas', chassis: 'chassis', safety: 'safety', tutorials: 'tutorials', diff: 'diff', settings: 'settings',
+    humanity: 'humanity',
   };
   const target = centerFor[studio.activity];
   return (
     <div className="side-pad">
-      <h2>{studio.activity}</h2>
+      <h2>{studio.activity === 'humanity' ? (lang === 'en' ? 'Humanity 2.0' : 'Humanidad 2.0') : studio.activity}</h2>
       <p className="muted">El panel central muestra este módulo. Los botones de ahí ejecutan el código del navegador.</p>
       {target && <Button onClick={() => studio.setCenter(target)}>Abrir en el centro</Button>}
     </div>
@@ -254,6 +257,7 @@ export function Center() {
   if (studio.center === 'tutorials') return <Tutorials />;
   if (studio.center === 'diff') return <DiffPane />;
   if (studio.center === 'workflows') return <Workflows />;
+  if (studio.center === 'humanity') return <HumanityView />;
   return <SettingsPane />;
 }
 

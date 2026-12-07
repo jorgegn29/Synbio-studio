@@ -97,6 +97,27 @@ impl DiagnosticsProvider {
         let mut diagnostics = Vec::new();
         let trimmed = line.trim();
 
+        if let Some(purpose) = crate::compiler::design_purpose::from_line(trimmed) {
+            let (known, message) = crate::compiler::design_purpose::message(&purpose);
+            diagnostics.push(Diagnostic {
+                range: Range {
+                    start: Position { line: line_num, character: 0 },
+                    end: Position { line: line_num, character: line.len() as u32 },
+                },
+                severity: Some(if known {
+                    DiagnosticSeverity::INFORMATION
+                } else {
+                    DiagnosticSeverity::WARNING
+                }),
+                code: Some(NumberOrString::String(
+                    crate::compiler::design_purpose::CODE.to_string(),
+                )),
+                source: Some("synbio".to_string()),
+                message,
+                ..Default::default()
+            });
+        }
+
         // Detectar secuencias de ADN y validar
         if let Some(seq_start) = trimmed.find("DNA(\"") {
             if let Some(seq_end) = trimmed[seq_start..].find("\")") {

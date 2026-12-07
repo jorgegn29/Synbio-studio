@@ -4,6 +4,7 @@ SynBio Studio - FastAPI Engine Server
 
 Professional-grade computation backend for synthetic biology workflows.
 Provides ODE/SSA simulation, local BLAST, MSA, RNA folding, FBA,
+Humanity 2.0 template notes over a seeded SSA (`POST /api/humanity/ssa-spread`),
 sequence compilation, synthesis complexity analysis, iGEM database proxy,
 and ML-based prediction endpoints.
 
@@ -53,6 +54,7 @@ from pydantic import BaseModel, Field
 import uvicorn
 
 from inverse_circuit_design import solve_inverse_design
+from humanity_narratives import ai_literacy, purpose_note, quantum_note, summarize_spread, year_2050_vignette
 
 try:
     from codon_bert_model import ORGANISM_CATALOG as CODON_BERT_ORGANISMS
@@ -2867,6 +2869,71 @@ async def predict_protein(protein: ProteinSequence):
         secondary_structure=ss, disorder_regions=[], hydrophobicity_plot=hydro,
         molecular_weight=mw, isoelectric_point=pi, instability_index=0.0, warnings=warnings,
     )
+
+
+# ===========================================================================
+# Humanity 2.0 notes — templates over an existing SSA result
+# ===========================================================================
+
+class HumanitySpreadRequest(BaseModel):
+    lang: str = Field("en", description="en or es")
+    circuit: str = "constitutive cassette"
+    species: str = "protein_mature"
+
+
+def _constitutive_ssa_request() -> SSARequest:
+    """Small transcription model already accepted by /api/simulate/ssa."""
+    return SSARequest(
+        species=[
+            SSASpecies(name="mRNA", initial=0),
+            SSASpecies(name="protein_immature", initial=0),
+            SSASpecies(name="protein_mature", initial=0),
+        ],
+        reactions=[
+            SSAReaction(name="transcription", reactants={}, products={"mRNA": 1}, rate=0.8),
+            SSAReaction(name="mrna_decay", reactants={"mRNA": 1}, products={}, rate=0.2),
+            SSAReaction(name="translation", reactants={"mRNA": 1}, products={"mRNA": 1, "protein_immature": 1}, rate=1.4),
+            SSAReaction(name="maturation", reactants={"protein_immature": 1}, products={"protein_mature": 1}, rate=0.12),
+            SSAReaction(name="immature_decay", reactants={"protein_immature": 1}, products={}, rate=0.05),
+            SSAReaction(name="mature_decay", reactants={"protein_mature": 1}, products={}, rate=0.05),
+        ],
+        t_start=0,
+        t_end=20,
+        n_points=21,
+        n_trajectories=4,
+        seed=2026,
+        algorithm="SSA",
+    )
+
+
+@app.post("/api/humanity/ssa-spread")
+async def humanity_ssa_spread(req: HumanitySpreadRequest):
+    """Seeded Gillespie runs of a fixed cassette, plus an honest quantum note and a fiction vignette."""
+    lang = "es" if req.lang == "es" else "en"
+    simulated = await simulate_ssa(_constitutive_ssa_request())
+    values = [float(trajectory.species[req.species][-1]) for trajectory in simulated.trajectories]
+    spread = summarize_spread(values)
+    seeds = [2026, 2027, 2028, 2029]
+    return {
+        "solver_used": simulated.solver_used,
+        "algorithm": simulated.algorithm,
+        "warnings": simulated.warnings,
+        "species": req.species,
+        "seeds": seeds,
+        "spread": spread,
+        "quantum": quantum_note(spread, lang, req.circuit, seeds),
+        "vignette": year_2050_vignette(
+            req.circuit,
+            req.species,
+            spread,
+            seeds,
+            simulated.t_end,
+            simulated.solver_used,
+            lang,
+        ),
+        "purpose": {item: purpose_note(item, lang) for item in ("research", "industry", "therapeutic", "human_enhancement")},
+        "literacy": ai_literacy(lang),
+    }
 
 
 # ===========================================================================

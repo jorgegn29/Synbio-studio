@@ -1,4 +1,5 @@
 import { sbolInteractionRdf } from './artifacts';
+import { purposeNote, readPurposeDeclaration } from '../../../client/src/humanity-guide';
 
 // ============================================================
 // SynBio-LLVM BioScript Compiler — Browser Edition
@@ -49,6 +50,8 @@ export interface Circuit {
   regulations: { from: string; to: string }[];
   chassisName: string;
   chassisOrganism: string;
+  /** `purpose:` line, when the file has one. Null when it does not. */
+  designPurpose: string | null;
   atpCost: number;
   partCount: number;
 }
@@ -431,6 +434,7 @@ function parseAndValidate(tokens: Token[]): { circuits: Circuit[]; diagnostics: 
         regulations: [],
         chassisName: currentChassis.name,
         chassisOrganism: currentChassis.organism,
+        designPurpose: null,
         atpCost: 0,
         partCount: 0,
       };
@@ -788,6 +792,20 @@ export function compile(source: string): CompilerResult {
 
   const tokens = tokenize(source);
   const { circuits, diagnostics } = parseAndValidate(tokens);
+  const declared = readPurposeDeclaration(source);
+  if (declared && circuits[0]) circuits[0].designPurpose = declared.purpose ?? declared.raw;
+  const purpose = purposeNote(declared, 'en');
+  if (purpose && declared) {
+    const line = source.slice(0, declared.index).split('\n').length;
+    diagnostics.push({
+      line,
+      col: 1,
+      endCol: 8,
+      severity: purpose.severity,
+      code: purpose.code,
+      message: purpose.message,
+    });
+  }
   const parseTime = performance.now() - startTime;
 
   // Check for unmatched braces

@@ -92,6 +92,21 @@ body {
 .studio input, .studio select, .studio textarea { width: 100%; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; padding: 4px 6px; margin: 4px 0; }
 .studio textarea { min-height: 70px; }
 .welcome { height: 100%; }
+.book { flex: 1; min-height: 0; overflow: auto; }
+.book h2 { font-size: 18px; margin: 0 0 6px; }
+.book h3 { font-size: 14px; margin: 10px 0 4px; }
+.book .muted { color: #8b949e; }
+.book .chapter-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.book article, .book .card { border: 1px solid #30363d; border-radius: 8px; padding: 8px; background: #161b22; }
+.book article.on { border-color: #1f6feb; }
+.book article header { font-size: 13px; margin-bottom: 4px; }
+.book article p, .book .card p, .book li { font-size: 12px; line-height: 1.4; }
+.book .card { margin: 8px 0; }
+.book .purpose-row, .book article .studio-btn { margin: 4px 6px 0 0; }
+.book .bars { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 8px 0; width: 100%; }
+.book .bar { display: grid; width: 100%; grid-template-columns: 48px minmax(0, 1fr) 72px; gap: 6px; align-items: center; font-size: 12px; }
+.book .bar .track { display: block; background: #0d1117; height: 8px; border-radius: 4px; }
+.book .bar i { display: block; height: 8px; background: #3fb950; border-radius: 4px; }
 .logo-lockup { display: flex; gap: 12px; align-items: center; }
 .logo-lockup h1 { margin: 0; font-size: 28px; }
 .logo-lockup p, .welcome-grid p { margin: 0; color: #8b949e; }
@@ -132,7 +147,7 @@ body {
 .hyp-graph { background: #1b2028; border-radius: 8px; }
 @media (max-width: 900px) {
   .studio .sidebar { display: none; }
-  .welcome-grid, .design-body, .chassis-body, .sim-split { display: block; }
+  .welcome-grid, .design-body, .chassis-body, .sim-split, .book .chapter-list { display: block; }
   .release-banner { display: block; }
   .release-banner a { display: inline-block; margin-top: 6px; }
 }

@@ -88,6 +88,8 @@ pub struct CircuitDecl {
 #[derive(Debug, Clone)]
 pub struct CircuitBody {
     pub kill_switch: Option<KillSwitch>,
+    /// `purpose: research|industry|therapeutic|human_enhancement` when the file declares one.
+    pub design_purpose: Option<String>,
     pub statements: Vec<Statement>,
     pub connections: Vec<GeneticConnection>,
     /// Circuit-wide defaults from a `kinetics { ... }` block.

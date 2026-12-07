@@ -144,3 +144,16 @@ def test_ode_rate_laws_reject_attribute_traversal():
         assert error.status_code == 400
     else:
         raise AssertionError("Unsafe attribute traversal was accepted")
+
+
+def test_humanity_ssa_spread_is_a_real_run_and_not_a_prediction():
+    payload = server.HumanitySpreadRequest(lang="en", circuit="constitutive cassette")
+    report = asyncio.run(server.humanity_ssa_spread(payload))
+    assert report["spread"]["n"] == 4
+    assert report["solver_used"]
+    assert "not a prediction" in report["vignette"]["disclaimer"]
+    assert any("quantum backend" in line for line in report["quantum"]["could_not"])
+    assert "not legal advice" in report["purpose"]["human_enhancement"]["message"]
+    assert "language model" in " ".join(report["literacy"]["does_not"])
+    again = asyncio.run(server.humanity_ssa_spread(payload))
+    assert again["spread"]["values"] == report["spread"]["values"]

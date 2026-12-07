@@ -81,6 +81,7 @@ const LINE_RULES: Array<{ re: RegExp; to: (match: RegExpMatchArray) => string }>
   { re: /^Proyecto abierto\. Archivo (.+)\.$/, to: m => `Project opened. File ${m[1]}.` },
   { re: /^Nuevo BioScript (.+)\.$/, to: m => `New BioScript ${m[1]}.` },
   { re: /^Ejemplo (.+) cargado en (.+)\.$/, to: m => `Example ${m[1]} loaded in ${m[2]}.` },
+  { re: /^Propósito ([a-z_]+) escrito en (.+)\.$/, to: m => `Purpose ${m[1]} written in ${m[2]}.` },
   { re: /^CSV (.+) importado\.$/, to: m => `CSV ${m[1]} imported.` },
   { re: /^Archivo (.+) abierto \((\d+) caracteres\)\.$/, to: m => `File ${m[1]} opened (${m[2]} characters).` },
   { re: /^FCS (.+): segmento TEXT leído\. No hay gráfico de eventos\.$/, to: m => `FCS ${m[1]}: TEXT segment read. There is no event plot.` },

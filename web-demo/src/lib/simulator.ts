@@ -14,6 +14,8 @@ export interface SimulationParams {
   bindingAffinity: number;
   hillCoefficient: number;
   noiseLevel: number;
+  /** When set, Gillespie draws come from mulberry32 instead of Math.random. */
+  seed?: number;
 }
 
 export interface Species {
@@ -189,6 +191,7 @@ export function simulate(circuit: Circuit, userParams?: Partial<SimulationParams
   let steps = 0;
   const sampleInterval = params.totalTime / 500; // ~500 data points
   let nextSample = sampleInterval;
+  const random = params.seed === undefined ? Math.random : mulberry32(params.seed);
 
   while (time < params.totalTime && steps < params.maxSteps) {
     // Calculate propensities
@@ -198,12 +201,12 @@ export function simulate(circuit: Circuit, userParams?: Partial<SimulationParams
     if (totalPropensity === 0) break;
 
     // Time to next reaction (exponential distribution)
-    const tau = -Math.log(Math.random()) / totalPropensity;
+    const tau = -Math.log(Math.max(random(), Number.EPSILON)) / totalPropensity;
     time += tau;
 
     // Select reaction
     let cumulative = 0;
-    const rand = Math.random() * totalPropensity;
+    const rand = random() * totalPropensity;
     let selectedReaction = 0;
     for (let i = 0; i < propensities.length; i++) {
       cumulative += propensities[i];
@@ -285,6 +288,78 @@ function detectOscillation(points: SimulationPoint[], speciesName: string): numb
   if (stdDev / avgPeriod > 0.3) return null;
 
   return avgPeriod;
+}
+
+export interface SpreadRun {
+  seed: number;
+  species: string;
+  finalCount: number;
+  totalReactions: number;
+}
+
+export interface SpreadReport {
+  circuit: string;
+  species: string;
+  seeds: number[];
+  runs: SpreadRun[];
+  values: number[];
+  mean: number;
+  std: number;
+  min: number;
+  max: number;
+  cv: number | null;
+}
+
+/** Same parameters, one Gillespie trajectory per seed. Population standard deviation. */
+export function simulateSpread(
+  circuit: Circuit,
+  seeds: number[],
+  userParams?: Partial<SimulationParams>,
+): SpreadReport {
+  const runs: SpreadRun[] = seeds.map(seed => {
+    const result = simulate(circuit, { ...userParams, seed });
+    const species = result.species[0]?.name
+      || Object.keys(result.steadyState).find(name => !name.startsWith('mRNA_'))
+      || Object.keys(result.steadyState)[0]
+      || '';
+    const last = result.points[result.points.length - 1];
+    return {
+      seed,
+      species,
+      finalCount: species ? (last?.species[species] ?? 0) : 0,
+      totalReactions: result.totalReactions,
+    };
+  });
+  const species = runs.find(run => run.species)?.species ?? '';
+  const values = runs.filter(run => run.species === species).map(run => run.finalCount);
+  const mean = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+  const variance = values.length
+    ? values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length
+    : 0;
+  const std = Math.sqrt(variance);
+  return {
+    circuit: circuit.name,
+    species,
+    seeds: seeds.slice(),
+    runs,
+    values,
+    mean,
+    std,
+    min: values.length ? Math.min(...values) : 0,
+    max: values.length ? Math.max(...values) : 0,
+    cv: !values.length || mean === 0 ? null : std / mean,
+  };
+}
+
+/** mulberry32 (Tommy Ettinger, public domain). Same helper the desktop worker documents. */
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6D2B79F5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 // ─── Helpers ─────────────────────────────────────────────────

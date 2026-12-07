@@ -27,6 +27,7 @@ pub mod bio_types;
 pub mod circuit_optimizer;
 pub mod codegen;
 pub mod codon_optimizer;
+pub mod design_purpose;
 pub mod hir;
 pub mod insulation;
 pub mod ir_lowering;
@@ -426,6 +427,8 @@ impl Compiler {
         // Generate all outputs
         let gen = CodeGenerator::new(GeneratorConfig::default());
         let mut llvm_gen = llvm_codegen::LlvmCodeGen::new(LlvmConfig::default());
+
+        semantic_warnings.extend(design_purpose::compile_notes(&ast));
 
         Ok(CompilationResult {
             bio_ir: optimized_ir.clone(),

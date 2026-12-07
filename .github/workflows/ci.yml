@@ -42,6 +42,10 @@ jobs:
       - name: Run unit tests with coverage
         run: cd client && npm run test:ci
 
+      - name: Web demo Gillespie ensemble
+        if: matrix.node-version == 20
+        run: npm run test:web
+
       - name: Upload coverage to Codecov
         if: matrix.node-version == 20
         uses: codecov/codecov-action@v4
@@ -179,6 +183,9 @@ jobs:
 
       - name: Check syntax
         run: python -m py_compile python-engine/server.py
+
+      - name: Humanity narrative templates
+        run: python -m unittest discover -s python-engine -p 'test_humanity_narratives.py'
 
       - name: Setup Node.js
         if: matrix.python-version == '3.12'

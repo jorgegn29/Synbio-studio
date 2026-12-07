@@ -17,12 +17,12 @@ import {
 export type Activity =
   | 'explorer' | 'map' | 'workflows' | 'search' | 'parts' | 'sim' | 'design'
   | 'lab' | 'results' | 'atlas' | 'chassis' | 'safety' | 'tutorials' | 'diff'
-  | 'bookmarks' | 'outline' | 'git' | 'settings' | 'panels';
+  | 'bookmarks' | 'outline' | 'git' | 'settings' | 'panels' | 'humanity';
 
 export type Center =
   | 'welcome' | 'editor' | 'design' | 'construct' | 'research' | 'atlas' | 'chassis'
   | 'sim' | 'map' | 'lab' | 'results' | 'safety' | 'tutorials' | 'diff' | 'workflows' | 'settings' | 'webview'
-  | 'programa' | 'hub' | 'graph' | 'entorno';
+  | 'programa' | 'hub' | 'graph' | 'entorno' | 'humanity';
 
 export type BottomTab =
   | 'output' | 'problems' | 'terminal' | 'ports' | 'llvm' | 'sbol' | 'opentrons' | 'cost' | 'protocol' | 'analysis';
@@ -130,7 +130,8 @@ interface StudioValue {
   log: (line: string) => void;
   openProject: (fileName?: string, nextCenter?: Center) => void;
   newBioScript: () => void;
-  openExample: (id: string) => void;
+  openExample: (id: string, nextCenter?: Center) => void;
+  loadSource: (name: string, contents: string, nextCenter?: Center) => void;
   importTextFile: (name: string, text: string) => void;
   importFcs: (buffer: ArrayBuffer, name: string) => void;
   saveProject: () => void;
@@ -185,12 +186,19 @@ function now(): string {
   return new Date().toISOString();
 }
 
+function bootFromPath(): { center: Center; activity: Activity } {
+  if (typeof window === 'undefined') return { center: 'welcome', activity: 'explorer' };
+  if (window.location.pathname.includes('/humanidad')) return { center: 'humanity', activity: 'humanity' };
+  return { center: 'welcome', activity: 'explorer' };
+}
+
 export function StudioProvider({ children }: { children: React.ReactNode }) {
+  const boot = bootFromPath();
   const [projectOpen, setProjectOpen] = useState(false);
   const [files, setFiles] = useState<StudioFile[]>(() => starterFiles());
   const [activeFile, setActiveFileState] = useState('inverter.bio');
-  const [activity, setActivity] = useState<Activity>('explorer');
-  const [center, setCenter] = useState<Center>('welcome');
+  const [activity, setActivity] = useState<Activity>(boot.activity);
+  const [center, setCenter] = useState<Center>(boot.center);
   const [webviewId, setWebviewId] = useState('sbolvisual-sbol-visual-diagram');
   const [bottom, setBottom] = useState<BottomTab>('output');
   const [bottomOpen, setBottomOpen] = useState(true);
@@ -302,7 +310,17 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     log(`Nuevo BioScript ${name}.`);
   }, [files.length, log]);
 
-  const openExample = useCallback((id: string) => {
+  const loadSource = useCallback((name: string, contents: string, nextCenter?: Center) => {
+    setFiles(prev => prev.some(file => file.name === name)
+      ? prev.map(file => file.name === name ? { ...file, contents, language: 'bioscript' } : file)
+      : [...prev, { name, language: 'bioscript', contents }]);
+    setActiveFileState(name);
+    setProjectOpen(true);
+    if (nextCenter) setCenter(nextCenter);
+    log(`Ejemplo ${name} cargado en ${name}.`);
+  }, [log]);
+
+  const openExample = useCallback((id: string, nextCenter: Center = 'editor') => {
     const example = EXAMPLES.find(item => item.id === id) ?? EXAMPLES[0];
     const name = `${example.id}.bio`;
     setFiles(prev => prev.some(file => file.name === name)
@@ -310,7 +328,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
       : [...prev, { name, language: 'bioscript', contents: example.code }]);
     setActiveFileState(name);
     setProjectOpen(true);
-    setCenter('editor');
+    setCenter(nextCenter);
     log(`Ejemplo ${example.title} cargado en ${name}.`);
   }, [log]);
 
@@ -697,7 +715,7 @@ export function StudioProvider({ children }: { children: React.ReactNode }) {
     setLabelFilter, setSeparation, setShowLabels, setGroup, setRotation, setCut, setExplode, setZoom,
     setOrganism, setJobsRunning, toggleScript, clearLogs, setIsolate, setResearchTab, setQuery, setToolText, setEln, setEquipment, setNotebook, setBslPref,
     setTelemetry, setSecretsNote, setCompareFile, setSelectedHyp, log, openProject, newBioScript,
-    openExample, importTextFile, importFcs, saveProject, compileNow, simulateNow, validateNow, runCommand,
+    openExample, loadSource, importTextFile, importFcs, saveProject, compileNow, simulateNow, validateNow, runCommand,
     runNamedTool, oracle, locate, downloadText, insertNamedPart, mutateSource, addChildNode, deleteBranch,
     undoHyp, redoHyp, updateHyp, triggerGate, launchStudio, addBookmark, commitLocal, newBranch,
     tagRevision, doStash, popStash, dbtl, runPipeline, saveNotebook, setWorkflow, setPlateWell,

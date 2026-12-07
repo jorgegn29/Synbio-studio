@@ -5,7 +5,11 @@
    ============================================================================ */
 'use strict';
 
-self.onmessage = function (event) {
+const inWorker = typeof WorkerGlobalScope !== 'undefined'
+  && typeof self !== 'undefined'
+  && self instanceof WorkerGlobalScope;
+
+if (inWorker) self.onmessage = function (event) {
   const message = event.data || {};
   if (message.type !== 'run' || !message.taskId) return;
 
@@ -178,4 +182,8 @@ function runSSA(model, tMax, maxEvents, sampleEvery, seed) {
   }
 
   return { trajectory, events, seed: randomState === null ? null : Number(seed) };
+}
+
+if (typeof module === 'object' && module.exports) {
+  module.exports = { runSSA, runODE };
 }
