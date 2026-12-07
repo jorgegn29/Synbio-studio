@@ -1274,6 +1274,7 @@ window.PlateReaderEngine = (() => {
   let _currentDataType = '';  // 'bmg' | 'tecan' | 'qpcr_amp' | 'qpcr_results' | 'qpcr_melt'
   let _ctResults = null;      // Last Ct calculation results
   let _ddCtResults = null;
+  let _calibrations = { fluorescence: null, absorbance: null };
 
   function _initPanel() {
     if (_initialized) return;
@@ -1290,6 +1291,7 @@ window.PlateReaderEngine = (() => {
             <button class="pr-tab active" data-tab="import">Importar</button>
             <button class="pr-tab" data-tab="heatmap">Heatmap</button>
             <button class="pr-tab" data-tab="kinetic">Cinética</button>
+            <button class="pr-tab" data-tab="cal">Calibrar</button>
             <button class="pr-tab" data-tab="qpcr">qPCR</button>
             <button class="pr-tab" data-tab="bmg">BMG XML</button>
           </div>
@@ -1369,6 +1371,53 @@ window.PlateReaderEngine = (() => {
             <div class="pr-section">
               <div class="pr-section-head">Análisis cinético</div>
               <div id="pr-kin-analysis" class="pr-info-body"><p class="pr-muted">Grafica para ver análisis</p></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Absolute calibration tab -->
+        <div class="pr-tab-content" id="pr-tc-cal">
+          <div class="pr-main">
+            <div class="pr-form-row">
+              <label>Canal</label>
+              <select id="pr-cal-channel" class="pr-select">
+                <option value="fluorescence">Fluorescencia (MEFL)</option>
+                <option value="absorbance">Absorbancia (partículas)</option>
+              </select>
+              <label>Tabla</label>
+              <select id="pr-cal-mode" class="pr-select">
+                <option value="amount">cantidad señal</option>
+                <option value="fluorescein">µM µL señal</option>
+                <option value="particles">partículas/mL µL señal</option>
+              </select>
+            </div>
+            <div class="pr-form-row">
+              <label>Instrumento</label>
+              <input id="pr-cal-instrument" class="pr-input pr-input-sm" placeholder="CLARIOstar" spellcheck="false"/>
+              <label>Ganancia</label>
+              <input id="pr-cal-gain" class="pr-input pr-input-xs" type="number" placeholder="1000"/>
+              <label>Lote</label>
+              <input id="pr-cal-lot" class="pr-input pr-input-sm" placeholder="FL-2026-014" spellcheck="false"/>
+              <label>Fecha</label>
+              <input id="pr-cal-date" class="pr-input pr-input-sm" type="date"/>
+            </div>
+            <div class="pr-form-row">
+              <label>Blanco</label>
+              <input id="pr-cal-blank" class="pr-input" placeholder="10 11 9" spellcheck="false"/>
+              <button class="pr-btn pr-btn-primary" id="pr-btn-cal-fit">Ajustar</button>
+              <button class="pr-btn" id="pr-btn-cal-convert">Convertir placa</button>
+            </div>
+            <textarea id="pr-cal-table" class="pr-code-editor" spellcheck="false" placeholder="# cantidad señal&#10;1 110&#10;2 120&#10;4 140&#10;8 180"></textarea>
+            <div id="pr-cal-results" class="pr-data-preview"></div>
+          </div>
+          <div class="pr-sidebar">
+            <div class="pr-section">
+              <div class="pr-section-head">Unidades absolutas</div>
+              <div id="pr-cal-summary" class="pr-info-body"><p class="pr-muted">Ajusta una serie de fluoresceína o de partículas. El módulo resta el blanco, recorta saturación y ruido, y devuelve MEFL o partículas equivalentes.</p></div>
+            </div>
+            <div class="pr-section">
+              <div class="pr-section-head">Procedencia</div>
+              <div id="pr-cal-provenance" class="pr-info-body"><p class="pr-muted">Instrumento, ganancia, lote, fecha, factor y su error.</p></div>
             </div>
           </div>
         </div>
@@ -1549,6 +1598,10 @@ window.PlateReaderEngine = (() => {
 
     // Kinetic
     _panel.querySelector('#pr-btn-plot-kin').addEventListener('click', _plotKinetic);
+
+    // Absolute calibration
+    _panel.querySelector('#pr-btn-cal-fit').addEventListener('click', _fitAbsoluteCalibration);
+    _panel.querySelector('#pr-btn-cal-convert').addEventListener('click', _convertImportedPlate);
 
     // qPCR
     _panel.querySelector('#pr-btn-qpcr-analyze').addEventListener('click', _analyzeQPCR);
@@ -2346,6 +2399,130 @@ window.PlateReaderEngine = (() => {
     if (el) el.textContent = text;
   }
 
+  function _absoluteUnits() {
+    if (typeof AbsoluteUnitsCore !== 'undefined') return AbsoluteUnitsCore;
+    if (typeof globalThis !== 'undefined' && globalThis.AbsoluteUnitsCore) return globalThis.AbsoluteUnitsCore;
+    return null;
+  }
+
+  function _escHtml(value) {
+    return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function _calibrationInputFromForm() {
+    const core = _absoluteUnits();
+    if (!core) throw new Error('AbsoluteUnitsCore is not loaded');
+    const channel = _panel.querySelector('#pr-cal-channel').value;
+    const mode = _panel.querySelector('#pr-cal-mode').value;
+    const instrumentInput = _panel.querySelector('#pr-cal-instrument');
+    const gainInput = _panel.querySelector('#pr-cal-gain');
+    if (!instrumentInput.value.trim() && _currentData && _currentData.instrument) instrumentInput.value = _currentData.instrument;
+    if (!gainInput.value && _currentData && _currentData.metadata && _currentData.metadata.gain) {
+      gainInput.value = String(_currentData.metadata.gain);
+    }
+    const blank = _panel.querySelector('#pr-cal-blank').value.split(/[\s,;]+/).map(Number).filter(Number.isFinite);
+    return {
+      channel,
+      points: core.parseTable(_panel.querySelector('#pr-cal-table').value, { mode }),
+      blank,
+      instrument: instrumentInput.value.trim(),
+      gain: gainInput.value === '' ? '' : Number(gainInput.value),
+      lot: _panel.querySelector('#pr-cal-lot').value.trim(),
+      calibratedOn: _panel.querySelector('#pr-cal-date').value,
+    };
+  }
+
+  function _renderCalibration(fit, plate) {
+    const core = _absoluteUnits();
+    const summary = _panel.querySelector('#pr-cal-summary');
+    const provenance = _panel.querySelector('#pr-cal-provenance');
+    const results = _panel.querySelector('#pr-cal-results');
+    if (!summary || !fit) return;
+    const factor = Number.isFinite(fit.factor) ? fit.factor.toExponential(4) : '—';
+    const factorSe = Number.isFinite(fit.factorSe) ? fit.factorSe.toExponential(4) : '—';
+    const r2 = Number.isFinite(fit.r2) ? fit.r2.toFixed(4) : '—';
+    const codes = (fit.codes || []).join(', ') || 'ninguno';
+    summary.innerHTML = `
+      <div class="pr-info-row"><span>Factor</span><b>${factor} ${ _escHtml(fit.unit) }/a.u.</b></div>
+      <div class="pr-info-row"><span>Error estándar</span><b>${factorSe}</b></div>
+      <div class="pr-info-row"><span>R²</span><b>${r2}</b></div>
+      <div class="pr-info-row"><span>Niveles lineales</span><b>${fit.n || 0}</b></div>
+      <div class="pr-info-row"><span>Fiable</span><b>${fit.reliable ? 'sí' : 'no'}</b></div>
+      <div class="pr-info-row"><span>Códigos</span><b>${_escHtml(codes)}</b></div>
+    `;
+    const record = core ? core.lockRecord(fit) : {};
+    provenance.innerHTML = `<pre style="white-space:pre-wrap;font-size:9px;color:#c9d1d9;">${_escHtml(JSON.stringify(record, null, 2))}</pre>`;
+    if (!results) return;
+    if (!plate) {
+      results.innerHTML = (fit.diagnostics || []).map(item => `<p class="pr-muted">${_escHtml(item.code)}: ${_escHtml(item.message)}</p>`).join('');
+      return;
+    }
+    let html = '<table class="pr-data-table"><thead><tr><th>Pozo</th><th>a.u.</th><th>Absoluto</th><th>± SE</th><th>Códigos</th></tr></thead><tbody>';
+    plate.wells.slice(0, 48).forEach(well => {
+      const reading = well.fluorescence || well.absorbance;
+      html += `<tr><td>${_escHtml(well.id)}</td><td>${reading && Number.isFinite(reading.raw) ? reading.raw.toFixed(3) : '—'}</td><td>${reading && Number.isFinite(reading.absolute) ? reading.absolute.toExponential(3) : '—'}</td><td>${reading && Number.isFinite(reading.se) ? reading.se.toExponential(3) : '—'}</td><td>${_escHtml((reading && reading.codes || []).join(' '))}</td></tr>`;
+    });
+    html += '</tbody></table>';
+    results.innerHTML = html;
+  }
+
+  function fitCalibration(input) {
+    const core = _absoluteUnits();
+    if (!core) throw new Error('AbsoluteUnitsCore is not loaded');
+    const fit = core.fitCalibrant(input);
+    _calibrations[fit.channel] = fit;
+    return fit;
+  }
+
+  function _fitAbsoluteCalibration() {
+    try {
+      const fit = fitCalibration(_calibrationInputFromForm());
+      _renderCalibration(fit, null);
+      _setStatus(`Calibración ${fit.channel}: ${fit.reliable ? 'fiable' : 'no fiable'} (${(fit.codes || []).join(', ') || 'sin códigos'})`);
+      window.dispatchEvent(new CustomEvent('absolute-calibration-ready', {
+        detail: { provenance: _absoluteUnits().lockRecord(fit), channel: fit.channel, reliable: fit.reliable },
+      }));
+    } catch (error) {
+      _setStatus(`Calibración: ${error.message}`);
+    }
+  }
+
+  function convertImported(fit, assay) {
+    const core = _absoluteUnits();
+    if (!core) throw new Error('AbsoluteUnitsCore is not loaded');
+    if (!fit) throw new Error('No hay una calibración para este canal.');
+    const channel = fit.channel;
+    const wells = core.wellsFromReader(_currentData).map(well => (
+      channel === 'absorbance'
+        ? { id: well.id, absorbance: well.raw, series: well.series }
+        : { id: well.id, fluorescence: well.raw, series: well.series }
+    ));
+    const spec = { wells, assay: assay || {} };
+    if (channel === 'absorbance') spec.absorbance = fit;
+    else spec.fluorescence = fit;
+    return core.convertPlate(spec);
+  }
+
+  function _convertImportedPlate() {
+    try {
+      const channel = _panel.querySelector('#pr-cal-channel').value === 'absorbance' ? 'absorbance' : 'fluorescence';
+      const fit = _calibrations[channel];
+      if (!fit) throw new Error('Ajusta la calibración de este canal antes de convertir.');
+      if (!_currentData) throw new Error('Importa una placa antes de convertir.');
+      const gain = _panel.querySelector('#pr-cal-gain').value;
+      const assay = {
+        gain: gain === '' ? fit.gain : Number(gain),
+        instrument: _panel.querySelector('#pr-cal-instrument').value.trim() || fit.instrument,
+        assayedOn: _panel.querySelector('#pr-cal-date').value || fit.calibratedOn,
+      };
+      const plate = convertImported(fit, assay);
+      _renderCalibration(fit, plate);
+      _setStatus(`Placa convertida a ${fit.unit} (${plate.wells.length} pozos)`);
+    } catch (error) {
+      _setStatus(`Conversión: ${error.message}`);
+    }
+  }
+
   function show()     { if (!_initialized) _initPanel(); if (_panel) _panel.style.display = 'flex'; }
   function hide()     { if (_panel) _panel.style.display = 'none'; }
   function isVisible() { return _panel && _panel.style.display !== 'none'; }
@@ -2387,6 +2564,11 @@ window.PlateReaderEngine = (() => {
     parseEDSAmplification,
     parseEDSResults,
     parseMeltCurve,
+
+    // Absolute units
+    fitCalibration,
+    convertImported,
+    get calibrations() { return _calibrations; },
 
     // Analysis
     calculateCt,
