@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- The client memory benchmark accepts a heap drop from garbage collection. It still fails when the measured heap grows by 10 MB or more. The previous check used the absolute value, so a collection of about 12 MB failed the Node 18 CI job.
 - SBML export closes regulatory feedback. A repressor in `LacI ~> pLac` is the protein species of the transcription unit that expresses LacI. It is no longer a separate boundary species fixed at 0. A regulator that no unit produces is still an external boundary species named `regulator_<name>`. Repressed and activated transcription laws include a basal term `k_leak_<unit>` whose default value is 0, so an export that does not set it matches the previous Hill term numerically.
 - `examples/repressilator/repressilator.bio` is the Elowitz ring: pLambda drives LacI, pLac drives TetR, pTet drives cI, and each protein represses the next promoter. The previous file was a LacI–TetR pair plus a self-repressed cI.
 
