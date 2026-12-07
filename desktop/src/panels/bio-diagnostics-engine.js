@@ -16,6 +16,10 @@
    ⑧ Reproducibility (E-REPRO / W-REPRO): when a synbio.lock block is present,
       compare the current inputs with that lock. A readable diff of parts,
       parameters, and inputs is an info marker, REPRO-DIFF.
+   ⑨ Assembly screening (E-SCR / W-SCR): when an assembly block is present,
+      ask whether the verify plan distinguishes predictable misassemblies.
+      Colony PCR, digests, Sanger reads, and whole-plasmid sequencing are the
+      assays. A digest enzyme has to be in the declared bench stock.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -884,6 +888,58 @@ const BioDiagnostics = (function () {
     return markers;
   }
 
+  function screenCore() {
+    if (typeof require === 'function') {
+      try { return require('./assembly-screening-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof AssemblyScreeningCore !== 'undefined') return AssemblyScreeningCore;
+    if (typeof globalThis !== 'undefined' && globalThis.AssemblyScreeningCore) return globalThis.AssemblyScreeningCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 9 — Assembly screening. A plan check, not a colony call.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagScreen(code) {
+    const core = screenCore();
+    const text = String(code || '');
+    if (!core || !/^\s*assembly\s*\{/m.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'error',
+        startLine: 1,
+        endLine: 1,
+        message: `E-SCR: ${error.message}`,
+        source: 'AssemblyScreen',
+        code: 'E-SCR',
+      }];
+    }
+    if (!result) return [];
+    const markers = result.diagnostics.map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'AssemblyScreen',
+      code: item.code,
+    }));
+    if (result.coverage && result.coverage.total) {
+      const assemblyLine = text.split(/\n/).findIndex((line) => /^\s*assembly\s*\{/.test(line));
+      markers.push({
+        severity: 'info',
+        startLine: assemblyLine >= 0 ? assemblyLine + 1 : 1,
+        endLine: assemblyLine >= 0 ? assemblyLine + 1 : 1,
+        message: result.coverage.label,
+        source: 'AssemblyScreen',
+        code: 'SCR',
+      });
+    }
+    return markers;
+  }
+
   /* ═══════════════════════════════════════════════════════════════════════
      §8 — MASTER DIAGNOSTIC RUNNER
      ═══════════════════════════════════════════════════════════════════════ */
@@ -924,13 +980,16 @@ const BioDiagnostics = (function () {
     // Rule 8: Design lock. Skipped unless the source carries a synbio.lock.
     markers.push(...diagRepro(code));
 
+    // Rule 9: Assembly screening. Skipped unless the source declares an assembly.
+    markers.push(...diagScreen(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
     // De-duplicate (same line + same code)
     const seen = new Set();
     return markers.filter(m => {
-      const key = `${m.startLine}:${m.code}`;
+      const key = `${m.startLine}:${m.code}:${m.message}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -976,6 +1035,7 @@ const BioDiagnostics = (function () {
     diagContextPassport,
     diagBench,
     diagRepro,
+    diagScreen,
   };
 
 })();

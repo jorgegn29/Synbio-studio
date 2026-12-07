@@ -133,7 +133,7 @@ Fold Studio can request a structure from the ESM Atlas service (`https://api.esm
 
 The desktop source also includes a design lockfile (`desktop/src/panels/repro-lockfile-core.js`) and a mulberry32 generator used by the stochastic worker. A fixed seed repeats an SSA trajectory. The lock's build signature is a SHA-256 of the canonical design and its resolved inputs. SBOL3 and GenBank export through `SBOLExport.exportReviewed` runs that check when a lock is passed. `E-REPRO` withholds the file: the text returned is a note, not an SBOL or GenBank document. `W-REPRO` still writes the document and adds a comment listing the parts, parameters, and inputs that differ. The diagnostics panel shows the same lines as an info marker, `REPRO-DIFF`, when the editor text contains a `synbio.lock` block. The Export Manager uses this path for SBOL3 and GenBank. That lockfile, the generator, and the export check are not in the v1.1.0 Windows installer published on 17 November 2026.
 
-`npm run test:desktop` runs those Node tests and `node --check` on the desktop scripts. The Node tests include the design lockfile and the seeded SSA worker. The command does not launch Electron.
+`npm run test:desktop` runs those Node tests and `node --check` on the desktop scripts. The Node tests include the design lockfile, assembly-screening coverage, and the seeded SSA worker. The command does not launch Electron.
 
 ## Install from source (Linux and macOS)
 
@@ -198,7 +198,7 @@ That command runs four suites, in order:
 | `npm run test:client` | Mocha in `client/`: unit, integration, performance, benchmark, and smoke tests. These do not launch VS Code. |
 | `npm run test:rust` | `cargo test --manifest-path server/Cargo.toml` |
 | `npm run test:python` | `python3 -m pytest python-engine` (the engine gauntlet: health, the Python compile endpoint, one ODE model, a seeded SSA pair, and rejection of an unsafe rate law) |
-| `npm run test:desktop` | Node tests for Fold Studio, Protein Design, Construct Forensics, CellForge, the simulation core, host-circuit checks, DBTL naming, the design lockfile, the seeded SSA worker, and Systems Foundry compilation, then `node --check` on `desktop/` |
+| `npm run test:desktop` | Node tests for Fold Studio, Protein Design, Construct Forensics, CellForge, the simulation core, host-circuit checks, DBTL naming, the design lockfile, assembly-screening coverage, the seeded SSA worker, and Systems Foundry compilation, then `node --check` on `desktop/` |
 
 Run a single suite with `npm run test:client`, `npm run test:rust`, `npm run test:python`, or `npm run test:desktop`.
 
