@@ -193,7 +193,17 @@
     };
     const parts = partsOf(source);
     if (parts) payload.parts = parts;
+    const screen = screenToken(source);
+    if (screen) payload.screen = screen;
     return payload;
+  }
+
+  function screenToken(source) {
+    if (!source || source.screen == null || source.screen === '') return null;
+    if (typeof source.screen === 'string') return text(source.screen);
+    const mod = loadModule('assembly-screening-core.js', 'AssemblyScreeningCore');
+    if (mod && typeof mod.versionToken === 'function') return mod.versionToken(source.screen);
+    return null;
   }
 
   function partsOf(source) {
@@ -311,6 +321,13 @@
         'Compiled design differs from the locked hash.',
       ));
     }
+    const nowScreen = screenToken(now);
+    if (locked.screen && nowScreen && locked.screen !== nowScreen) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'screen', now.screenLine,
+        `Assembly screening plan changed from ${locked.screen} to ${nowScreen}.`,
+      ));
+    }
 
     if (Array.isArray(now.records)) {
       for (const record of now.records) {
@@ -426,6 +443,7 @@
       const simulate = line.match(/^\s*simulate\s+(\S+)(?:\s+seed\s+(\S+))?\s*$/i);
       const parameter = line.match(/^\s*parameter\s+(\S+)\s+(\S+)\s*$/i);
       const version = line.match(/^\s*(sim_engine|stochastic_engine|host_circuit|database_client|database_catalog)\s+(\S+)\s*$/i);
+      const screen = line.match(/^\s*screen\s+(assembly-screen@\S+)\s*$/i);
       if (sequence) {
         sawSequence = true;
         sequences.push({ id: sequence[1], sequence: sequence[2], line: i + 1 });
@@ -444,6 +462,9 @@
         simulation.parameters = simulation.parameters || {};
         simulation.parameters[parameter[1]] = Number.isFinite(parsed) ? parsed : parameter[2];
         simulation.line = simulation.line || i + 1;
+      } else if (screen) {
+        out.screen = screen[1];
+        out.screenLine = i + 1;
       } else if (version) {
         const value = version[2];
         if (version[1] === 'sim_engine') {
@@ -582,6 +603,11 @@
     }
     if (now.databaseCatalog != null && now.databaseCatalog !== '' && String(databases.catalog) !== String(now.databaseCatalog)) {
       lines.push(diffLine('input', 'bio-databases', `Input bio-databases catalog: ${databases.catalog} -> ${now.databaseCatalog}.`));
+    }
+    const lockedScreen = locked.screen || null;
+    const currentScreen = screenToken(now);
+    if (lockedScreen && currentScreen && lockedScreen !== currentScreen) {
+      lines.push(diffLine('input', 'screen', `Assembly screening plan: ${lockedScreen} -> ${currentScreen}.`));
     }
     if (now.design !== undefined && designHash(now.design) !== locked.designHash) {
       const namedSequence = lines.some((line) => line.section === 'part' && line.text.includes('sequence'));

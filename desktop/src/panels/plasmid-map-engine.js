@@ -23,7 +23,8 @@
    - Luria & Delbrück restriction-modification nomenclature (1943/1962)
    ============================================================================ */
 
-window.PlasmidMap = (() => {
+const plasmidMapRoot = typeof window !== 'undefined' ? window : globalThis;
+plasmidMapRoot.PlasmidMap = (() => {
   'use strict';
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -1902,6 +1903,15 @@ window.PlasmidMap = (() => {
         }
       }
 
+      // Expected verification bands from an assembly-screening plan.
+      if (Array.isArray(this.plasmid.expectedBands) && this.plasmid.expectedBands.length) {
+        drawExpectedBands(ctx, this.plasmid.expectedBands, {
+          width: Math.min(140, w * 0.28),
+          height: h - 18,
+          originX: w - 150,
+        });
+      }
+
       // Restriction sites
       if (this.plasmid.restrictionSites) {
         ctx.strokeStyle = '#f8514966';
@@ -3126,7 +3136,67 @@ window.PlasmidMap = (() => {
 }
 `;
 
+  function layoutExpectedBands(bands, opts = {}) {
+    const list = Array.isArray(bands) ? bands : [];
+    const width = opts.width || 160;
+    const height = opts.height || 140;
+    const top = 12;
+    const bottom = Math.max(top + 8, height - 16);
+    const lengths = list.flatMap((band) => band.lengths || []);
+    const maxLen = Math.max(1, ...lengths);
+    return list.map((band, lane) => ({
+      id: band.id,
+      enzymes: band.enzymes || [],
+      x: 28 + lane * 22,
+      bands: (band.lengths || []).map((length) => ({
+        length,
+        x: (opts.originX || 0) + 28 + lane * 22,
+        y: top + (1 - length / maxLen) * (bottom - top),
+        w: 16,
+        h: 3,
+      })),
+    }));
+  }
+
+  function drawExpectedBands(ctx, bands, opts = {}) {
+    const layout = layoutExpectedBands(bands, opts);
+    if (!ctx || typeof ctx.fillRect !== 'function') return layout;
+    if (typeof ctx.save === 'function') ctx.save();
+    const originX = opts.originX || 0;
+    const originY = opts.originY || 0;
+    if (!opts.originX) {
+      ctx.fillStyle = '#161b22';
+      ctx.fillRect(0, 0, opts.width || 160, opts.height || 140);
+    }
+    layout.forEach((lane) => {
+      lane.bands.forEach((band) => {
+        ctx.fillStyle = '#58a6ff';
+        ctx.fillRect(originX ? band.x : band.x, originY + band.y, band.w, band.h);
+      });
+    });
+    if (typeof ctx.restore === 'function') ctx.restore();
+    return layout;
+  }
+
+  function applyScreeningAnnotations(plasmid, annotations) {
+    const notes = annotations || {};
+    const features = (notes.features || []).map((feature) => ({
+      type: feature.type || 'primer_bind',
+      name: feature.label || 'expected',
+      label: feature.label || 'expected',
+      start: feature.start,
+      end: feature.end,
+      strand: feature.strand || 1,
+      color: feature.color || FEATURE_COLORS[feature.type] || '#3fb950',
+      size: feature.size || null,
+    }));
+    plasmid.features = [...(plasmid.features || []), ...features];
+    plasmid.expectedBands = notes.bands || [];
+    return plasmid;
+  }
+
   (function injectCSS() {
+    if (typeof document === 'undefined') return;
     if (document.getElementById('plasmid-map-css')) return;
     const style = document.createElement('style');
     style.id = 'plasmid-map-css';
@@ -3157,6 +3227,9 @@ window.PlasmidMap = (() => {
     scanRestrictionSites,
     computeFragments,
     RESTRICTION_ENZYMES,
+    layoutExpectedBands,
+    drawExpectedBands,
+    applyScreeningAnnotations,
 
     // Renderers
     getCircularRenderer: () => _circularRenderer,
@@ -3185,3 +3258,4 @@ window.PlasmidMap = (() => {
     FEATURE_COLORS,
   };
 })();
+if (typeof module === 'object' && module.exports) module.exports = plasmidMapRoot.PlasmidMap;

@@ -4,7 +4,8 @@
    ============================================================================ */
 'use strict';
 
-window.SynBioBuildEngine = (function () {
+const synbioBuildRoot = typeof window !== 'undefined' ? window : globalThis;
+synbioBuildRoot.SynBioBuildEngine = (function () {
   const DEFAULT_CONFIG = {
     version: 1,
     project: {
@@ -368,9 +369,62 @@ window.SynBioBuildEngine = (function () {
     };
   }
 
+  function extractAssemblyInputs(source) {
+    const lines = String(source || '').split(/\r?\n/);
+    let mode = null;
+    let method = '';
+    let repeatMinBp = null;
+    const parts = [];
+    const steps = [];
+    lines.forEach((line, index) => {
+      const open = line.match(/^\s*assembly\s*\{/i);
+      if (open && !mode) {
+        mode = 'assembly';
+        return;
+      }
+      if (mode && line.includes('}')) {
+        mode = null;
+        return;
+      }
+      if (mode !== 'assembly') return;
+      const methodMatch = line.match(/\bmethod\s*[:=]\s*([A-Za-z0-9_-]+)/i);
+      if (methodMatch) method = methodMatch[1].toLowerCase().replace(/[\s-]+/g, '_');
+      const repeatMatch = line.match(/\brepeat\s*[:=]\s*(\d+)/i);
+      if (repeatMatch) repeatMinBp = Number(repeatMatch[1]);
+      const partMatch = line.match(/\bpart\s+(\S+)\s+(\S+)\s+(\d+)\s+([ACGT]+)\s+([ACGT]+)\s+([ACGT]+)/i);
+      if (!partMatch) return;
+      const item = {
+        id: partMatch[1],
+        role: partMatch[2],
+        order: Number(partMatch[3]),
+        left: partMatch[4].toUpperCase(),
+        sequence: partMatch[5].toUpperCase(),
+        right: partMatch[6].toUpperCase(),
+        line: index + 1,
+      };
+      parts.push(item);
+      steps.push({ id: `assemble-${item.id}`, kind: 'assemble', part: item.id, order: item.order, line: item.line });
+    });
+    if (!method) {
+      const strategy = String(source || '').match(/\bstrategy\s*:\s*([A-Za-z0-9_-]+)/i);
+      if (strategy) method = strategy[1].toLowerCase().replace(/[\s-]+/g, '_');
+    }
+    parts.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+    steps.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+    if (parts.length) steps.push({ id: 'circularize', kind: 'circularize', order: 1000000, line: null });
+    return { method: method || 'golden_gate', repeatMinBp, parts, steps };
+  }
+
   async function runAssembleStage(run, context, stageConfig, carry) {
     const compileResult = carry?.export?.compileResult || (window.synbio?.compileFullPipeline ? await window.synbio.compileFullPipeline(context.source) : null);
     const assemblyPlan = estimateAssemblyPlan(context.source, compileResult, stageConfig);
+    const extracted = extractAssemblyInputs(context.source);
+    if (extracted.parts.length) {
+      assemblyPlan.method = extracted.method;
+      assemblyPlan.parts = extracted.parts;
+      assemblyPlan.steps = extracted.steps;
+      if (extracted.repeatMinBp != null) assemblyPlan.repeatMinBp = extracted.repeatMinBp;
+    }
     appendStageDetail(run, 'assemble', `Estrategia ${assemblyPlan.strategy}, ${assemblyPlan.fragmentCount} fragmentos, ${assemblyPlan.totalBp} bp totales.`);
     appendStageDetail(run, 'assemble', `Hands-on estimado: ${assemblyPlan.estimatedHandsOnMinutes} min; solape esperado ${assemblyPlan.overlapBp} bp.`);
     return {
@@ -779,5 +833,7 @@ window.SynBioBuildEngine = (function () {
     show,
     parseBuildYaml,
     serializeBuildYaml,
+    extractAssemblyInputs,
   };
 })();
+if (typeof module === 'object' && module.exports) module.exports = synbioBuildRoot.SynBioBuildEngine;
