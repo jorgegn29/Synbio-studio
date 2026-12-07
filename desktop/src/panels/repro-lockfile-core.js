@@ -195,7 +195,55 @@
     if (parts) payload.parts = parts;
     const screen = screenToken(source);
     if (screen) payload.screen = screen;
+    const calibration = calibrationOf(source);
+    if (calibration) payload.calibration = calibration;
     return payload;
+  }
+
+  function calibrationOf(source) {
+    const raw = source && source.calibration;
+    if (!raw || typeof raw !== 'object') return null;
+    const num = (value) => {
+      const n = Number(value);
+      return Number.isFinite(n) ? n : null;
+    };
+    const gain = raw.gain == null || raw.gain === ''
+      ? ''
+      : (Number.isFinite(Number(raw.gain)) ? Number(raw.gain) : text(raw.gain));
+    return {
+      channel: text(raw.channel),
+      unit: text(raw.unit),
+      instrument: text(raw.instrument),
+      gain,
+      lot: text(raw.lot),
+      calibratedOn: text(raw.calibratedOn || raw.date),
+      factor: num(raw.factor),
+      factorSe: num(raw.factorSe),
+      slope: num(raw.slope),
+      intercept: num(raw.intercept),
+      r2: num(raw.r2),
+      reliable: raw.reliable === true || raw.reliable === 'true',
+    };
+  }
+
+  function calibrationDrift(locked, current) {
+    if (!locked || !current) return null;
+    const fields = ['channel', 'unit', 'instrument', 'gain', 'lot', 'calibratedOn', 'factor', 'factorSe', 'slope', 'intercept', 'r2', 'reliable'];
+    for (const field of fields) {
+      const left = locked[field];
+      const right = current[field];
+      if (typeof left === 'number' || typeof right === 'number') {
+        const a = Number(left);
+        const b = Number(right);
+        if (Number.isFinite(a) && Number.isFinite(b)) {
+          const scale = Math.max(Math.abs(a), Math.abs(b), 1);
+          if (Math.abs(a - b) > 1e-9 * scale) return field;
+          continue;
+        }
+      }
+      if (String(left ?? '') !== String(right ?? '')) return field;
+    }
+    return null;
   }
 
   function screenToken(source) {
@@ -328,6 +376,23 @@
         `Assembly screening plan changed from ${locked.screen} to ${nowScreen}.`,
       ));
     }
+    if (now.calibration) {
+      const currentCal = calibrationOf(now);
+      if (!locked.calibration) {
+        diagnostics.push(diagnostic(
+          'W-REPRO', 'warning', 'calibration', now.calibrationLine,
+          'Calibration is not in the lock.',
+        ));
+      } else {
+        const field = calibrationDrift(locked.calibration, currentCal);
+        if (field) {
+          diagnostics.push(diagnostic(
+            'W-REPRO', 'warning', 'calibration', now.calibrationLine,
+            `Calibration ${field} differs from the lock.`,
+          ));
+        }
+      }
+    }
 
     if (Array.isArray(now.records)) {
       for (const record of now.records) {
@@ -444,6 +509,7 @@
       const parameter = line.match(/^\s*parameter\s+(\S+)\s+(\S+)\s*$/i);
       const version = line.match(/^\s*(sim_engine|stochastic_engine|host_circuit|database_client|database_catalog)\s+(\S+)\s*$/i);
       const screen = line.match(/^\s*screen\s+(assembly-screen@\S+)\s*$/i);
+      const calibrationLine = line.match(/^\s*calibration\s+(\S+)\s+(\S+)\s*$/i);
       if (sequence) {
         sawSequence = true;
         sequences.push({ id: sequence[1], sequence: sequence[2], line: i + 1 });
@@ -465,6 +531,16 @@
       } else if (screen) {
         out.screen = screen[1];
         out.screenLine = i + 1;
+      } else if (calibrationLine) {
+        out.calibration = out.calibration || {};
+        const field = calibrationLine[1];
+        const rawValue = calibrationLine[2];
+        if (field === 'date') out.calibration.calibratedOn = rawValue;
+        else if (field === 'reliable') out.calibration.reliable = rawValue === 'true';
+        else if (/^(gain|factor|factorSe|slope|intercept|r2)$/.test(field) && Number.isFinite(Number(rawValue))) {
+          out.calibration[field] = Number(rawValue);
+        } else out.calibration[field] = rawValue;
+        out.calibrationLine = out.calibrationLine || i + 1;
       } else if (version) {
         const value = version[2];
         if (version[1] === 'sim_engine') {
@@ -608,6 +684,13 @@
     const currentScreen = screenToken(now);
     if (lockedScreen && currentScreen && lockedScreen !== currentScreen) {
       lines.push(diffLine('input', 'screen', `Assembly screening plan: ${lockedScreen} -> ${currentScreen}.`));
+    }
+    if (now.calibration && locked.calibration) {
+      const currentCal = calibrationOf(now);
+      const field = calibrationDrift(locked.calibration, currentCal);
+      if (field) {
+        lines.push(diffLine('input', 'calibration', `Calibration ${field}: ${valueText(locked.calibration[field])} -> ${valueText(currentCal[field])}.`));
+      }
     }
     if (now.design !== undefined && designHash(now.design) !== locked.designHash) {
       const namedSequence = lines.some((line) => line.section === 'part' && line.text.includes('sequence'));

@@ -16,6 +16,7 @@
 const SimEngine = (function () {
   'use strict';
   const VERSION = 1;
+  let _reporterAnchor = null;
 
   /* ═══════════════════════════════════════════════════════════════════════════
      §1 — KINETIC PARAMETERS DATABASE (real values from literature)
@@ -766,8 +767,13 @@ const SimEngine = (function () {
     const protein_ss = (k_txn * k_tln) / (d_mRNA * d_protein);
     const protein_ss_nM = protein_ss * P.moleculeToNM;
 
-    // Fluorescence
-    const flPerNM = P.fluorescencePerNM[gene] || P.fluorescencePerNM['_default'];
+    // Fluorescence. A reporter anchor replaces the heuristic RFU-per-nM scale
+    // with a value derived from an absolute calibration (MEFL per nM).
+    const anchorApplies = (geneName) => _reporterAnchor
+      && (!_reporterAnchor.gene || String(_reporterAnchor.gene).toLowerCase() === String(geneName || '').toLowerCase());
+    const flPerNM = anchorApplies(gene)
+      ? _reporterAnchor.fluorescencePerNM
+      : (P.fluorescencePerNM[gene] || P.fluorescencePerNM['_default']);
     const expressionShares = Math.max(1, circuit.genes.length || 1);
 
     const watchTargets = Object.entries(WATCH_TARGET_METADATA).map(([id, meta]) => {
@@ -799,7 +805,7 @@ const SimEngine = (function () {
         label: meta.label,
         geneName,
         type: meta.type,
-        unit: meta.unit,
+        unit: meta.type === 'reporter' && anchorApplies(geneName) ? _reporterAnchor.unit : meta.unit,
         color: meta.color,
         present,
         expressionShare,
@@ -808,7 +814,9 @@ const SimEngine = (function () {
         d_mRNA,
         d_protein: dProteinSpecific,
         k_mat: kMatSpecific,
-        flPerNM: meta.type === 'reporter' ? (P.fluorescencePerNM[matchedGene] || P.fluorescencePerNM[geneName] || flPerNM) : 0,
+        flPerNM: meta.type === 'reporter'
+          ? (anchorApplies(geneName) ? _reporterAnchor.fluorescencePerNM : (P.fluorescencePerNM[matchedGene] || P.fluorescencePerNM[geneName] || flPerNM))
+          : 0,
       };
     });
 
@@ -825,6 +833,7 @@ const SimEngine = (function () {
       // Reporter info
       gene,
       flPerNM,
+      fluorescenceUnit: anchorApplies(gene) ? _reporterAnchor.unit : 'RFU',
 
       // Steady state
       mRNA_ss,
@@ -2756,7 +2765,8 @@ const SimEngine = (function () {
     const maxMrna = 50;     // ~max mRNA nM
     const maxProt = 5000;   // ~max protein nM
     const maxGrowth = 2;    // max h⁻¹
-    const maxFluor = 200000;// max RFU
+    const fluorUnit = _reporterAnchor ? (_reporterAnchor.unit || 'MEFL') : 'RFU';
+    const maxFluor = _reporterAnchor ? Math.max(1, fluorescence * 1.25) : 200000;
 
     const setMeter = (fillId, valId, val, max, unit) => {
       const fill = $(fillId);
@@ -2768,7 +2778,7 @@ const SimEngine = (function () {
     setMeter('#simMeterMrna', '#simMeterMrnaVal', mRNA_nM, maxMrna, 'nM');
     setMeter('#simMeterProtein', '#simMeterProteinVal', protein_nM, maxProt, 'nM');
     setMeter('#simMeterGrowth', '#simMeterGrowthVal', growth_h, maxGrowth, 'h⁻¹');
-    setMeter('#simMeterFluor', '#simMeterFluorVal', fluorescence, maxFluor, 'RFU');
+    setMeter('#simMeterFluor', '#simMeterFluorVal', fluorescence, maxFluor, fluorUnit);
 
     // Cell molecules animation
     const intensity = Math.min(1, protein_nM / maxProt);
@@ -2946,6 +2956,27 @@ const SimEngine = (function () {
     }
   }
 
+  function applyReporterAnchor(anchor) {
+    if (!anchor || !(Number(anchor.fluorescencePerNM) > 0)) {
+      throw new Error('Reporter anchor needs a positive fluorescencePerNM.');
+    }
+    _reporterAnchor = {
+      fluorescencePerNM: Number(anchor.fluorescencePerNM),
+      unit: anchor.unit || 'MEFL',
+      gene: anchor.gene || null,
+      source: anchor.source || 'absolute-calibration',
+    };
+    return { ..._reporterAnchor };
+  }
+
+  function clearReporterAnchor() {
+    _reporterAnchor = null;
+  }
+
+  function getReporterAnchor() {
+    return _reporterAnchor ? { ..._reporterAnchor } : null;
+  }
+
   /* ═══════════════════════════════════════════════════════════════════════════
      §9 — PUBLIC API
      ═══════════════════════════════════════════════════════════════════════════ */
@@ -2965,6 +2996,9 @@ const SimEngine = (function () {
     analyzeDecisionCabin,
     analyzeSteadyStates,
     PARAMS,
+    applyReporterAnchor,
+    clearReporterAnchor,
+    getReporterAnchor,
 
     // Digital Twin
     startDigitalTwin,

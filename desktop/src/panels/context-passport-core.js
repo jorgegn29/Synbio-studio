@@ -138,9 +138,9 @@
         axes: measured.axes,
         part: name,
       } : null;
-      return { name, score, axes: measured.axes, diagnostic };
+      return { name, score, axes: measured.axes, diagnostic, calibrationDiagnostics: calibrationDiagnostics(name, source, target) };
     });
-    const diagnostics = rows.flatMap((row) => row.diagnostic ? [row.diagnostic] : []);
+    const diagnostics = rows.flatMap((row) => [row.diagnostic, ...(row.calibrationDiagnostics || [])].filter(Boolean));
     const score = rows.length ? rows.reduce((sum, row) => sum + row.score, 0) / rows.length : 1;
     return { diagnostics, parts: rows, score };
   }
@@ -151,19 +151,79 @@
     const derived = source.dbtl && source.dbtl.commit
       ? `git:${source.dbtl.commit}`
       : (source.dbtl && source.dbtl.tag ? String(source.dbtl.tag) : null);
-    return {
-      wasDerivedFrom: derived,
-      wasGeneratedBy: {
-        type: 'prov:Activity',
-        label: `characterized in ${formatContext(source)}`,
-        host,
-        medium: text(source.medium),
-        temperatureC: Number.isFinite(source.temperatureC) ? source.temperatureC : null,
-        origin: text(source.origin),
-        copyNumber: source.copyNumber ?? null,
-        instrument: text(source.instrument),
-      },
+    const activity = {
+      type: 'prov:Activity',
+      label: `characterized in ${formatContext(source)}`,
+      host,
+      medium: text(source.medium),
+      temperatureC: Number.isFinite(source.temperatureC) ? source.temperatureC : null,
+      origin: text(source.origin),
+      copyNumber: source.copyNumber ?? null,
+      instrument: text(source.instrument),
     };
+    if (source.calibration) {
+      const calibration = source.calibration;
+      activity.calibration = {
+        channel: text(calibration.channel),
+        unit: text(calibration.unit),
+        instrument: text(calibration.instrument),
+        gain: calibration.gain ?? null,
+        lot: text(calibration.lot),
+        calibratedOn: text(calibration.calibratedOn),
+        factor: Number.isFinite(calibration.factor) ? calibration.factor : null,
+        factorSe: Number.isFinite(calibration.factorSe) ? calibration.factorSe : null,
+        reliable: calibration.reliable === true,
+      };
+    }
+    if (source.readout && Number.isFinite(source.readout.absolute)) {
+      activity.readout = {
+        absolute: source.readout.absolute,
+        se: Number.isFinite(source.readout.se) ? source.readout.se : null,
+        unit: text(source.readout.unit),
+        perCell: Number.isFinite(source.readout.perCell) ? source.readout.perCell : null,
+        perCellUnit: text(source.readout.perCellUnit),
+      };
+    }
+    return { wasDerivedFrom: derived, wasGeneratedBy: activity };
+  }
+
+  function sameCalibrationField(a, b) {
+    if (a == null || a === '' || b == null || b === '') return true;
+    const na = Number(a);
+    const nb = Number(b);
+    if (Number.isFinite(na) && Number.isFinite(nb)) return na === nb;
+    return text(a).toLowerCase() === text(b).toLowerCase();
+  }
+
+  function calibrationDiagnostics(name, source, target) {
+    const from = source && source.calibration;
+    const to = target && target.calibration;
+    if (!from || !to) return [];
+    const out = [];
+    const differ = (field, label) => {
+      if (sameCalibrationField(from[field], to[field])) return;
+      out.push({
+        code: 'W-CAL',
+        severity: 'warning',
+        message: `${name}: calibration ${label} ${from[field]} differs from design ${label} ${to[field]}`,
+        axes: ['calibration'],
+        part: name,
+      });
+    };
+    differ('gain', 'gain');
+    differ('unit', 'unit');
+    differ('lot', 'lot');
+    differ('instrument', 'reader');
+    if (from.reliable === false) {
+      out.push({
+        code: 'W-CAL',
+        severity: 'info',
+        message: `${name}: characterization calibration is not reliable`,
+        axes: ['calibration'],
+        part: name,
+      });
+    }
+    return out;
   }
 
   return { FIELDS, AXES, TEMPERATURE_WARN_C, CODE, checkDesign, toProv, hasPassport };

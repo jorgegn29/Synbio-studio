@@ -1644,7 +1644,19 @@ window.FlowCytometryEngine = (() => {
    * @param {Object} thresholds — { 'FITC-A': 1000, ... } for %+ calculations
    * @returns {Object} Gate statistics
    */
-  function computeGateStats(fcsData, gate, fluoParams, thresholds) {
+  function absoluteUnitsCore() {
+    if (typeof AbsoluteUnitsCore !== 'undefined') return AbsoluteUnitsCore;
+    if (typeof globalThis !== 'undefined' && globalThis.AbsoluteUnitsCore) return globalThis.AbsoluteUnitsCore;
+    return null;
+  }
+
+  function calibrateDistribution(values, calibration, assay) {
+    const core = absoluteUnitsCore();
+    if (!core) throw new Error('AbsoluteUnitsCore is not loaded');
+    return core.convertDistribution(values, calibration, assay || (calibration && calibration.assay) || {});
+  }
+
+  function computeGateStats(fcsData, gate, fluoParams, thresholds, calibration) {
     const events = fcsData.events;
     const indices = gate.eventIndices;
     const n = indices.length;
@@ -1735,6 +1747,9 @@ window.FlowCytometryEngine = (() => {
         negativeCount: n - positiveCount,
         negativePercent: ((n - positiveCount) / Math.max(n, 1)) * 100,
       };
+      if (calibration) {
+        result.paramStats[paramName].absolute = calibrateDistribution(Array.from(vals), calibration, calibration.assay || {});
+      }
     }
 
     gate.stats = result;
@@ -3129,6 +3144,7 @@ window.FlowCytometryEngine = (() => {
 
     // Statistics
     computeGateStats,
+    calibrateDistribution,
     calculatePositivePercent,
 
     // Gate Management

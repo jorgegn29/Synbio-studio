@@ -11,11 +11,14 @@
    ⑤ Promoter–organism incompatibility (σ70 vs eukaryotic, T7 without DE3, etc.)
    ⑥ Context passport (W-CTX): heuristic distance from a characterized context.
       A passport instrument is also compared with the declared bench instrument ids.
+      W-CAL is a separate warning when a passport and the design context name
+      different calibration gains, units, lots, or readers. It does not change
+      the W-CTX score.
    ⑦ Bench feasibility (E-LAB / W-LAB): a construction plan against a declared bench.
       There is no separate rule registry; runDiagnostics calls each function.
    ⑧ Reproducibility (E-REPRO / W-REPRO): when a synbio.lock block is present,
       compare the current inputs with that lock. A readable diff of parts,
-      parameters, and inputs is an info marker, REPRO-DIFF.
+      parameters, inputs, and calibration is an info marker, REPRO-DIFF.
    ⑨ Assembly screening (E-SCR / W-SCR): when an assembly block is present,
       ask whether the verify plan distinguishes predictable misassemblies.
       Colony PCR, digests, Sanger reads, and whole-plasmid sequencing are the
@@ -715,11 +718,14 @@ const BioDiagnostics = (function () {
   function contextPassport() {
     if (typeof ContextPassportCore !== 'undefined') return ContextPassportCore;
     if (typeof globalThis !== 'undefined' && globalThis.ContextPassportCore) return globalThis.ContextPassportCore;
+    if (typeof require === 'function') {
+      try { return require('./context-passport-core'); } catch (_) { /* classic browser script */ }
+    }
     return null;
   }
 
   function fieldValue(line, name) {
-    const match = line.match(new RegExp(name + '\\s*:\\s*"?([^",}]+)"?', 'i'));
+    const match = line.match(new RegExp(name + '\\s*:\\s*"?([^",}\\n]+)"?', 'i'));
     return match ? match[1].trim() : '';
   }
 
@@ -732,6 +738,24 @@ const BioDiagnostics = (function () {
     const instrument = fieldValue(lines, 'instrument');
     const commit = fieldValue(lines, 'commit');
     const tag = fieldValue(lines, 'tag');
+    const calGain = fieldValue(lines, 'cal_gain');
+    const calUnit = fieldValue(lines, 'cal_unit');
+    const calFactor = fieldValue(lines, 'cal_factor');
+    const calFactorSe = fieldValue(lines, 'cal_factor_se');
+    const calReader = fieldValue(lines, 'cal_reader');
+    const calLot = fieldValue(lines, 'cal_lot');
+    const calDate = fieldValue(lines, 'cal_date');
+    const calChannel = fieldValue(lines, 'cal_channel');
+    const calibration = (calGain || calUnit || calFactor || calReader || calLot || calDate || calChannel) ? {
+      gain: calGain === '' ? undefined : (Number.isFinite(Number(calGain)) ? Number(calGain) : calGain),
+      unit: calUnit || undefined,
+      factor: calFactor === '' ? undefined : Number(calFactor),
+      factorSe: calFactorSe === '' ? undefined : Number(calFactorSe),
+      instrument: calReader || undefined,
+      lot: calLot || undefined,
+      calibratedOn: calDate || undefined,
+      channel: calChannel || undefined,
+    } : undefined;
     return {
       host: host || undefined,
       medium: medium || undefined,
@@ -740,6 +764,7 @@ const BioDiagnostics = (function () {
       copyNumber: copy === '' ? undefined : (Number.isFinite(Number(copy)) && copy !== '' ? Number(copy) : copy),
       instrument: instrument || undefined,
       dbtl: commit || tag ? { commit: commit || undefined, tag: tag || undefined } : undefined,
+      calibration,
     };
   }
 
@@ -790,15 +815,16 @@ const BioDiagnostics = (function () {
       if (declared.manifest) target.benchInstruments = (declared.manifest.instruments || []).map((item) => item.id);
       const parts = parsed.parts.length ? parsed.parts : block.promoters.map((promoter) => ({ name: promoter.name }));
       const result = core.checkDesign(parts, target);
-      result.diagnostics.forEach((diagnostic, index) => {
-        const line = parsed.parts[index] && parsed.parts[index].line ? block.startLine + parsed.parts[index].line - 1 : block.startLine;
+      result.diagnostics.forEach((diagnostic) => {
+        const owner = parsed.parts.find((part) => part.name === diagnostic.part);
+        const line = owner && owner.line ? block.startLine + owner.line - 1 : block.startLine;
         markers.push({
           severity: diagnostic.severity,
           startLine: line,
           endLine: line,
           message: diagnostic.message,
           source: 'ContextPassport',
-          code: 'W-CTX',
+          code: diagnostic.code || 'W-CTX',
         });
       });
     }
