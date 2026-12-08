@@ -195,6 +195,8 @@
     if (parts) payload.parts = parts;
     const screen = screenToken(source);
     if (screen) payload.screen = screen;
+    const partition = partitionToken(source);
+    if (partition) payload.partition = partition;
     const calibration = calibrationOf(source);
     if (calibration) payload.calibration = calibration;
     return payload;
@@ -251,6 +253,14 @@
     if (typeof source.screen === 'string') return text(source.screen);
     const mod = loadModule('assembly-screening-core.js', 'AssemblyScreeningCore');
     if (mod && typeof mod.versionToken === 'function') return mod.versionToken(source.screen);
+    return null;
+  }
+
+  function partitionToken(source) {
+    if (!source || source.partition == null || source.partition === '') return null;
+    if (typeof source.partition === 'string') return text(source.partition);
+    const mod = loadModule('synthesis-partition-core.js', 'SynthesisPartitionCore');
+    if (mod && typeof mod.versionToken === 'function') return mod.versionToken(source.partition);
     return null;
   }
 
@@ -374,6 +384,13 @@
       diagnostics.push(diagnostic(
         'W-REPRO', 'warning', 'screen', now.screenLine,
         `Assembly screening plan changed from ${locked.screen} to ${nowScreen}.`,
+      ));
+    }
+    const nowPartition = partitionToken(now);
+    if (locked.partition && nowPartition && locked.partition !== nowPartition) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'partition', now.partitionLine,
+        `Synthesis partition changed from ${locked.partition} to ${nowPartition}.`,
       ));
     }
     if (now.calibration) {
@@ -509,6 +526,7 @@
       const parameter = line.match(/^\s*parameter\s+(\S+)\s+(\S+)\s*$/i);
       const version = line.match(/^\s*(sim_engine|stochastic_engine|host_circuit|database_client|database_catalog)\s+(\S+)\s*$/i);
       const screen = line.match(/^\s*screen\s+(assembly-screen@\S+)\s*$/i);
+      const partition = line.match(/^\s*partition\s+(synth-partition@\S+)\s*$/i);
       const calibrationLine = line.match(/^\s*calibration\s+(\S+)\s+(\S+)\s*$/i);
       if (sequence) {
         sawSequence = true;
@@ -531,6 +549,9 @@
       } else if (screen) {
         out.screen = screen[1];
         out.screenLine = i + 1;
+      } else if (partition) {
+        out.partition = partition[1];
+        out.partitionLine = i + 1;
       } else if (calibrationLine) {
         out.calibration = out.calibration || {};
         const field = calibrationLine[1];
@@ -684,6 +705,11 @@
     const currentScreen = screenToken(now);
     if (lockedScreen && currentScreen && lockedScreen !== currentScreen) {
       lines.push(diffLine('input', 'screen', `Assembly screening plan: ${lockedScreen} -> ${currentScreen}.`));
+    }
+    const lockedPartition = locked.partition || null;
+    const currentPartition = partitionToken(now);
+    if (lockedPartition && currentPartition && lockedPartition !== currentPartition) {
+      lines.push(diffLine('input', 'partition', `Synthesis partition: ${lockedPartition} -> ${currentPartition}.`));
     }
     if (now.calibration && locked.calibration) {
       const currentCal = calibrationOf(now);

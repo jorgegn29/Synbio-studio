@@ -23,6 +23,10 @@
       ask whether the verify plan distinguishes predictable misassemblies.
       Colony PCR, digests, Sanger reads, and whole-plasmid sequencing are the
       assays. A digest enzyme has to be in the declared bench stock.
+   ⑩ Synthesis partition (E-SYN / W-SYN): when a synthesis block is present,
+      choose orderable fragment cuts. A cut that splits a regulated signature
+      across a junction is not recommended. The check screens the whole
+      construct and each fragment.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -966,6 +970,60 @@ const BioDiagnostics = (function () {
     return markers;
   }
 
+  function partitionCore() {
+    if (typeof require === 'function') {
+      try { return require('./synthesis-partition-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynthesisPartitionCore !== 'undefined') return SynthesisPartitionCore;
+    if (typeof globalThis !== 'undefined' && globalThis.SynthesisPartitionCore) return globalThis.SynthesisPartitionCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 10 — Synthesis partition. Refuses a cut that would split a
+     regulated signature across a junction. Not a screen-evasion search.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagPartition(code) {
+    const core = partitionCore();
+    const text = String(code || '');
+    if (!core || !/^\s*synthesis\s*\{/m.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'error',
+        startLine: 1,
+        endLine: 1,
+        message: `E-SYN: ${error.message}`,
+        source: 'SynthPartition',
+        code: 'E-SYN',
+      }];
+    }
+    if (!result) return [];
+    const synthesisLine = text.split(/\n/).findIndex((line) => /^\s*synthesis\s*\{/.test(line));
+    const line = synthesisLine >= 0 ? synthesisLine + 1 : 1;
+    const markers = result.diagnostics.map((item) => ({
+      severity: item.severity,
+      startLine: item.line || line,
+      endLine: item.line || line,
+      message: item.message,
+      source: 'SynthPartition',
+      code: item.code,
+    }));
+    if (result.ok && result.summary) {
+      markers.push({
+        severity: 'info',
+        startLine: line,
+        endLine: line,
+        message: result.summary,
+        source: 'SynthPartition',
+        code: 'SYN',
+      });
+    }
+    return markers;
+  }
+
   /* ═══════════════════════════════════════════════════════════════════════
      §8 — MASTER DIAGNOSTIC RUNNER
      ═══════════════════════════════════════════════════════════════════════ */
@@ -1008,6 +1066,9 @@ const BioDiagnostics = (function () {
 
     // Rule 9: Assembly screening. Skipped unless the source declares an assembly.
     markers.push(...diagScreen(code));
+
+    // Rule 10: Synthesis partition. Skipped unless the source declares synthesis.
+    markers.push(...diagPartition(code));
 
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
@@ -1062,6 +1123,7 @@ const BioDiagnostics = (function () {
     diagBench,
     diagRepro,
     diagScreen,
+    diagPartition,
   };
 
 })();

@@ -596,6 +596,38 @@
     return { code, severity, message, line: Number.isInteger(line) ? line : null };
   }
 
+  /**
+   * Longest identical run shared by two junction strings.
+   * Same k-mer index and extension repeatModes uses for a repeated stretch.
+   * Returns null when the two strings share nothing as long as minBp.
+   */
+  function sharedStretch(left, right, minBp) {
+    const a = dna(left);
+    const b = dna(right);
+    const min = Math.floor(Number(minBp));
+    if (!a || !b || !(min >= 1) || a.length < min || b.length < min) return null;
+    const index = new Map();
+    for (let j = 0; j + min <= b.length; j++) {
+      const mer = b.slice(j, j + min);
+      if (!index.has(mer)) index.set(mer, []);
+      index.get(mer).push(j);
+    }
+    let best = null;
+    for (let i = 0; i + min <= a.length; i++) {
+      const hits = index.get(a.slice(i, i + min));
+      if (!hits) continue;
+      for (const j of hits) {
+        if (i > 0 && j > 0 && a[i - 1] === b[j - 1]) continue;
+        let length = min;
+        while (i + length < a.length && j + length < b.length && a[i + length] === b[j + length]) length += 1;
+        if (!best || length > best.length || (length === best.length && (i < best.aAt || (i === best.aAt && j < best.bAt)))) {
+          best = { length, aAt: i, bAt: j };
+        }
+      }
+    }
+    return best;
+  }
+
   function evaluate(design, plan, options = {}) {
     const enumerated = enumerate(design);
     const spec = normalizePlan(plan);
@@ -1082,5 +1114,6 @@
     normalizeDesign,
     readBuildDesign,
     canonicalPlan,
+    sharedStretch,
   };
 });
