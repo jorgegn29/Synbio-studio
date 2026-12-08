@@ -5,7 +5,8 @@
  */
 'use strict';
 
-window.SynthProviders = (function () {
+const synthProvidersRoot = typeof globalThis !== 'undefined' ? globalThis : this;
+synthProvidersRoot.SynthProviders = (function () {
 
   // ══════════════════════════════════════════════════════════════════
   // §1  Sequence Complexity Scoring (local, no API needed)
@@ -407,3 +408,4 @@ window.SynthProviders = (function () {
   };
 
 })();
+if (typeof module === 'object' && module.exports) module.exports = synthProvidersRoot.SynthProviders;
