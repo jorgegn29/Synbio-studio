@@ -69,6 +69,7 @@
       isHtml: true,
       buildActions: () => [
         { id: 'csv',    label: 'Export CSV',    primary: true, handler: () => exportCostCsv() },
+        { id: 'order',  label: 'Hoja de pedido', handler: () => exportFragmentOrder() },
         { id: 'clip',   label: 'Copy summary',  handler: () => copyCostSummary() },
         { id: 'quote',  label: 'Request quote', handler: () => openSynthProviders() },
       ],
@@ -419,6 +420,7 @@
       ${section('Provider Matrix', estimate.providers.length ? renderProviderTable(estimate.providers) : emptyState('Compila o agrega secuencias A/C/G/T para obtener cotizacion por proveedor.'))}
       ${section('Commands', actionGrid([
         ['Export CSV', 'export-cost', 'primary'],
+        ['Hoja de pedido', 'order-sheet', 'primary'],
         ['Copy summary', 'copy-cost', ''],
         ['Quote panel', 'quote', ''],
         ['Lab metric', 'lab-cost', ''],
@@ -778,6 +780,7 @@
       if (cmd === 'export-cost') return exportCostCsv();
       if (cmd === 'copy-cost') return copyCostSummary();
       if (cmd === 'quote') return openSynthProviders();
+      if (cmd === 'order-sheet') return exportFragmentOrder();
       if (cmd === 'lab-cost') return applyLabRunMetric('Cost estimate', costSummaryText());
       if (cmd === 'copy-protocol') return copyProtocolMarkdown();
       if (cmd === 'save-protocol') return saveProtocolMarkdown();
@@ -1001,6 +1004,53 @@
     if (OT?.show) OT.show();
     else if (OT?.toggle) OT.toggle();
     logSafe('ℹ Abre el panel OT-2 y conéctate al robot para subir el protocolo', 'info');
+  }
+
+  function fragmentOrderCore() {
+    if (typeof FragmentOrderSheet !== 'undefined') return FragmentOrderSheet;
+    if (typeof globalThis !== 'undefined' && globalThis.FragmentOrderSheet) return globalThis.FragmentOrderSheet;
+    return null;
+  }
+
+  async function exportFragmentOrder() {
+    const core = fragmentOrderCore();
+    if (!core || typeof core.build !== 'function') {
+      logSafe('✗ Hoja de pedido no disponible', 'error');
+      return;
+    }
+    const ctx = getWorkbenchContext();
+    const source = ctx.source || '';
+    let sheet = null;
+    if (/^\s*synthesis\s*\{/m.test(source) && typeof core.evaluateSource === 'function') {
+      sheet = core.evaluateSource(source);
+    }
+    if (!sheet) {
+      const seq = ((ctx.snapshot && ctx.snapshot.inlineSequences) || []).join('')
+        || String(source).replace(/[^ACGT]/gi, '');
+      sheet = core.build({ sequence: seq, method: 'gibson' });
+    }
+    const target = document.getElementById('cost-content');
+    if (target) {
+      const status = sheet.valid ? 'Pedido válido' : 'Pedido NO válido';
+      const notes = (sheet.diagnostics || []).map((item) => item.message).join('\n');
+      target.textContent = `${status}\n\n${sheet.junctionMap || ''}\n\n${notes}\n\n${sheet.csv || ''}`;
+    }
+    const files = sheet.files || [];
+    for (const file of files) {
+      const csv = /\.csv$/i.test(file.filename);
+      const withheld = /\.withheld\.txt$/i.test(file.filename);
+      await saveAs(file.content, file.filename, csv
+        ? [{ name: 'CSV', extensions: ['csv'] }, { name: 'Text', extensions: ['txt'] }]
+        : withheld
+          ? [{ name: 'Text', extensions: ['txt'] }]
+          : [{ name: 'SBOL3', extensions: ['xml', 'sbol'] }, { name: 'Text', extensions: ['txt'] }]);
+    }
+    if (!sheet.valid) {
+      const blocking = (sheet.diagnostics || []).filter((item) => item.severity === 'error').map((item) => item.message).join(' ');
+      logSafe(`✗ Hoja de pedido no válida. ${blocking}`, 'error');
+      return;
+    }
+    logSafe(`✓ Hoja de pedido: ${sheet.rows.length} fragmentos`, 'success');
   }
 
   function exportCostCsv() {
