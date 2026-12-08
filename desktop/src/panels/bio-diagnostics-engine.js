@@ -27,6 +27,12 @@
       choose orderable fragment cuts. A cut that splits a regulated signature
       across a junction is not recommended. The check screens the whole
       construct and each fragment.
+   ⑪ Fragment order sheet (E-ORD-* / W-ORD-*): when a synthesis block is
+      present, build one order row per fragment from that partition. E-ORD-PARTITION
+      means there is no orderable partition. E-ORD-REPRO means an SBOL3 export
+      was withheld. E-ORD-PROVIDER means a fragment has no accepting quote.
+      W-ORD-PRICE, W-ORD-JUNCTION, and W-ORD-LENGTH are warnings. The sheet is
+      not valid while any E-ORD-* marker is present.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1024,6 +1030,49 @@ const BioDiagnostics = (function () {
     return markers;
   }
 
+  function orderCore() {
+    if (typeof require === 'function') {
+      try { return require('./fragment-order-sheet-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof FragmentOrderSheet !== 'undefined') return FragmentOrderSheet;
+    if (typeof globalThis !== 'undefined' && globalThis.FragmentOrderSheet) return globalThis.FragmentOrderSheet;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 11 — Fragment order sheet. One row per synthesis fragment.
+     An SBOL export withheld by E-REPRO makes the sheet not valid.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagOrder(code) {
+    const core = orderCore();
+    const text = String(code || '');
+    if (!core || !/^\s*synthesis\s*\{/m.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'error',
+        startLine: 1,
+        endLine: 1,
+        message: `E-ORD-PARTITION: ${error.message}`,
+        source: 'FragmentOrder',
+        code: 'E-ORD-PARTITION',
+      }];
+    }
+    if (!result) return [];
+    const synthesisLine = text.split(/\n/).findIndex((line) => /^\s*synthesis\s*\{/.test(line));
+    const line = synthesisLine >= 0 ? synthesisLine + 1 : 1;
+    return result.diagnostics.map((item) => ({
+      severity: item.severity,
+      startLine: item.line || line,
+      endLine: item.line || line,
+      message: item.message,
+      source: 'FragmentOrder',
+      code: item.code,
+    }));
+  }
+
   /* ═══════════════════════════════════════════════════════════════════════
      §8 — MASTER DIAGNOSTIC RUNNER
      ═══════════════════════════════════════════════════════════════════════ */
@@ -1069,6 +1118,9 @@ const BioDiagnostics = (function () {
 
     // Rule 10: Synthesis partition. Skipped unless the source declares synthesis.
     markers.push(...diagPartition(code));
+
+    // Rule 11: Fragment order sheet. Skipped unless the source declares synthesis.
+    markers.push(...diagOrder(code));
 
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
@@ -1124,6 +1176,7 @@ const BioDiagnostics = (function () {
     diagRepro,
     diagScreen,
     diagPartition,
+    diagOrder,
   };
 
 })();

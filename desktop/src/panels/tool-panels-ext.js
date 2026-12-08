@@ -347,6 +347,18 @@ window.ToolPanelsExt = (function () {
     return 'ATGAAAGCGATTATTGGTCTGGGTGCTTACAATGCCGATGGCGTGTCCAAACGTGGCGCACTGAATACCTTCCTGGCCACCCTGTCCATGAAGCTGTTTGATGTC';
   }
 
+  function orderSheetFromEditor() {
+    const Sheet = window.FragmentOrderSheet;
+    if (!Sheet || typeof Sheet.build !== 'function') return null;
+    const editor = window._synbioState?.editor;
+    const text = editor && typeof editor.getValue === 'function' ? editor.getValue() : '';
+    if (text && /^\s*synthesis\s*\{/m.test(text) && typeof Sheet.evaluateSource === 'function') {
+      const fromSource = Sheet.evaluateSource(text);
+      if (fromSource) return fromSource;
+    }
+    return Sheet.build({ sequence: getEditorSequence(), method: 'gibson' });
+  }
+
   function downloadToolText(filename, content, mimeType = 'text/plain;charset=utf-8') {
     if (window.SynBioBrowserImport?.downloadText) {
       window.SynBioBrowserImport.downloadText(filename, content, mimeType);
@@ -3539,6 +3551,66 @@ window.ToolPanelsExt = (function () {
             reports.push({ text: '💡 ' + rec, cls: 'info' });
           });
           return reports;
+        },
+      },
+      {
+        label: '📋 Hoja de pedido', logMsg: 'Hoja de pedido por fragmento',
+        steps: [
+          { msg: 'Leyendo la partición de síntesis...', delay: 300 },
+          { msg: 'Cotizando cada fragmento con las tablas PRICING...', delay: 400 },
+          { msg: 'Exportando SBOL3 y comparándolo con synbio.lock...', delay: 400 },
+          { msg: '✓ Hoja de pedido lista', cls: 'success', delay: 200 },
+        ],
+        metrics: () => {
+          const sheet = orderSheetFromEditor();
+          if (!sheet) return [{ val: '—', lbl: 'Hoja de pedido' }];
+          const price = sheet.rows.reduce((sum, row) => sum + (Number(row.price_usd) || 0), 0);
+          return [
+            { val: sheet.valid ? 'Válida' : 'NO válida', lbl: 'Pedido', color: sheet.valid ? '#3fb950' : '#f85149' },
+            { val: String(sheet.rows.length), lbl: 'Fragmentos' },
+            { val: '$' + price.toFixed(2), lbl: 'Estimado' },
+            { val: sheet.signature ? sheet.signature.slice(0, 8) : 'sin lock', lbl: 'synbio.lock' },
+          ];
+        },
+        table: () => {
+          const sheet = orderSheetFromEditor();
+          if (!sheet || !sheet.rows.length) {
+            return { headers: ['Fragmento', 'pb', 'Proveedor', 'Precio', 'Entrada', 'Salida'], rows: [['—', '—', '—', '—', '—', 'Sin partición ordenable']] };
+          }
+          return {
+            headers: ['Fragmento', 'pb', 'Proveedor', 'Precio', 'Entrada', 'Salida'],
+            rows: sheet.rows.map((row) => [
+              row.id,
+              String(row.length_bp),
+              row.provider ? `${row.provider} ${row.product}` : 'sin proveedor',
+              row.price_usd ? `$${row.price_usd}` : '—',
+              row.entry_overhang || '—',
+              row.exit_overhang || '—',
+            ]),
+          };
+        },
+        report: () => {
+          const sheet = orderSheetFromEditor();
+          if (!sheet) return [{ text: '⚠️ Módulo de hoja de pedido no cargado', cls: 'warning' }];
+          const reports = [{ text: sheet.valid ? '✅ Hoja de pedido válida' : '⛔ Hoja de pedido NO válida', cls: sheet.valid ? 'safe' : 'warning' }];
+          (sheet.diagnostics || []).forEach((item) => {
+            reports.push({ text: item.message, cls: item.severity === 'error' ? 'warning' : item.severity === 'warning' ? 'warning' : 'info' });
+          });
+          if (sheet.junctionMap) reports.push({ text: sheet.junctionMap, cls: 'info' });
+          return reports;
+        },
+        execute: async () => {
+          const sheet = orderSheetFromEditor();
+          if (!sheet) {
+            log('Hoja de pedido: módulo no disponible', 'warning');
+            return;
+          }
+          (sheet.files || []).forEach((file) => {
+            const mime = file.mime || 'text/plain;charset=utf-8';
+            downloadToolText(file.filename, file.content, mime);
+          });
+          if (!sheet.valid) log(`Hoja de pedido NO válida (${sheet.rows.length} fragmentos). El CSV indica order_valid: no.`, 'warning');
+          else log(`Hoja de pedido: ${sheet.rows.length} fragmentos, CSV y SBOL3 descargados`, 'success');
         },
       }],
     },
