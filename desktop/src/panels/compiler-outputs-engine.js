@@ -70,6 +70,7 @@
       buildActions: () => [
         { id: 'csv',    label: 'Export CSV',    primary: true, handler: () => exportCostCsv() },
         { id: 'order',  label: 'Hoja de pedido', handler: () => exportFragmentOrder() },
+        { id: 'frag-screen', label: 'Cribado de fragmentos', handler: () => exportFragmentScreen() },
         { id: 'clip',   label: 'Copy summary',  handler: () => copyCostSummary() },
         { id: 'quote',  label: 'Request quote', handler: () => openSynthProviders() },
       ],
@@ -421,6 +422,7 @@
       ${section('Commands', actionGrid([
         ['Export CSV', 'export-cost', 'primary'],
         ['Hoja de pedido', 'order-sheet', 'primary'],
+        ['Cribado de fragmentos', 'fragment-screen', 'primary'],
         ['Copy summary', 'copy-cost', ''],
         ['Quote panel', 'quote', ''],
         ['Lab metric', 'lab-cost', ''],
@@ -781,6 +783,7 @@
       if (cmd === 'copy-cost') return copyCostSummary();
       if (cmd === 'quote') return openSynthProviders();
       if (cmd === 'order-sheet') return exportFragmentOrder();
+      if (cmd === 'fragment-screen') return exportFragmentScreen();
       if (cmd === 'lab-cost') return applyLabRunMetric('Cost estimate', costSummaryText());
       if (cmd === 'copy-protocol') return copyProtocolMarkdown();
       if (cmd === 'save-protocol') return saveProtocolMarkdown();
@@ -1012,6 +1015,12 @@
     return null;
   }
 
+  function fragmentScreenCore() {
+    if (typeof FragmentBiosafetyScreen !== 'undefined') return FragmentBiosafetyScreen;
+    if (typeof globalThis !== 'undefined' && globalThis.FragmentBiosafetyScreen) return globalThis.FragmentBiosafetyScreen;
+    return null;
+  }
+
   async function exportFragmentOrder() {
     const core = fragmentOrderCore();
     if (!core || typeof core.build !== 'function') {
@@ -1051,6 +1060,43 @@
       return;
     }
     logSafe(`✓ Hoja de pedido: ${sheet.rows.length} fragmentos`, 'success');
+  }
+
+  async function exportFragmentScreen() {
+    const core = fragmentScreenCore();
+    if (!core || typeof core.build !== 'function') {
+      logSafe('✗ Cribado de fragmentos no disponible', 'error');
+      return;
+    }
+    const ctx = getWorkbenchContext();
+    const source = ctx.source || '';
+    let report = null;
+    if (/^\s*synthesis\s*\{/m.test(source) && typeof core.evaluateSource === 'function') {
+      report = core.evaluateSource(source);
+    }
+    if (!report) {
+      const seq = ((ctx.snapshot && ctx.snapshot.inlineSequences) || []).join('')
+        || String(source).replace(/[^ACGT]/gi, '');
+      report = core.build({ sequence: seq, method: 'gibson' });
+    }
+    const target = document.getElementById('cost-content');
+    if (target) target.textContent = report.text || '';
+    const files = report.files || [];
+    for (const file of files) {
+      const json = /\.json$/i.test(file.filename);
+      const csv = /\.csv$/i.test(file.filename);
+      await saveAs(file.content, file.filename, json
+        ? [{ name: 'JSON', extensions: ['json'] }, { name: 'Text', extensions: ['txt'] }]
+        : csv
+          ? [{ name: 'CSV', extensions: ['csv'] }, { name: 'Text', extensions: ['txt'] }]
+          : [{ name: 'Text', extensions: ['txt'] }]);
+    }
+    if (!report.cleared) {
+      const blocking = (report.diagnostics || []).filter((item) => item.severity === 'error').map((item) => item.message).join(' ');
+      logSafe(`✗ Cribado de fragmentos no es una autorización. ${blocking}`, 'error');
+      return;
+    }
+    logSafe(`✓ Cribado de fragmentos: ${report.fragments.length} fragmentos`, 'success');
   }
 
   function exportCostCsv() {

@@ -347,6 +347,18 @@ window.ToolPanelsExt = (function () {
     return 'ATGAAAGCGATTATTGGTCTGGGTGCTTACAATGCCGATGGCGTGTCCAAACGTGGCGCACTGAATACCTTCCTGGCCACCCTGTCCATGAAGCTGTTTGATGTC';
   }
 
+  function fragmentScreenFromEditor() {
+    const Screen = window.FragmentBiosafetyScreen;
+    if (!Screen || typeof Screen.build !== 'function') return null;
+    const editor = window._synbioState?.editor;
+    const text = editor && typeof editor.getValue === 'function' ? editor.getValue() : '';
+    if (text && /^\s*synthesis\s*\{/m.test(text) && typeof Screen.evaluateSource === 'function') {
+      const fromSource = Screen.evaluateSource(text);
+      if (fromSource) return fromSource;
+    }
+    return Screen.build({ sequence: getEditorSequence(), method: 'gibson' });
+  }
+
   function orderSheetFromEditor() {
     const Sheet = window.FragmentOrderSheet;
     if (!Sheet || typeof Sheet.build !== 'function') return null;
@@ -3611,6 +3623,62 @@ window.ToolPanelsExt = (function () {
           });
           if (!sheet.valid) log(`Hoja de pedido NO válida (${sheet.rows.length} fragmentos). El CSV indica order_valid: no.`, 'warning');
           else log(`Hoja de pedido: ${sheet.rows.length} fragmentos, CSV y SBOL3 descargados`, 'success');
+        },
+      },
+      {
+        label: '🧬 Cribado de fragmentos', logMsg: 'Cribado de bioseguridad por fragmento',
+        steps: [
+          { msg: 'Leyendo la partición de síntesis...', delay: 300 },
+          { msg: 'Cribando cada fragmento por separado...', delay: 400 },
+          { msg: 'Escribiendo el informe para el pedido...', delay: 300 },
+          { msg: '✓ Informe de cribado listo', cls: 'success', delay: 200 },
+        ],
+        metrics: () => {
+          const report = fragmentScreenFromEditor();
+          if (!report) return [{ val: '—', lbl: 'Cribado' }];
+          const failed = report.fragments.filter((row) => row.status === 'fail').length;
+          return [
+            { val: report.cleared ? 'Pasa' : 'No pasa', lbl: 'Cribado', color: report.cleared ? '#3fb950' : '#f85149' },
+            { val: String(report.fragments.length), lbl: 'Fragmentos' },
+            { val: String(failed), lbl: 'Fallos' },
+            { val: report.versionToken ? report.versionToken.slice(-8) : '—', lbl: 'DBTL-FragScreen' },
+          ];
+        },
+        table: () => {
+          const report = fragmentScreenFromEditor();
+          if (!report || !report.fragments.length) {
+            return { headers: ['Fragmento', 'pb', 'Estado', 'Firmas'], rows: [['—', '—', '—', 'Sin partición ordenable']] };
+          }
+          return {
+            headers: ['Fragmento', 'pb', 'Estado', 'Firmas'],
+            rows: report.fragments.map((row) => [
+              row.id,
+              String(row.length_bp),
+              row.status,
+              row.signatures.length ? row.signatures.map((sig) => sig.id).join('; ') : '—',
+            ]),
+          };
+        },
+        report: () => {
+          const report = fragmentScreenFromEditor();
+          if (!report) return [{ text: '⚠️ Módulo de cribado de fragmentos no cargado', cls: 'warning' }];
+          const reports = [{ text: report.cleared ? '✅ Cribado de fragmentos: pasa' : '⛔ Cribado de fragmentos: no pasa', cls: report.cleared ? 'safe' : 'warning' }];
+          (report.diagnostics || []).forEach((item) => {
+            reports.push({ text: item.message, cls: item.severity === 'error' ? 'warning' : item.severity === 'warning' ? 'warning' : 'info' });
+          });
+          return reports;
+        },
+        execute: async () => {
+          const report = fragmentScreenFromEditor();
+          if (!report) {
+            log('Cribado de fragmentos: módulo no disponible', 'warning');
+            return;
+          }
+          (report.files || []).forEach((file) => {
+            downloadToolText(file.filename, file.content, file.mime || 'text/plain;charset=utf-8');
+          });
+          if (!report.cleared) log(`Cribado de fragmentos no es una autorización (${report.fragments.length} fragmentos).`, 'warning');
+          else log(`Cribado de fragmentos: ${report.fragments.length} fragmentos, informe descargado`, 'success');
         },
       }],
     },
