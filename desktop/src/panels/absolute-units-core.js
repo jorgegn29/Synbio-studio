@@ -706,9 +706,14 @@
     };
   }
 
+  function expiryOf(record, assay) {
+    return expiryDiagnostic(record, assay || {});
+  }
+
   function characterize(passport, fit, measurement) {
     const base = passport && typeof passport === 'object' ? { ...passport } : {};
     base.calibration = lockRecord(fit);
+    if (fit && Number.isFinite(Number(fit.maxAgeDays))) base.calibration.maxAgeDays = Number(fit.maxAgeDays);
     if (!base.instrument && fit && fit.instrument) base.instrument = fit.instrument;
     if (measurement) {
       const cells = measurement.perCell && typeof measurement.perCell === 'object' ? measurement.perCell : null;
@@ -779,6 +784,7 @@
     parseTable,
     wellsFromReader,
     lockRecord,
+    expiryOf,
     characterize,
     anchorReporter,
     simulationParameters,

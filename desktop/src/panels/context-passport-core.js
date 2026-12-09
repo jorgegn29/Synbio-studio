@@ -1,5 +1,7 @@
 /* Context in which a part was characterized, and how far a design moves from it.
-   Confidence is a heuristic over five axes. It is not a measured prediction. */
+   Confidence is a heuristic over five axes. It is not a measured prediction.
+   Absolute calibrations travel with the passport. E-CAL-MISMATCH means those
+   MEFL or nM values must not be mixed. W-CAL stays the softer reliability note. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -11,12 +13,22 @@
   const AXES = ['host', 'medium', 'temperature', 'copyNumber', 'instrument'];
   const TEMPERATURE_WARN_C = 5;
   const CODE = 'W-CTX';
+  const CAL_MISMATCH = 'E-CAL-MISMATCH';
+  const CAL_WARNING = 'W-CAL';
+  const FACTOR_REL_TOL = 1e-6;
 
   function hostCore() {
     if (typeof require === 'function') {
       try { return require('./host-circuit-core'); } catch (_) { /* classic browser script */ }
     }
     return globalThis.HostCircuitCore || null;
+  }
+
+  function unitsCore() {
+    if (typeof require === 'function') {
+      try { return require('./absolute-units-core'); } catch (_) { /* classic browser script */ }
+    }
+    return globalThis.AbsoluteUnitsCore || null;
   }
 
   function text(value) {
@@ -120,6 +132,9 @@
           name,
           score: 0,
           axes: [],
+          passport: source,
+          calibration: calibrationOf(source),
+          calibrationSummary: formatCalibration(source),
           diagnostic: {
             code: CODE,
             severity: 'info',
@@ -127,6 +142,7 @@
             axes: [],
             part: name,
           },
+          calibrationDiagnostics: calibrationDiagnostics(name, source, target),
         };
       }
       const measured = distances(source, target);
@@ -138,9 +154,19 @@
         axes: measured.axes,
         part: name,
       } : null;
-      return { name, score, axes: measured.axes, diagnostic, calibrationDiagnostics: calibrationDiagnostics(name, source, target) };
+      return {
+        name,
+        score,
+        axes: measured.axes,
+        passport: source,
+        calibration: calibrationOf(source),
+        calibrationSummary: formatCalibration(source),
+        diagnostic,
+        calibrationDiagnostics: calibrationDiagnostics(name, source, target),
+      };
     });
-    const diagnostics = rows.flatMap((row) => [row.diagnostic, ...(row.calibrationDiagnostics || [])].filter(Boolean));
+    const diagnostics = rows.flatMap((row) => [row.diagnostic, ...(row.calibrationDiagnostics || [])].filter(Boolean))
+      .concat(crossCalibrationDiagnostics(rows));
     const score = rows.length ? rows.reduce((sum, row) => sum + row.score, 0) / rows.length : 1;
     return { diagnostics, parts: rows, score };
   }
@@ -175,6 +201,11 @@
         reliable: calibration.reliable === true,
       };
     }
+    const summary = formatCalibration(source);
+    if (summary) {
+      activity.calibrationSummary = summary;
+      activity.label = `${activity.label}; ${summary}`;
+    }
     if (source.readout && Number.isFinite(source.readout.absolute)) {
       activity.readout = {
         absolute: source.readout.absolute,
@@ -195,36 +226,189 @@
     return text(a).toLowerCase() === text(b).toLowerCase();
   }
 
-  function calibrationDiagnostics(name, source, target) {
-    const from = source && source.calibration;
-    const to = target && target.calibration;
-    if (!from || !to) return [];
-    const out = [];
-    const differ = (field, label) => {
-      if (sameCalibrationField(from[field], to[field])) return;
-      out.push({
-        code: 'W-CAL',
-        severity: 'warning',
-        message: `${name}: calibration ${label} ${from[field]} differs from design ${label} ${to[field]}`,
-        axes: ['calibration'],
-        part: name,
-      });
+  function calibrationOf(passport) {
+    const record = passport && passport.calibration;
+    return record && typeof record === 'object' ? record : null;
+  }
+
+  function firstText(...values) {
+    for (const value of values) {
+      const token = text(value);
+      if (token) return token;
+    }
+    return '';
+  }
+
+  function firstFinite(...values) {
+    for (const value of values) {
+      const n = Number(value);
+      if (Number.isFinite(n)) return n;
+    }
+    return null;
+  }
+
+  function formatNumber(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '';
+    const abs = Math.abs(n);
+    if (abs !== 0 && (abs < 1e-3 || abs >= 1e6)) return n.toExponential(4);
+    return String(Math.round(n * 1e8) / 1e8);
+  }
+
+  function formatCalibration(passport) {
+    const source = passport || {};
+    const calibration = calibrationOf(source);
+    const readout = source.readout && typeof source.readout === 'object' ? source.readout : null;
+    if (!calibration && !(readout && Number.isFinite(Number(readout.absolute)))) return '';
+    const unit = text(calibration && calibration.unit) || text(readout && readout.unit);
+    const bits = [];
+    if (unit) bits.push(`unit ${unit}`);
+    if (calibration && Number.isFinite(Number(calibration.factor))) bits.push(`factor ${formatNumber(calibration.factor)}`);
+    if (calibration && Number.isFinite(Number(calibration.factorSe))) bits.push(`factor SE ${formatNumber(calibration.factorSe)}`);
+    if (calibration && calibration.gain != null && calibration.gain !== '') bits.push(`gain ${calibration.gain}`);
+    if (calibration && text(calibration.lot)) bits.push(`lot ${text(calibration.lot)}`);
+    if (calibration && text(calibration.instrument)) bits.push(`reader ${text(calibration.instrument)}`);
+    if (calibration && text(calibration.calibratedOn)) bits.push(`calibrated ${text(calibration.calibratedOn)}`);
+    if (readout && Number.isFinite(Number(readout.absolute))) {
+      const readoutUnit = text(readout.unit) || unit;
+      bits.push(`readout ${formatNumber(readout.absolute)}${readoutUnit ? ` ${readoutUnit}` : ''}`);
+    }
+    return bits.join('; ');
+  }
+
+  function decorate(diagnostic, source) {
+    if (!diagnostic) return null;
+    const summary = formatCalibration(source);
+    if (!summary) return diagnostic;
+    return { ...diagnostic, message: `${diagnostic.message} [${summary}]` };
+  }
+
+  function factorsDiffer(a, b) {
+    if (a == null || a === '' || b == null || b === '') return false;
+    const na = Number(a);
+    const nb = Number(b);
+    if (!Number.isFinite(na) || !Number.isFinite(nb)) return text(a).toLowerCase() !== text(b).toLowerCase();
+    const scale = Math.max(Math.abs(na), Math.abs(nb), 1);
+    return Math.abs(na - nb) > FACTOR_REL_TOL * scale;
+  }
+
+  function mismatchReasons(from, to) {
+    const reasons = [];
+    const push = (field, label) => {
+      if (field === 'factor') {
+        if (factorsDiffer(from.factor, to.factor)) reasons.push(`factor ${from.factor} differs from factor ${to.factor}`);
+        return;
+      }
+      if (!sameCalibrationField(from[field], to[field])) {
+        reasons.push(`${label} ${from[field]} differs from ${label} ${to[field]}`);
+      }
     };
-    differ('gain', 'gain');
-    differ('unit', 'unit');
-    differ('lot', 'lot');
-    differ('instrument', 'reader');
-    if (from.reliable === false) {
-      out.push({
-        code: 'W-CAL',
+    push('gain', 'gain');
+    push('unit', 'unit');
+    push('lot', 'lot');
+    push('instrument', 'reader');
+    push('factor', 'factor');
+    return reasons;
+  }
+
+  function mismatchDiagnostic(name, other, reasons, source) {
+    return decorate({
+      code: CAL_MISMATCH,
+      severity: 'error',
+      message: `${name}: absolute values are not comparable with ${other}: ${reasons.join('; ')}`,
+      axes: ['calibration'],
+      part: name,
+    }, source);
+  }
+
+  function channelFor(record) {
+    const channel = text(record && record.channel).toLowerCase();
+    if (channel === 'fluorescence' || channel === 'absorbance') return channel;
+    const unit = text(record && record.unit).toLowerCase();
+    if (/particle|absorb|od600|\bod\b|colony|turbid/.test(unit)) return 'absorbance';
+    if (/mefl|\bnm\b|rfu|fluoresc/.test(unit)) return 'fluorescence';
+    return channel;
+  }
+
+  function assayFor(source, target) {
+    const assayedOn = firstText(
+      source && source.assayedOn,
+      source && source.assayDate,
+      target && target.assayedOn,
+      target && target.assayDate,
+    );
+    if (!assayedOn) return null;
+    const assay = { assayedOn, date: assayedOn };
+    const maxAgeDays = firstFinite(target && target.maxAgeDays, source && source.maxAgeDays);
+    if (maxAgeDays != null) assay.maxAgeDays = maxAgeDays;
+    return assay;
+  }
+
+  function expiryMismatch(name, record, assay, source) {
+    if (!record || !assay) return null;
+    const core = unitsCore();
+    if (!core || typeof core.expiryOf !== 'function') return null;
+    const channel = channelFor(record);
+    const fit = channel && channel !== text(record.channel).toLowerCase()
+      ? { ...record, channel }
+      : record;
+    const hit = core.expiryOf(fit, assay);
+    if (!hit) return null;
+    return decorate({
+      code: CAL_MISMATCH,
+      severity: 'error',
+      message: `${name}: ${hit.message}`,
+      axes: ['calibration'],
+      part: name,
+    }, source);
+  }
+
+  function calibrationDiagnostics(name, source, target) {
+    const from = calibrationOf(source);
+    const to = calibrationOf(target);
+    const out = [];
+    if (from && to) {
+      const reasons = mismatchReasons(from, to);
+      if (reasons.length) out.push(mismatchDiagnostic(name, 'the design calibration', reasons, source));
+    }
+    const expired = expiryMismatch(name, from, assayFor(source, target), source);
+    if (expired) out.push(expired);
+    if (from && from.reliable === false) {
+      out.push(decorate({
+        code: CAL_WARNING,
         severity: 'info',
         message: `${name}: characterization calibration is not reliable`,
         axes: ['calibration'],
         part: name,
-      });
+      }, source));
     }
     return out;
   }
 
-  return { FIELDS, AXES, TEMPERATURE_WARN_C, CODE, checkDesign, toProv, hasPassport };
+  function crossCalibrationDiagnostics(rows) {
+    const calibrated = (rows || []).filter((row) => row && row.calibration);
+    const out = [];
+    for (let i = 0; i < calibrated.length; i++) {
+      for (let j = i + 1; j < calibrated.length; j++) {
+        const reasons = mismatchReasons(calibrated[j].calibration, calibrated[i].calibration);
+        if (!reasons.length) continue;
+        out.push(mismatchDiagnostic(calibrated[j].name, calibrated[i].name, reasons, calibrated[j].passport));
+      }
+    }
+    return out;
+  }
+
+  return {
+    FIELDS,
+    AXES,
+    TEMPERATURE_WARN_C,
+    CODE,
+    CAL_MISMATCH,
+    CAL_WARNING,
+    FACTOR_REL_TOL,
+    checkDesign,
+    toProv,
+    hasPassport,
+    formatCalibration,
+  };
 });
