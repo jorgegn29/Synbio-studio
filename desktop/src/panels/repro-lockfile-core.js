@@ -199,6 +199,8 @@
     if (partition) payload.partition = partition;
     const plateAudit = plateAuditToken(source);
     if (plateAudit) payload.plateAudit = plateAudit;
+    const fragScreen = fragScreenToken(source);
+    if (fragScreen) payload.fragScreen = fragScreen;
     const calibration = calibrationOf(source);
     if (calibration) payload.calibration = calibration;
     return payload;
@@ -271,6 +273,14 @@
     if (typeof source.plateAudit === 'string') return text(source.plateAudit);
     const mod = loadModule('plate-doe-audit-core.js', 'PlateDOEAuditCore');
     if (mod && typeof mod.versionToken === 'function') return mod.versionToken(source.plateAudit);
+    return null;
+  }
+
+  function fragScreenToken(source) {
+    if (!source || source.fragScreen == null || source.fragScreen === '') return null;
+    if (typeof source.fragScreen === 'string') return text(source.fragScreen);
+    const mod = loadModule('fragment-biosafety-screen-core.js', 'FragmentBiosafetyScreen');
+    if (mod && typeof mod.versionToken === 'function') return mod.versionToken(source.fragScreen);
     return null;
   }
 
@@ -410,6 +420,13 @@
         `Plate audit changed from ${locked.plateAudit} to ${nowPlateAudit}.`,
       ));
     }
+    const nowFragScreen = fragScreenToken(now);
+    if (locked.fragScreen && nowFragScreen && locked.fragScreen !== nowFragScreen) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'frag-screen', now.fragScreenLine,
+        `Fragment screen changed from ${locked.fragScreen} to ${nowFragScreen}.`,
+      ));
+    }
     if (now.calibration) {
       const currentCal = calibrationOf(now);
       if (!locked.calibration) {
@@ -545,6 +562,7 @@
       const screen = line.match(/^\s*screen\s+(assembly-screen@\S+)\s*$/i);
       const partition = line.match(/^\s*partition\s+(synth-partition@\S+)\s*$/i);
       const plateAudit = line.match(/^\s*plate_audit\s+(plate-audit@\S+)\s*$/i);
+      const fragScreen = line.match(/^\s*frag_screen\s+(fragment-screen@\S+)\s*$/i);
       const calibrationLine = line.match(/^\s*calibration\s+(\S+)\s+(\S+)\s*$/i);
       if (sequence) {
         sawSequence = true;
@@ -573,6 +591,9 @@
       } else if (plateAudit) {
         out.plateAudit = plateAudit[1];
         out.plateAuditLine = i + 1;
+      } else if (fragScreen) {
+        out.fragScreen = fragScreen[1];
+        out.fragScreenLine = i + 1;
       } else if (calibrationLine) {
         out.calibration = out.calibration || {};
         const field = calibrationLine[1];
@@ -736,6 +757,11 @@
     const currentPlateAudit = plateAuditToken(now);
     if (lockedPlateAudit && currentPlateAudit && lockedPlateAudit !== currentPlateAudit) {
       lines.push(diffLine('input', 'plate-audit', `Plate audit: ${lockedPlateAudit} -> ${currentPlateAudit}.`));
+    }
+    const lockedFragScreen = locked.fragScreen || null;
+    const currentFragScreen = fragScreenToken(now);
+    if (lockedFragScreen && currentFragScreen && lockedFragScreen !== currentFragScreen) {
+      lines.push(diffLine('input', 'frag-screen', `Fragment screen: ${lockedFragScreen} -> ${currentFragScreen}.`));
     }
     if (now.calibration && locked.calibration) {
       const currentCal = calibrationOf(now);

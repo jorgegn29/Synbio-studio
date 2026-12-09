@@ -37,6 +37,14 @@
       how completely each factor is aliased with row, column, border ring,
       quadrant, pipetting/reading order, and plate. A measured CV and the
       replicate count give the minimum detectable fold. No CV is assumed.
+   ⑬ Fragment biosafety screen (E-FSCR-* / W-FSCR-*): when a synthesis
+      block is present, screen each fragment sequence on its own. E-FSCR-HIT
+      means that fragment contains a regulated signature. E-FSCR-ENGINE means
+      the select-agent screen could not run. E-FSCR-PARTITION means there is
+      no orderable partition. W-FSCR-HOMOLOGY is a k-mer alert without an
+      exact signature. W-FSCR-SHORT means the fragment is below the k-mer
+      minimum and the exact comparison still ran. The report is not a
+      clearance while any E-FSCR-* marker is present.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1097,6 +1105,49 @@ const BioDiagnostics = (function () {
     return null;
   }
 
+  function fragScreenCore() {
+    if (typeof require === 'function') {
+      try { return require('./fragment-biosafety-screen-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof FragmentBiosafetyScreen !== 'undefined') return FragmentBiosafetyScreen;
+    if (typeof globalThis !== 'undefined' && globalThis.FragmentBiosafetyScreen) return globalThis.FragmentBiosafetyScreen;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 13 — Per-fragment biosafety screen. One result per fragment.
+     A fragment that contains a regulated signature does not pass.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagFragScreen(code) {
+    const core = fragScreenCore();
+    const text = String(code || '');
+    if (!core || !/^\s*synthesis\s*\{/m.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'error',
+        startLine: 1,
+        endLine: 1,
+        message: `E-FSCR-ENGINE: ${error.message}`,
+        source: 'FragScreen',
+        code: 'E-FSCR-ENGINE',
+      }];
+    }
+    if (!result) return [];
+    const synthesisLine = text.split(/\n/).findIndex((line) => /^\s*synthesis\s*\{/.test(line));
+    const line = synthesisLine >= 0 ? synthesisLine + 1 : 1;
+    return result.diagnostics.map((item) => ({
+      severity: item.severity,
+      startLine: item.line || line,
+      endLine: item.line || line,
+      message: item.message,
+      source: 'FragScreen',
+      code: item.code,
+    }));
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
      RULE 11 — Fragment order sheet. One row per synthesis fragment.
      An SBOL export withheld by E-REPRO makes the sheet not valid.
@@ -1180,6 +1231,9 @@ const BioDiagnostics = (function () {
     // Rule 11: Fragment order sheet. Skipped unless the source declares synthesis.
     markers.push(...diagOrder(code));
 
+    // Rule 13: Per-fragment biosafety screen. Skipped unless the source declares synthesis.
+    markers.push(...diagFragScreen(code));
+
     // Rule 12: Plate DOE audit. Skipped unless the source declares a doe block.
     markers.push(...diagPlate(code));
 
@@ -1239,6 +1293,7 @@ const BioDiagnostics = (function () {
     diagPartition,
     diagOrder,
     diagPlate,
+    diagFragScreen,
   };
 
 })();

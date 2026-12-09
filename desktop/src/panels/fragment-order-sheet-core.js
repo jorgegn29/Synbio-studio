@@ -4,7 +4,9 @@
    fragment. Prices and complexity come from synth-providers. Junction
    uniqueness uses assembly-screening sharedStretch with the same floor as
    the partition planner. SBOL goes through SBOLExport.exportReviewed. An
-   export withheld for E-REPRO makes the sheet not valid. */
+   export withheld for E-REPRO makes the sheet not valid. evaluateSource
+   records the per-fragment biosafety screen as DBTL-FragScreen. Fragment
+   ids in that report are the same fragment_N ids as the sheet. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -32,6 +34,10 @@
 
   function partitionCore() {
     return loadModule('synthesis-partition-core.js', 'SynthesisPartitionCore');
+  }
+
+  function screenCore() {
+    return loadModule('fragment-biosafety-screen-core.js', 'FragmentBiosafetyScreen');
   }
 
   function providers() {
@@ -127,7 +133,16 @@
     }).filter(Boolean);
   }
 
-  function mergeTrailers(plan, lock, extra) {
+  function fragScreenToken(value) {
+    if (!value) return '';
+    if (typeof value === 'string') return text(value);
+    if (value.versionToken) return text(value.versionToken);
+    const screen = screenCore();
+    if (screen && typeof screen.versionToken === 'function') return text(screen.versionToken(value));
+    return '';
+  }
+
+  function mergeTrailers(plan, lock, extra, fragScreen) {
     const lines = [];
     const seen = new Set();
     function add(line) {
@@ -145,6 +160,8 @@
       const token = repro && typeof repro.versionToken === 'function' ? repro.versionToken(lock) : `synbio.lock@${lock.signature}`;
       add(`DBTL-Repro: ${token}`);
     }
+    const screenToken = fragScreenToken(fragScreen);
+    if (screenToken) add(`DBTL-FragScreen: ${screenToken}`);
     return lines;
   }
 
@@ -326,7 +343,7 @@
     const sequence = dna(source.sequence || '');
     const lock = source.lock || null;
     const current = source.current || null;
-    const trailers = mergeTrailers(plan, lock, (source.trailers || []).concat(contextTrailers(source)));
+    const trailers = mergeTrailers(plan, lock, (source.trailers || []).concat(contextTrailers(source)), source.fragScreen);
     const diagnostics = [];
     const accepted = plan && plan.ok !== false && plan.recommended !== false;
     if (!accepted) {
@@ -482,12 +499,27 @@
     const lock = repro && typeof repro.parseEmbeddedLock === 'function' ? repro.parseEmbeddedLock(text) : null;
     const current = repro && typeof repro.environmentFromSource === 'function' ? repro.environmentFromSource(text) : null;
     if (current && plan.versionToken && !current.partition) current.partition = plan.versionToken;
+    let fragScreen = '';
+    const screen = screenCore();
+    if (screen && typeof screen.build === 'function') {
+      try {
+        const report = screen.build({
+          partition: plan,
+          sequence: parsed.sequence || '',
+          concerns: parsed.concerns,
+          lock,
+          line: Number.isInteger(parsed.line) ? parsed.line : null,
+        });
+        fragScreen = report && report.versionToken ? report.versionToken : '';
+      } catch (_) { /* the order sheet still lists the fragments */ }
+    }
     return build({
       partition: plan,
       sequence: parsed.sequence || '',
       lock,
       current,
       trailers: trailersIn(text),
+      fragScreen,
       line: Number.isInteger(parsed.line) ? parsed.line : null,
     });
   }
