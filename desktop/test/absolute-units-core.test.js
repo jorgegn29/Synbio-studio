@@ -374,6 +374,19 @@ test('a calibrated readout is stored on the passport and compared by gain', () =
   assert.equal(prov.wasGeneratedBy.calibration.instrument, 'CLARIOstar');
   assert.equal(prov.wasGeneratedBy.calibration.lot, 'FL-1');
   assert.equal(prov.wasGeneratedBy.readout.perCell, 0.2);
+  assert.equal(prov.wasGeneratedBy.readout.unit, 'MEFL');
+  const shown = passport.formatCalibration(characterized);
+  assert.match(shown, /unit MEFL/);
+  assert.match(shown, /factor /);
+  assert.match(shown, /factor SE/);
+  assert.match(shown, /gain 1000/);
+  assert.match(shown, /lot FL-1/);
+  assert.match(shown, /reader CLARIOstar/);
+  assert.match(shown, /calibrated 2026-12-01/);
+  assert.match(prov.wasGeneratedBy.calibrationSummary, /factor /);
+  assert.match(prov.wasGeneratedBy.calibrationSummary, /factor SE/);
+  assert.ok(shown.includes(String(fit.factor)));
+  assert.ok(prov.wasGeneratedBy.calibrationSummary.includes(String(fit.factorSe)));
   const same = passport.checkDesign([{ name: 'pTet', passport: characterized }], { ...base, calibration: characterized.calibration });
   assert.equal(same.diagnostics.length, 0);
   assert.equal(same.score, 1);
@@ -383,11 +396,14 @@ test('a calibrated readout is stored on the passport and compared by gain', () =
   );
   assert.equal(drifted.score, 1);
   assert.equal(drifted.diagnostics.length, 1);
-  assert.equal(drifted.diagnostics[0].code, 'W-CAL');
+  assert.equal(drifted.diagnostics[0].code, 'E-CAL-MISMATCH');
+  assert.equal(drifted.diagnostics[0].severity, 'error');
   assert.match(drifted.diagnostics[0].message, /gain 1000/);
+  assert.match(drifted.diagnostics[0].message, /factor /);
+  assert.match(drifted.diagnostics[0].message, /factor SE/);
 });
 
-test('the editor passport emits W-CAL when calibration gains differ', () => {
+test('the editor passport emits E-CAL-MISMATCH when calibration gains differ', () => {
   const source = [
     'circuit demo {',
     '  promoter: pTet',
@@ -398,8 +414,11 @@ test('the editor passport emits W-CAL when calibration gains differ', () => {
     '    instrument: plate-reader',
     '    cal_gain: 1000',
     '    cal_unit: MEFL',
+    '    cal_factor: 0.1',
+    '    cal_factor_se: 0.001',
     '    cal_reader: CLARIOstar',
     '    cal_lot: FL-1',
+    '    cal_date: 2026-12-01',
     '  }',
     '  context {',
     '    host: "E. coli MG1655"',
@@ -408,15 +427,107 @@ test('the editor passport emits W-CAL when calibration gains differ', () => {
     '    instrument: plate-reader',
     '    cal_gain: 800',
     '    cal_unit: MEFL',
+    '    cal_factor: 0.1',
+    '    cal_factor_se: 0.001',
     '    cal_reader: CLARIOstar',
     '    cal_lot: FL-1',
+    '    cal_date: 2026-12-01',
+    '    assay_date: 2026-12-01',
     '  }',
     '}',
   ].join('\n');
-  const markers = diag.runDiagnostics(source).filter((item) => item.code === 'W-CAL' || item.code === 'W-CTX');
+  const markers = diag.runDiagnostics(source).filter((item) => item.code === 'E-CAL-MISMATCH' || item.code === 'W-CAL' || item.code === 'W-CTX');
   assert.equal(markers.length, 1);
-  assert.equal(markers[0].code, 'W-CAL');
+  assert.equal(markers[0].code, 'E-CAL-MISMATCH');
+  assert.equal(markers[0].severity, 'error');
   assert.match(markers[0].message, /gain 1000/);
+  assert.match(markers[0].message, /factor 0\.1/);
+  assert.match(markers[0].message, /factor SE 0\.001/);
+});
+
+function editorCircuit(passports, contextLines) {
+  return [
+    'circuit demo {',
+    '  promoter: pTet',
+    ...passports.flatMap((block) => block),
+    '  context {',
+    '    host: "E. coli MG1655"',
+    '    medium: LB',
+    '    temperature: 37',
+    '    instrument: plate-reader',
+    ...contextLines,
+    '  }',
+    '}',
+  ].join('\n');
+}
+
+function passportBlock(name, lines) {
+  return [`  passport ${name} {`, '    host: "E. coli MG1655"', '    medium: LB', '    temperature: 37', ...lines, '  }'];
+}
+
+test('the editor passport emits E-CAL-MISMATCH for a different lot or reader, and not for the same scale', () => {
+  const shared = [
+    '    cal_gain: 1000',
+    '    cal_unit: MEFL',
+    '    cal_channel: fluorescence',
+    '    cal_factor: 0.1',
+    '    cal_factor_se: 0.001',
+    '    cal_date: 2026-12-01',
+  ];
+  const same = diag.runDiagnostics(editorCircuit(
+    [passportBlock('pTet', [...shared, '    cal_reader: CLARIOstar', '    cal_lot: FL-1'])],
+    [...shared, '    cal_reader: CLARIOstar', '    cal_lot: FL-1', '    assay_date: 2026-12-01'],
+  )).filter((item) => item.code === 'E-CAL-MISMATCH');
+  assert.equal(same.length, 0);
+
+  const lot = diag.runDiagnostics(editorCircuit(
+    [
+      passportBlock('pTet', [...shared, '    cal_reader: CLARIOstar', '    cal_lot: FL-1']),
+      passportBlock('pLac', [...shared, '    cal_reader: CLARIOstar', '    cal_lot: FL-2']),
+    ],
+    ['    assay_date: 2026-12-01'],
+  )).filter((item) => item.code === 'E-CAL-MISMATCH');
+  assert.equal(lot.length, 1);
+  assert.equal(lot[0].severity, 'error');
+  assert.match(lot[0].message, /lot FL-2/);
+
+  const reader = diag.runDiagnostics(editorCircuit(
+    [
+      passportBlock('pTet', [...shared, '    cal_reader: CLARIOstar', '    cal_lot: FL-1']),
+      passportBlock('pLac', [...shared, '    cal_reader: Spark', '    cal_lot: FL-1']),
+    ],
+    ['    assay_date: 2026-12-01'],
+  )).filter((item) => item.code === 'E-CAL-MISMATCH');
+  assert.equal(reader.length, 1);
+  assert.match(reader[0].message, /reader Spark/);
+});
+
+test('the editor passport emits E-CAL-MISMATCH when the calibration is expired', () => {
+  const lines = [
+    '    cal_gain: 1000',
+    '    cal_unit: MEFL',
+    '    cal_channel: fluorescence',
+    '    cal_factor: 0.1',
+    '    cal_factor_se: 0.001',
+    '    cal_reader: CLARIOstar',
+    '    cal_lot: FL-1',
+    '    cal_date: 2026-12-01',
+  ];
+  const expired = diag.runDiagnostics(editorCircuit(
+    [passportBlock('pTet', lines)],
+    [...lines, '    assay_date: 2026-12-03'],
+  )).filter((item) => item.code === 'E-CAL-MISMATCH');
+  assert.equal(expired.length, 1);
+  assert.equal(expired[0].severity, 'error');
+  assert.match(expired[0].message, /older than the assay/);
+  assert.match(expired[0].message, /factor 0\.1/);
+  assert.match(expired[0].message, /factor SE 0\.001/);
+
+  const held = diag.runDiagnostics(editorCircuit(
+    [passportBlock('pTet', lines)],
+    [...lines, '    assay_date: 2026-12-03', '    max_age_days: 10'],
+  )).filter((item) => item.code === 'E-CAL-MISMATCH');
+  assert.equal(held.length, 0);
 });
 
 test('synbio.lock records the calibration and warns when the factor changes', () => {

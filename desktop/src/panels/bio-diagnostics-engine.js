@@ -11,9 +11,11 @@
    ⑤ Promoter–organism incompatibility (σ70 vs eukaryotic, T7 without DE3, etc.)
    ⑥ Context passport (W-CTX): heuristic distance from a characterized context.
       A passport instrument is also compared with the declared bench instrument ids.
-      W-CAL is a separate warning when a passport and the design context name
-      different calibration gains, units, lots, or readers. It does not change
-      the W-CTX score.
+      E-CAL-MISMATCH is an error when absolute MEFL or nM values must not be
+      mixed: gain, unit, lot, reader, or factor differ, or the calibration is
+      expired (fluorescence 1 day, absorbance 7 days, unless max_age_days is
+      set). W-CAL stays an info marker when that calibration is not reliable.
+      Neither changes the W-CTX score.
    ⑦ Bench feasibility (E-LAB / W-LAB): a construction plan against a declared bench.
       There is no separate rule registry; runDiagnostics calls each function.
    ⑧ Reproducibility (E-REPRO / W-REPRO): when a synbio.lock block is present,
@@ -768,6 +770,9 @@ const BioDiagnostics = (function () {
     const calLot = fieldValue(lines, 'cal_lot');
     const calDate = fieldValue(lines, 'cal_date');
     const calChannel = fieldValue(lines, 'cal_channel');
+    const assayDate = fieldValue(lines, 'assay_date') || fieldValue(lines, 'assayed_on');
+    const maxAgeRaw = fieldValue(lines, 'max_age_days');
+    const maxAgeDays = maxAgeRaw === '' ? undefined : Number(maxAgeRaw);
     const calibration = (calGain || calUnit || calFactor || calReader || calLot || calDate || calChannel) ? {
       gain: calGain === '' ? undefined : (Number.isFinite(Number(calGain)) ? Number(calGain) : calGain),
       unit: calUnit || undefined,
@@ -787,6 +792,8 @@ const BioDiagnostics = (function () {
       instrument: instrument || undefined,
       dbtl: commit || tag ? { commit: commit || undefined, tag: tag || undefined } : undefined,
       calibration,
+      assayedOn: assayDate || undefined,
+      maxAgeDays: Number.isFinite(maxAgeDays) ? maxAgeDays : undefined,
     };
   }
 

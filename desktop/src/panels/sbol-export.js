@@ -59,6 +59,9 @@ const SBOLExport = (function () {
   function contextPassport() {
     if (typeof ContextPassportCore !== 'undefined') return ContextPassportCore;
     if (typeof globalThis !== 'undefined' && globalThis.ContextPassportCore) return globalThis.ContextPassportCore;
+    if (typeof require === 'function') {
+      try { return require('./context-passport-core.js'); } catch (_) { /* classic browser script */ }
+    }
     return null;
   }
 
