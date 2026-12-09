@@ -197,6 +197,8 @@
     if (screen) payload.screen = screen;
     const partition = partitionToken(source);
     if (partition) payload.partition = partition;
+    const plateAudit = plateAuditToken(source);
+    if (plateAudit) payload.plateAudit = plateAudit;
     const calibration = calibrationOf(source);
     if (calibration) payload.calibration = calibration;
     return payload;
@@ -261,6 +263,14 @@
     if (typeof source.partition === 'string') return text(source.partition);
     const mod = loadModule('synthesis-partition-core.js', 'SynthesisPartitionCore');
     if (mod && typeof mod.versionToken === 'function') return mod.versionToken(source.partition);
+    return null;
+  }
+
+  function plateAuditToken(source) {
+    if (!source || source.plateAudit == null || source.plateAudit === '') return null;
+    if (typeof source.plateAudit === 'string') return text(source.plateAudit);
+    const mod = loadModule('plate-doe-audit-core.js', 'PlateDOEAuditCore');
+    if (mod && typeof mod.versionToken === 'function') return mod.versionToken(source.plateAudit);
     return null;
   }
 
@@ -391,6 +401,13 @@
       diagnostics.push(diagnostic(
         'W-REPRO', 'warning', 'partition', now.partitionLine,
         `Synthesis partition changed from ${locked.partition} to ${nowPartition}.`,
+      ));
+    }
+    const nowPlateAudit = plateAuditToken(now);
+    if (locked.plateAudit && nowPlateAudit && locked.plateAudit !== nowPlateAudit) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'plate-audit', now.plateAuditLine,
+        `Plate audit changed from ${locked.plateAudit} to ${nowPlateAudit}.`,
       ));
     }
     if (now.calibration) {
@@ -527,6 +544,7 @@
       const version = line.match(/^\s*(sim_engine|stochastic_engine|host_circuit|database_client|database_catalog)\s+(\S+)\s*$/i);
       const screen = line.match(/^\s*screen\s+(assembly-screen@\S+)\s*$/i);
       const partition = line.match(/^\s*partition\s+(synth-partition@\S+)\s*$/i);
+      const plateAudit = line.match(/^\s*plate_audit\s+(plate-audit@\S+)\s*$/i);
       const calibrationLine = line.match(/^\s*calibration\s+(\S+)\s+(\S+)\s*$/i);
       if (sequence) {
         sawSequence = true;
@@ -552,6 +570,9 @@
       } else if (partition) {
         out.partition = partition[1];
         out.partitionLine = i + 1;
+      } else if (plateAudit) {
+        out.plateAudit = plateAudit[1];
+        out.plateAuditLine = i + 1;
       } else if (calibrationLine) {
         out.calibration = out.calibration || {};
         const field = calibrationLine[1];
@@ -710,6 +731,11 @@
     const currentPartition = partitionToken(now);
     if (lockedPartition && currentPartition && lockedPartition !== currentPartition) {
       lines.push(diffLine('input', 'partition', `Synthesis partition: ${lockedPartition} -> ${currentPartition}.`));
+    }
+    const lockedPlateAudit = locked.plateAudit || null;
+    const currentPlateAudit = plateAuditToken(now);
+    if (lockedPlateAudit && currentPlateAudit && lockedPlateAudit !== currentPlateAudit) {
+      lines.push(diffLine('input', 'plate-audit', `Plate audit: ${lockedPlateAudit} -> ${currentPlateAudit}.`));
     }
     if (now.calibration && locked.calibration) {
       const currentCal = calibrationOf(now);

@@ -4113,6 +4113,115 @@
     bind('#meta-sched',    v => exp.metadata.scheduled_for = v ? new Date(v).toISOString() : '');
   }
 
+  function plateAuditApi() {
+    if (typeof PlateDOEAuditCore !== 'undefined') return PlateDOEAuditCore;
+    if (typeof globalThis !== 'undefined' && globalThis.PlateDOEAuditCore) return globalThis.PlateDOEAuditCore;
+    return null;
+  }
+
+  function plateAuditInput(exp) {
+    const equipment = (exp.protocol_link && exp.protocol_link.equipment) || [];
+    const table = (typeof OpentronsEngine !== 'undefined' && OpentronsEngine.PIPETTES)
+      || (typeof window !== 'undefined' && window.OpentronsEngine && window.OpentronsEngine.PIPETTES)
+      || null;
+    const pipette = equipment.find((id) => table && table[id]) || (exp.doe && exp.doe.pipette) || '';
+    let noise = null;
+    if (exp.calibration && typeof exp.calibration === 'object') noise = { fit: exp.calibration };
+    else if (exp.plate && exp.plate.noise) noise = exp.plate.noise;
+    else if (exp.doe && exp.doe.noise) noise = exp.doe.noise;
+    const reader = typeof PlateReaderEngine !== 'undefined'
+      ? PlateReaderEngine
+      : (typeof window !== 'undefined' ? window.PlateReaderEngine : null);
+    if (!noise && reader && reader.calibrations) {
+      const fit = reader.calibrations.fluorescence || reader.calibrations.absorbance;
+      if (fit) noise = { fit };
+    }
+    return {
+      doe: exp.doe,
+      plate: exp.plate,
+      hypothesis: exp.hypothesis,
+      samples: exp.samples,
+      pipette,
+      noise,
+      manifest: exp.metadata && (exp.metadata.bench || exp.metadata.manifest) || null,
+    };
+  }
+
+  function plateAuditMarkup(report) {
+    if (!report) return '';
+    const axes = [
+      ['row', 'Fila'],
+      ['column', 'Columna'],
+      ['ring', 'Anillo'],
+      ['quadrant', 'Cuadrante'],
+      ['order', 'Orden'],
+      ['plate', 'Placa'],
+    ];
+    const factors = [];
+    (report.aliases || []).forEach((row) => {
+      if (!factors.includes(row.factor)) factors.push(row.factor);
+    });
+    const header = axes.map((axis) => `<th style="${th()}">${axis[1]}</th>`).join('');
+    const bodyRows = factors.map((factor) => {
+      const cells = axes.map((axis) => {
+        const row = report.aliases.find((item) => item.factor === factor && item.axis === axis[0]);
+        const value = row ? row.percent : 0;
+        const color = value === 100 ? '#f85149' : '#c9d1d9';
+        return `<td style="${td()};color:${color};font-weight:${value === 100 ? 800 : 500};">${value}%</td>`;
+      }).join('');
+      return `<tr style="border-top:1px solid #21262d;"><td style="${td()}">${escapeHtml(factor)}</td>${cells}</tr>`;
+    }).join('');
+    const table = factors.length
+      ? `<table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr><th style="${th()}">Factor</th>${header}</tr></thead><tbody>${bodyRows}</tbody></table>`
+      : '';
+    const lines = (report.diagnostics || []).map((item) => {
+      const color = item.severity === 'error' ? '#f85149' : item.severity === 'warning' ? '#d29922' : '#8b949e';
+      return `<div style="color:${color};font-size:12px;line-height:1.45;">${escapeHtml(item.message)}</div>`;
+    }).join('');
+    const swaps = report.swaps && report.swaps.length
+      ? `<div style="font-size:12px;color:#79c0ff;">Reparación mínima: ${escapeHtml(report.swaps.map((swap) => swap.label).join(', '))}</div>`
+      : '';
+    return `<div style="display:grid;gap:8px;">
+      <div style="font-size:12px;font-weight:700;color:#e6edf3;">Auditoría de confusión espacial y potencia</div>
+      ${table}
+      ${lines || '<div style="font-size:12px;color:#8b949e;">Sin diagnósticos para la placa actual.</div>'}
+      ${swaps}
+      <div style="font-size:11px;color:#6e7681;">${escapeHtml(report.versionToken || '')} · semilla ${escapeHtml(String(report.seed))}. Auto-asignar aplica este diff.</div>
+    </div>`;
+  }
+
+  /* Full factorial in factor order, replicates nested. The randomization
+     seed is not applied here. Auto-asignar runs DOE uses it to choose the
+     well swaps that break spatial aliases. */
+  function generateDoeRuns(doe) {
+    const factors = (doe.factors || []).filter((factor) => factor && String(factor.name || '').trim() && Array.isArray(factor.levels) && factor.levels.length);
+    const replicates = Math.max(1, parseInt(doe.replicates, 10) || 1);
+    let combos = [{}];
+    factors.forEach((factor) => {
+      const name = String(factor.name).trim();
+      const next = [];
+      combos.forEach((combo) => {
+        factor.levels.forEach((level) => {
+          next.push(Object.assign({}, combo, { [name]: level }));
+        });
+      });
+      combos = next;
+    });
+    const runs = [];
+    combos.forEach((conditions) => {
+      for (let replicate = 1; replicate <= replicates; replicate += 1) {
+        const order = runs.length + 1;
+        runs.push({
+          order,
+          run_id: `R${String(order).padStart(2, '0')}`,
+          replicate,
+          conditions: Object.assign({}, conditions),
+        });
+      }
+    });
+    return runs;
+  }
+
   /* ─── tab 2: DOE ──────────────────────────────────────────────────────── */
   function renderDoe(body, exp) {
     body.innerHTML = `
@@ -4137,7 +4246,7 @@
         </div>
         <div style="display:flex;gap:10px;align-items:center;">
           <button id="doe-generate" style="${btnPrimary()}">⚙️ Generar tabla de runs</button>
-          <span style="font-size:11px;color:#8b949e;">Full factorial · randomización con seed reproducible</span>
+          <span style="font-size:11px;color:#8b949e;">Full factorial. La semilla se usa al auto-asignar la placa.</span>
         </div>
         <div id="doe-runs"></div>
       </div>
@@ -4248,6 +4357,7 @@
           <div id="plate-grid" style="display:grid;grid-template-columns:auto repeat(${cols},minmax(28px,1fr));gap:3px;min-width:${cols*30+30}px;"></div>
         </div>
         <div id="plate-selection" style="border:1px solid #21262d;background:#0d1117;border-radius:10px;padding:10px;display:grid;gap:6px;font-size:12px;color:#c9d1d9;"></div>
+        <div id="plate-audit" style="border:1px solid #21262d;background:#0d1117;border-radius:10px;padding:10px;display:grid;gap:6px;"></div>
       </div>
     `;
     const grid = body.querySelector('#plate-grid');
@@ -4277,6 +4387,21 @@
         }
       }
       renderSelection();
+      renderPlateAudit();
+    }
+    function renderPlateAudit() {
+      const slot = body.querySelector('#plate-audit');
+      if (!slot) return;
+      const api = plateAuditApi();
+      if (!api) {
+        slot.innerHTML = '';
+        return;
+      }
+      try {
+        slot.innerHTML = plateAuditMarkup(api.audit(plateAuditInput(exp)));
+      } catch (error) {
+        slot.innerHTML = `<div style="color:#f85149;font-size:12px;">E-DOE: ${escapeHtml(error.message)}</div>`;
+      }
     }
     function cell(text, kind, id, w) {
       const el = document.createElement('div');
@@ -4333,26 +4458,67 @@
     body.querySelector('#plate-auto').addEventListener('click', async () => {
       const runs = exp.doe.runs || [];
       if (!runs.length) { toast('Genera primero la tabla de runs en la pestaña DOE', 'warning'); return; }
-      exp.plate.wells = {};
+      const blockedIds = new Set();
+      Object.entries(exp.plate.wells || {}).forEach(([id, well]) => {
+        if (well && (well.blocked === true || well.status === 'blocked')) blockedIds.add(id);
+      });
+      (exp.samples || []).forEach((sample) => {
+        if (sample && sample.status === 'blocked' && sample.well) blockedIds.add(sample.well);
+      });
+      const preserved = {};
+      blockedIds.forEach((id) => {
+        preserved[id] = Object.assign({}, exp.plate.wells[id] || {}, { blocked: true, status: 'blocked' });
+      });
+      exp.plate.wells = preserved;
       const palette = ['#58a6ff','#7ee787','#d29922','#f85149','#bc8cff','#ff7b72','#39d353','#79c0ff'];
       let idx = 0;
+      let placed = 0;
       for (const r of runs) {
+        while (idx < rowLetters.length * cols) {
+          const row = rowLetters[Math.floor(idx / cols)];
+          const col = (idx % cols) + 1;
+          if (!blockedIds.has(`${row}${col}`)) break;
+          idx += 1;
+        }
         if (idx >= rowLetters.length * cols) break;
         const row = rowLetters[Math.floor(idx / cols)];
         const col = (idx % cols) + 1;
-        const condStr = Object.entries(r.conditions).map(([k,v]) => `${k}=${v}`).join('|');
+        const condStr = Object.entries(r.conditions || {}).map(([k, v]) => `${k}=${v}`).join('|');
         exp.plate.wells[`${row}${col}`] = {
           sample: `${r.run_id} r${r.replicate}`,
           condition: condStr,
-          color: palette[Object.keys(r.conditions).length ? (Object.values(r.conditions).join('').length % palette.length) : (idx % palette.length)],
+          conditions: Object.assign({}, r.conditions || {}),
+          run_id: r.run_id,
+          replicate: r.replicate,
+          color: palette[Object.keys(r.conditions || {}).length ? (Object.values(r.conditions).join('').length % palette.length) : (idx % palette.length)],
         };
-        idx++;
+        idx += 1;
+        placed += 1;
+      }
+      let swapNote = '';
+      const api = plateAuditApi();
+      if (api) {
+        try {
+          const before = api.audit(plateAuditInput(exp));
+          if (before.swaps.length) {
+            exp.plate.wells = api.applySwaps(exp.plate.wells, before.swaps);
+            exp.plate.auditSwaps = before.swaps.map((swap) => swap.label);
+            swapNote = ` Reparación (${before.swaps.length}): ${before.swaps.map((swap) => swap.label).join(', ')}.`;
+          } else {
+            exp.plate.auditSwaps = [];
+          }
+          const notes = before.diagnostics.map((item) => item.message).join('\n');
+          setWorkbenchConsoleOutput('Auto-asignar runs DOE', `${placed} runs asignados a la placa.${swapNote}${notes ? `\n${notes}` : ''}`);
+        } catch (error) {
+          setWorkbenchConsoleOutput('Auto-asignar runs DOE', `${placed} runs asignados a la placa. La auditoría no pudo calcular el diff: ${error.message}`);
+        }
+      } else {
+        setWorkbenchConsoleOutput('Auto-asignar runs DOE', `${placed} runs asignados a la placa.`);
       }
       state.selectedPlateWell = Object.keys(exp.plate.wells)[0] || '';
-      setWorkbenchConsoleOutput('Auto-asignar runs DOE', `${idx} runs asignados a la placa.`);
       await persistExperiment(exp);
       renderGrid();
-      toast(`${idx} runs asignados a la placa`, 'success');
+      toast(`${placed} runs asignados a la placa${swapNote ? ' · diff aplicado' : ''}`, 'success');
     });
   }
 

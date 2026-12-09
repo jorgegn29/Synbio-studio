@@ -33,6 +33,10 @@
       was withheld. E-ORD-PROVIDER means a fragment has no accepting quote.
       W-ORD-PRICE, W-ORD-JUNCTION, and W-ORD-LENGTH are warnings. The sheet is
       not valid while any E-ORD-* marker is present.
+   ⑫ Plate DOE audit (E-DOE / W-DOE): when a doe block is present, score
+      how completely each factor is aliased with row, column, border ring,
+      quadrant, pipetting/reading order, and plate. A measured CV and the
+      replicate count give the minimum detectable fold. No CV is assumed.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1030,6 +1034,60 @@ const BioDiagnostics = (function () {
     return markers;
   }
 
+  function plateCore() {
+    if (typeof require === 'function') {
+      try { return require('./plate-doe-audit-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof PlateDOEAuditCore !== 'undefined') return PlateDOEAuditCore;
+    if (typeof globalThis !== 'undefined' && globalThis.PlateDOEAuditCore) return globalThis.PlateDOEAuditCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 12 — Plate DOE audit. Alias, measured power, and a swap diff.
+     Skipped unless the source declares a doe block.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagPlate(code) {
+    const core = plateCore();
+    const text = String(code || '');
+    if (!core || !/^\s*doe\s*\{/m.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'error',
+        startLine: 1,
+        endLine: 1,
+        message: `E-DOE: ${error.message}`,
+        source: 'PlateDOE',
+        code: 'E-DOE',
+      }];
+    }
+    if (!result) return [];
+    const doeLine = text.split(/\n/).findIndex((line) => /^\s*doe\s*\{/.test(line));
+    const line = doeLine >= 0 ? doeLine + 1 : 1;
+    const markers = result.diagnostics.map((item) => ({
+      severity: item.severity,
+      startLine: item.line || line,
+      endLine: item.line || line,
+      message: item.message,
+      source: 'PlateDOE',
+      code: item.code,
+    }));
+    if (result.summary) {
+      markers.push({
+        severity: 'info',
+        startLine: line,
+        endLine: line,
+        message: result.summary,
+        source: 'PlateDOE',
+        code: 'DOE',
+      });
+    }
+    return markers;
+  }
+
   function orderCore() {
     if (typeof require === 'function') {
       try { return require('./fragment-order-sheet-core'); } catch (_) { /* classic browser script */ }
@@ -1122,6 +1180,9 @@ const BioDiagnostics = (function () {
     // Rule 11: Fragment order sheet. Skipped unless the source declares synthesis.
     markers.push(...diagOrder(code));
 
+    // Rule 12: Plate DOE audit. Skipped unless the source declares a doe block.
+    markers.push(...diagPlate(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1177,6 +1238,7 @@ const BioDiagnostics = (function () {
     diagScreen,
     diagPartition,
     diagOrder,
+    diagPlate,
   };
 
 })();
