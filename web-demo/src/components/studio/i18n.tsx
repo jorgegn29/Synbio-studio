@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { chooseLang, readStoredLang, translate, translateLine, writeLang, type Lang } from '../../../../client/src/locale';
+import { chooseLang, readStoredLang, translateBlock, translateLine, writeLang, type Lang } from '../../../../client/src/locale';
 
 const LocaleContext = createContext<{ lang: Lang; setLang: (lang: Lang) => void }>({
   lang: 'en',
@@ -39,7 +39,7 @@ export function LanguageSwitch() {
   );
 }
 
-const SKIP = 'textarea, input, script, style, code, svg, .code-card, .monaco-editor, .lang-switch, [contenteditable="true"]';
+const SKIP = 'textarea, input, script, style, code, .code-card, .monaco-editor, .lang-switch, [contenteditable="true"]';
 
 function skipNode(node: Node): boolean {
   const el = node.parentElement;
@@ -58,10 +58,7 @@ export function applyDomLocale(root: ParentNode, lang: Lang) {
   }
   for (const text of texts) {
     if (skipNode(text)) continue;
-    const inLog = Boolean(text.parentElement?.closest('.bottom pre'));
-    const next = inLog
-      ? text.data.split('\n').map(line => translateLine(line, 'en')).join('\n')
-      : translateLine(text.data, 'en');
+    const next = translateBlock(text.data, 'en');
     if (next !== text.data) text.data = next;
   }
   root.querySelectorAll<HTMLElement>('[placeholder], [title], [aria-label]').forEach(el => {
@@ -69,10 +66,15 @@ export function applyDomLocale(root: ParentNode, lang: Lang) {
     (['placeholder', 'title', 'aria-label'] as const).forEach(attr => {
       const value = el.getAttribute(attr);
       if (!value) return;
-      const next = translate(value, 'en');
+      const next = translateLine(value, 'en');
       if (next !== value) el.setAttribute(attr, next);
     });
   });
+}
+
+export function useT() {
+  const { lang } = useLocale();
+  return useCallback((text: string) => translateBlock(text, lang), [lang]);
 }
 
 export function useDomLocale(rootRef: React.RefObject<HTMLElement | null>) {

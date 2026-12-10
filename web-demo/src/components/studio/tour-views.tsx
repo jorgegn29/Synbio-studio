@@ -5,6 +5,7 @@ import { useStudio } from './studio-context';
 import { catalogSequence, CATALOG } from '@/lib/studio-model';
 import { translateDna } from '@/lib/science';
 import { Quadrant3D } from './three-views';
+import { useT } from './i18n';
 
 function Btn({ children, onClick, tone = '' }: { children: React.ReactNode; onClick: () => void; tone?: string }) {
   return <button type="button" className={`studio-btn ${tone}`} onClick={onClick}>{children}</button>;
@@ -130,6 +131,7 @@ export function ProgramaView() {
 }
 
 export function GuidedFlows() {
+  const t = useT();
   const studio = useStudio();
   const [cds, setCds] = useState('gfp');
   const [loci, setLoci] = useState('locus A');
@@ -159,8 +161,8 @@ export function GuidedFlows() {
       {open && (
         <form className="tour-card" onSubmit={event => { event.preventDefault(); studio.openProject('tu1.bio', 'editor'); studio.runNamedTool('codon'); studio.log(`Optimización pedida para ${cds} en ${loci}.`); }}>
           <h3>Configura la optimización</h3>
-          <label>Secuencias / CDS<input value={cds} onChange={event => setCds(event.target.value)} /></label>
-          <label>Loci<input value={loci} onChange={event => setLoci(event.target.value)} /></label>
+          <label>Secuencias / CDS<input value={t(cds)} onChange={event => setCds(event.target.value)} /></label>
+          <label>Loci<input value={t(loci)} onChange={event => setLoci(event.target.value)} /></label>
           <Btn tone="green" onClick={() => { studio.openProject('tu1.bio', 'editor'); studio.runNamedTool('codon'); }}>Optimizar</Btn>
         </form>
       )}
@@ -169,6 +171,7 @@ export function GuidedFlows() {
 }
 
 export function NodeCanvas() {
+  const t = useT();
   const studio = useStudio();
   const selected = studio.hypotheses.find(node => node.id === studio.selectedHyp);
   const [draft, setDraft] = useState(selected);
@@ -206,11 +209,11 @@ export function NodeCanvas() {
       {draft && (
         <form className="tour-card" onSubmit={event => { event.preventDefault(); studio.updateHyp(draft); }}>
           <h3>Variante</h3>
-          <label>Nombre<input value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
-          <label>Locus<input value={draft.locus ?? ''} onChange={event => setDraft({ ...draft, locus: event.target.value })} /></label>
-          <label>Promotor<input value={draft.promoter ?? ''} onChange={event => setDraft({ ...draft, promoter: event.target.value })} /></label>
-          <label>RBS<input value={draft.rbs ?? ''} onChange={event => setDraft({ ...draft, rbs: event.target.value })} /></label>
-          <label>Hipótesis<textarea value={draft.hipotesis} onChange={event => setDraft({ ...draft, hipotesis: event.target.value })} /></label>
+          <label>Nombre<input value={t(draft.name)} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
+          <label>Locus<input value={t(draft.locus ?? '')} onChange={event => setDraft({ ...draft, locus: event.target.value })} /></label>
+          <label>Promotor<input value={t(draft.promoter ?? '')} onChange={event => setDraft({ ...draft, promoter: event.target.value })} /></label>
+          <label>RBS<input value={t(draft.rbs ?? '')} onChange={event => setDraft({ ...draft, rbs: event.target.value })} /></label>
+          <label>Hipótesis<textarea value={t(draft.hipotesis)} onChange={event => setDraft({ ...draft, hipotesis: event.target.value })} /></label>
           <Btn tone="green" onClick={() => studio.updateHyp(draft)}>Guardar</Btn>
         </form>
       )}
@@ -348,6 +351,7 @@ function Schedule() {
 }
 
 function ElnForm() {
+  const t = useT();
   const studio = useStudio();
   const [operator, setOperator] = useState('op-local');
   const [nombre, setNombre] = useState('Operador');
@@ -360,8 +364,8 @@ function ElnForm() {
       <h3>Electronic Lab Notebook</h3>
       <p>Identificador {uuid}</p>
       <label>ID<input value={operator} onChange={event => setOperator(event.target.value)} /></label>
-      <label>Nombre<input value={nombre} onChange={event => setNombre(event.target.value)} /></label>
-      <label>Data<textarea value={data} onChange={event => setData(event.target.value)} /></label>
+      <label>Nombre<input value={t(nombre)} onChange={event => setNombre(event.target.value)} /></label>
+      <label>Data<textarea value={t(data)} onChange={event => setData(event.target.value)} /></label>
       <div className="row wrap">
         <Btn onClick={() => { setSteps(prev => [...prev, `Paso ${prev.length + 1}`]); write('paso'); }}>Añadir paso</Btn>
         <Btn onClick={() => write(`resultado ${data}`)}>Añadir resultado</Btn>

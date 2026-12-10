@@ -2,6 +2,8 @@
 
 import React, { useMemo, useRef, useEffect } from 'react';
 import type { SimulationResult } from '@/lib/simulator';
+import { useLocale } from '@/components/studio/i18n';
+import { translate } from '../../../client/src/locale';
 import { Activity, Clock, Zap, TrendingUp } from 'lucide-react';
 
 interface SimulationViewProps {
@@ -11,12 +13,12 @@ interface SimulationViewProps {
 
 export default function SimulationView({ result, isRunning }: SimulationViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { lang } = useLocale();
 
-  // Draw chart on canvas
   useEffect(() => {
     if (!result || !canvasRef.current) return;
-    drawChart(canvasRef.current, result);
-  }, [result]);
+    drawChart(canvasRef.current, result, lang);
+  }, [result, lang]);
 
   if (!result) {
     return (
@@ -84,7 +86,7 @@ function StatBadge({ icon, label, value, color }: { icon: React.ReactNode; label
 
 // ─── Canvas Chart Drawing ────────────────────────────────────
 
-function drawChart(canvas: HTMLCanvasElement, result: SimulationResult) {
+function drawChart(canvas: HTMLCanvasElement, result: SimulationResult, lang: 'es' | 'en') {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
@@ -153,10 +155,10 @@ function drawChart(canvas: HTMLCanvasElement, result: SimulationResult) {
   ctx.fillStyle = '#94a3b8';
   ctx.font = '11px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('Tiempo', PAD.left + plotW / 2, H - 4);
+  ctx.fillText(translate('Tiempo', lang), PAD.left + plotW / 2, H - 4);
   ctx.translate(14, PAD.top + plotH / 2);
   ctx.rotate(-Math.PI / 2);
-  ctx.fillText('Moléculas', 0, 0);
+  ctx.fillText(translate('Moléculas', lang), 0, 0);
   ctx.restore();
 
   // Draw each species
