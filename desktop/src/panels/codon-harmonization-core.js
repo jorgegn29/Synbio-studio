@@ -13,8 +13,21 @@
    cutoffs are class boundaries for this diagnostic, not measured dwell
    times. A lost pause is rare in the origin and common in the host. A new
    pause is common in the origin and rare in the host. The message names
-   the host synonym whose w is closest to the origin w. The sequence stays
-   as written. Nothing here enters the synbio.lock signature. */
+   the host synonym whose w is closest to the origin w and the class that
+   synonym actually falls in. Closeness in w does not mean the synonym is
+   in the same class. The sequence stays as written. Nothing here enters
+   the synbio.lock signature.
+
+   Literals follow forms already in the repo: `sequence name = "ATG..."`
+   (client/README.md, the intellisense notes, and
+   examples/crispr-biosafety/designs/egfp-guide.bio) and `sequence: "ATG..."`
+   (client/snippets/bioscript.json). A literal is a CDS inside a gene or
+   cds block, when the keyword is cds, or when the bases are one frame:
+   length a multiple of 3, ATG at the start, and any in-frame stop on the
+   final codon. A 5' fragment with no stop is still that frame. The name
+   (`target`, `gfp`) is not the role. Promoter, RBS, terminator, spacer,
+   origin, operator, primer, and gRNA sequences are not CDS lines. Any
+   other literal is ignored with no diagnostic. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -334,16 +347,29 @@
       ));
     }
 
+    function suggestionHint(site) {
+      const sug = site.suggestion;
+      if (!sug) return 'The CDS was not rewritten.';
+      const sugBand = band(sug.w);
+      const where = sugBand === 'rare'
+        ? `in the rare class (w=${sug.w.toFixed(3)})`
+        : sugBand === 'common'
+          ? `in the common class (w=${sug.w.toFixed(3)})`
+          : `between the rare and common cutoffs (w=${sug.w.toFixed(3)})`;
+      const gap = sugBand === site.originBand ? '' : ` It is not in the ${site.originBand} class.`;
+      const which = sug.codon === site.codon
+        ? `This codon is already the closest ${host.token} synonym by relative adaptiveness, ${where}.`
+        : `The closest ${host.token} synonym by relative adaptiveness is ${sug.codon}, ${where}.`;
+      return `${which}${gap} The CDS was not rewritten.`;
+    }
+
     function pauseMessage(site, kind) {
       const aa = site.aa3 || site.aa;
-      const same = site.suggestion && site.suggestion.codon === site.codon;
-      const hint = same
-        ? `This codon is already the closest ${host.token} match (w=${formatW(site.suggestion.w)}).`
-        : `The ${host.token} codon closest to the source rarity is ${site.suggestion.codon} (w=${formatW(site.suggestion.w)}).`;
+      const hint = suggestionHint(site);
       if (kind === 'lost') {
-        return `W-HARMON-LOST: ${name} residue ${site.residue} ${aa} ${site.codon} is rare in ${origin.token} (w=${formatW(site.wOrigin)}) and common in ${host.token} (w=${formatW(site.wHost)}). The source pause is absent in the host. ${hint} The CDS was not rewritten.`;
+        return `W-HARMON-LOST: ${name} residue ${site.residue} ${aa} ${site.codon} is rare in ${origin.token} (w=${formatW(site.wOrigin)}) and common in ${host.token} (w=${formatW(site.wHost)}). The source pause is absent in the host. ${hint}`;
       }
-      return `W-HARMON-NEW: ${name} residue ${site.residue} ${aa} ${site.codon} is common in ${origin.token} (w=${formatW(site.wOrigin)}) and rare in ${host.token} (w=${formatW(site.wHost)}). The host adds a pause the source does not have. ${hint} The CDS was not rewritten.`;
+      return `W-HARMON-NEW: ${name} residue ${site.residue} ${aa} ${site.codon} is common in ${origin.token} (w=${formatW(site.wOrigin)}) and rare in ${host.token} (w=${formatW(site.wHost)}). The host adds a pause the source does not have. ${hint}`;
     }
 
     lost.forEach((site) => {
@@ -380,11 +406,121 @@
   }
 
   function uncomment(text) {
-    return String(text || '').replace(/\r/g, '').split('\n').map((line) => line.replace(/\/\/.*$/, '')).join('\n');
+    const src = String(text || '').replace(/\r/g, '');
+    let out = '';
+    let i = 0;
+    let quote = null;
+    while (i < src.length) {
+      const ch = src[i];
+      const next = src[i + 1];
+      if (quote) {
+        out += ch;
+        if (ch === quote) quote = null;
+        i += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        out += ch;
+        i += 1;
+        continue;
+      }
+      if (ch === '/' && next === '/') {
+        while (i < src.length && src[i] !== '\n') {
+          out += ' ';
+          i += 1;
+        }
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        out += '  ';
+        i += 2;
+        while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) {
+          out += src[i] === '\n' ? '\n' : ' ';
+          i += 1;
+        }
+        if (i < src.length) {
+          out += '  ';
+          i += 2;
+        }
+        continue;
+      }
+      out += ch;
+      i += 1;
+    }
+    return out;
   }
 
   function cleanToken(raw) {
     return String(raw || '').trim().replace(/[,;]+$/g, '').replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  const BLOCK_ROLE = {
+    gene: 'cds',
+    cds: 'cds',
+    promoter: 'noncoding',
+    rbs: 'noncoding',
+    terminator: 'noncoding',
+    origin: 'noncoding',
+    ori: 'noncoding',
+    spacer: 'noncoding',
+    grna: 'noncoding',
+    operator: 'noncoding',
+    insulator: 'noncoding',
+    primer: 'noncoding',
+    scar: 'noncoding',
+    protein: 'noncoding',
+  };
+  const STOP_CODONS = { TAA: true, TAG: true, TGA: true };
+
+  function frameIsCoding(dna) {
+    const seq = cleanDna(dna);
+    if (seq.length < 3 || seq.length % 3 !== 0) return false;
+    if (seq.slice(0, 3) !== 'ATG') return false;
+    for (let i = 0; i < seq.length; i += 3) {
+      if (STOP_CODONS[seq.slice(i, i + 3)] && i + 3 !== seq.length) return false;
+    }
+    return true;
+  }
+
+  function maskQuotes(line) {
+    return line.replace(/"(?:[^"\\]|\\.)*"/g, (literal) => '"' + ' '.repeat(Math.max(0, literal.length - 2)) + '"');
+  }
+
+  function walkBraces(masked, stack, until) {
+    let pending = null;
+    const limit = until == null ? masked.length : until;
+    for (let i = 0; i < limit; i += 1) {
+      const ch = masked[i];
+      if (/[A-Za-z_]/.test(ch)) {
+        let j = i + 1;
+        while (j < limit && /\w/.test(masked[j])) j += 1;
+        const word = masked.slice(i, j).toLowerCase();
+        if (Object.prototype.hasOwnProperty.call(BLOCK_ROLE, word)) pending = BLOCK_ROLE[word];
+        i = j - 1;
+        continue;
+      }
+      if (ch === '{') {
+        stack.push(pending || 'other');
+        pending = null;
+      } else if (ch === '}') {
+        stack.pop();
+        pending = null;
+      }
+    }
+    return stack;
+  }
+
+  function chooseDecl(decls, line) {
+    if (!decls.length) return null;
+    if (decls.length === 1) return decls[0];
+    let before = null;
+    let after = null;
+    decls.forEach((decl) => {
+      if (decl.line <= line) before = decl;
+      else if (!after) after = decl;
+    });
+    return before || after;
   }
 
   function evaluateSource(text) {
@@ -392,50 +528,47 @@
     const lines = source.split('\n');
     const origins = [];
     const hosts = [];
-    const sequences = [];
-    let origin = null;
-    let host = null;
+    const literals = [];
+    const stack = [];
     const originRe = /^(origin_organism|source_organism|native_organism|codon_origin)\s*:\s*(.+)$/i;
     const hostRe = /^(organism|host|codon_host)\s*:\s*(.+)$/i;
-    const sequenceRe = /^(?:sequence|cds)(?:\s+([A-Za-z_][\w]*))?\s*:\s*"?([ACGTUacgtu]+)"?/i;
-    const namedRe = /^(?:cds|gene)\s+([A-Za-z_][\w]*)\s+"([ACGTUacgtu]+)"/i;
+    const sequenceRe = /\b(sequence|cds)(?:\s+([A-Za-z_][\w]*))?\s*[:=]\s*"([ACGTUacgtu]+)"/i;
     lines.forEach((line, index) => {
       const trimmed = line.trim();
+      const masked = maskQuotes(line);
+      const seqAt = masked.search(/\b(?:sequence|cds)\b/i);
+      const cut = seqAt >= 0 ? seqAt : masked.length;
+      walkBraces(masked, stack, cut);
+      const role = stack.length ? stack[stack.length - 1] : null;
+      if (cut < masked.length) walkBraces(masked.slice(cut), stack, null);
       const originMatch = trimmed.match(originRe);
       if (originMatch) {
-        origin = { token: cleanToken(originMatch[2]), line: index + 1 };
-        origins.push(origin);
+        origins.push({ token: cleanToken(originMatch[2]), line: index + 1 });
         return;
       }
       const hostMatch = trimmed.match(hostRe);
       if (hostMatch) {
-        host = { token: cleanToken(hostMatch[2]), line: index + 1 };
-        hosts.push(host);
+        hosts.push({ token: cleanToken(hostMatch[2]), line: index + 1 });
         return;
       }
-      const named = trimmed.match(namedRe);
-      const sequenced = named || trimmed.match(sequenceRe);
+      const sequenced = trimmed.match(sequenceRe);
       if (!sequenced) return;
-      sequences.push({
-        name: sequenced[1] || 'CDS',
-        sequence: sequenced[2],
+      literals.push({
+        keyword: sequenced[1].toLowerCase(),
+        name: sequenced[2] || 'CDS',
+        sequence: sequenced[3],
         line: index + 1,
-        origin,
-        host,
+        role,
       });
     });
-    if (origins.length === 1) {
-      sequences.forEach((row) => {
-        if (!row.origin) row.origin = origins[0];
-      });
-    }
-    if (hosts.length === 1) {
-      sequences.forEach((row) => {
-        if (!row.host) row.host = hosts[0];
-      });
-    }
+    const coding = literals.filter((row) => {
+      if (row.role === 'noncoding') return false;
+      if (row.role === 'cds' || row.keyword === 'cds') return true;
+      return frameIsCoding(row.sequence);
+    });
     if (!origins.length) return { cds: [], diagnostics: [] };
-    if (!sequences.length) {
+    if (!coding.length) {
+      if (literals.length) return { cds: [], diagnostics: [] };
       const line = origins[0].line;
       if (!hosts.length) {
         return {
@@ -453,26 +586,28 @@
         diagnostics: [diagnostic(
           'W-HARMON-CDS',
           'warning',
-          `W-HARMON-CDS: origin ${origins[0].token} and host ${hosts[0].token} are set and no CDS sequence was found.`,
+          `W-HARMON-CDS: origin ${origins[0].token} and host ${hosts[hosts.length - 1].token} are set and no CDS sequence was found.`,
           line,
         )],
       };
     }
     const cds = [];
     const diagnostics = [];
-    sequences.forEach((row) => {
-      if (!row.origin || !row.host) {
-        const code = row.origin ? 'W-HARMON-HOST' : 'W-HARMON-TABLE';
-        const message = row.origin
-          ? `W-HARMON-HOST: ${row.name} has origin ${row.origin.token} and no host. Declare organism: or host:.`
+    coding.forEach((row) => {
+      const origin = chooseDecl(origins, row.line);
+      const host = chooseDecl(hosts, row.line);
+      if (!origin || !host) {
+        const code = origin ? 'W-HARMON-HOST' : 'W-HARMON-TABLE';
+        const message = origin
+          ? `W-HARMON-HOST: ${row.name} has origin ${origin.token} and no host. Declare organism: or host:.`
           : `W-HARMON-TABLE: ${row.name} has no origin organism on this CDS.`;
         diagnostics.push(diagnostic(code, 'warning', message, row.line));
         return;
       }
       const result = evaluate({
         sequence: row.sequence,
-        origin: row.origin.token,
-        host: row.host.token,
+        origin: origin.token,
+        host: host.token,
         line: row.line,
         name: row.name,
       });

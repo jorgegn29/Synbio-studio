@@ -1117,8 +1117,54 @@ const BioDiagnostics = (function () {
      organism versus the host. Skipped unless an origin organism is declared.
      Does not rewrite the CDS.
      ───────────────────────────────────────────────────────────────────── */
+  function visibleSource(text) {
+    const src = String(text || '');
+    let out = '';
+    let i = 0;
+    let quote = null;
+    while (i < src.length) {
+      const ch = src[i];
+      const next = src[i + 1];
+      if (quote) {
+        out += ch;
+        if (ch === quote) quote = null;
+        i += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        out += ch;
+        i += 1;
+        continue;
+      }
+      if (ch === '/' && next === '/') {
+        while (i < src.length && src[i] !== '\n') {
+          out += ' ';
+          i += 1;
+        }
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        out += '  ';
+        i += 2;
+        while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) {
+          out += src[i] === '\n' ? '\n' : ' ';
+          i += 1;
+        }
+        if (i < src.length) {
+          out += '  ';
+          i += 2;
+        }
+        continue;
+      }
+      out += ch;
+      i += 1;
+    }
+    return out;
+  }
+
   function diagHarmon(code) {
-    const text = String(code || '');
+    const text = visibleSource(code);
     if (!/^\s*(origin_organism|source_organism|native_organism|codon_origin)\s*:/m.test(text)) return [];
     const core = harmonCore();
     if (!core) return [];

@@ -58,6 +58,8 @@ test('a source rare codon that is common in the host is a lost pause', () => {
   const warning = result.diagnostics.find((item) => item.code === 'W-HARMON-LOST');
   assert.match(warning.message, /residue 3 Pro CCG/);
   assert.match(warning.message, /CCT/);
+  assert.match(warning.message, /w=0\.306/);
+  assert.match(warning.message, /not in the rare class/);
   assert.match(warning.message, /not rewritten/);
   assert.equal(result.sequence, LOST);
   assert.equal(Object.hasOwn(result, 'optimized'), false);
@@ -174,4 +176,75 @@ test('diagnostics rule 15 reports the pause and stays quiet without an origin', 
   const harmonAt = html.indexOf('panels/codon-harmonization-core.js');
   const engineAt = html.indexOf('panels/bio-diagnostics-engine.js');
   assert.equal(harmonAt >= 0 && engineAt > harmonAt, true);
+});
+
+test('sequence name = "..." is the documented BioScript form, including egfp-guide', () => {
+  const equals = [
+    'circuit Imported {',
+    '  organism: E_coli',
+    '  origin_organism: S_cerevisiae',
+    `  sequence miGen = "${LOST}"`,
+    '}',
+  ].join('\n');
+  const parsed = core.evaluateSource(equals);
+  assert.equal(parsed.cds.length, 1);
+  assert.equal(parsed.cds[0].name, 'miGen');
+  assert.ok(parsed.diagnostics.some((item) => item.code === 'W-HARMON-LOST' && /miGen residue 3 Pro CCG/.test(item.message)));
+
+  const file = fs.readFileSync(path.join(__dirname, '../../examples/crispr-biosafety/designs/egfp-guide.bio'), 'utf8');
+  const withOrigin = file.replace(
+    'circuit EgfpGuide {',
+    'circuit EgfpGuide {\n    origin_organism: S_cerevisiae\n    organism: E_coli',
+  );
+  const guide = core.evaluateSource(withOrigin);
+  assert.equal(guide.diagnostics.some((item) => item.code === 'W-HARMON-CDS'), false);
+  assert.equal(guide.cds.length, 1);
+  assert.equal(guide.cds[0].name, 'target');
+  assert.equal(guide.cds[0].sequence.length, 117);
+  assert.equal(guide.cds[0].sequence.slice(0, 3), 'ATG');
+  assert.ok(guide.diagnostics.some((item) => item.code === 'HARMON' && /target/.test(item.message)));
+});
+
+test('a short promoter sequence produces no harmonization diagnostic', () => {
+  const promoter = 'TTGACA' + 'GCTA'.repeat(7) + 'G';
+  assert.equal(promoter.length, 35);
+  assert.notEqual(promoter.length % 3, 0);
+  const source = [
+    'origin_organism: S_cerevisiae',
+    'organism: E_coli',
+    'promoter pLac {',
+    `  sequence: "${promoter}"`,
+    '}',
+    `sequence promoterBits = "${promoter}"`,
+  ].join('\n');
+  const result = core.evaluateSource(source);
+  assert.equal(result.cds.length, 0);
+  assert.deepEqual(result.diagnostics, []);
+});
+
+test('an origin organism inside a block comment does not activate the rule', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const source = [
+    'circuit Hidden {',
+    '  /*',
+    '  origin_organism: S_cerevisiae',
+    '  organism: E_coli',
+    '  */',
+    `  sequence miGen = "${LOST}"`,
+    '}',
+  ].join('\n');
+  assert.equal(diag.runDiagnostics(source).some((item) => item.source === 'CodonHarmon'), false);
+  assert.equal(core.evaluateSource(source).diagnostics.length, 0);
+});
+
+test('a CDS written before the origin line still uses that origin', () => {
+  const source = [
+    `sequence miGen = "${LOST}"`,
+    'origin_organism: S_cerevisiae',
+    'organism: E_coli',
+  ].join('\n');
+  const result = core.evaluateSource(source);
+  assert.equal(result.diagnostics.some((item) => item.code === 'W-HARMON-TABLE'), false);
+  assert.ok(result.diagnostics.some((item) => item.code === 'W-HARMON-LOST' && /S_cerevisiae/.test(item.message) && /miGen/.test(item.message)));
+  assert.equal(result.diagnostics.find((item) => item.code === 'W-HARMON-LOST').line, 1);
 });
