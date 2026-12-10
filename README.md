@@ -34,6 +34,10 @@ Two short tutorials use only code that is in this repository. Each README has th
 
 GitHub Actions runs both scripts on Ubuntu. The repressilator script needs a local `synbio-lsp` binary (`cargo build --manifest-path server/Cargo.toml`), SciPy, and matplotlib. The CRISPR script needs Node and `npm ci`.
 
+## Desktop window
+
+The scripts above do not open the Electron window. [docs/gui-walkthrough.md](docs/gui-walkthrough.md) follows one construct, the Elowitz repressilator, through that window: open `examples/gui-repressilator/repressilator-canvas.bio`, read it on the circuit canvas, check the PROBLEMS tab, and export from Export Manager. A second section opens the synthetic Construct Forensics batch. The same steps in Spanish are in [docs/recorrido-gui.md](docs/recorrido-gui.md). Documents under `docs/` are English; the pair exists because the window's menus are Spanish. The glyph shapes in that page are `sbol-visual-glyphs-core.js` in this source tree. They are not in the v1.1.0 Windows installer.
+
 ## What is in this repository
 
 | Path | Role |

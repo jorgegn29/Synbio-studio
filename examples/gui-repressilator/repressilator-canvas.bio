@@ -1,0 +1,29 @@
+// Elowitz & Leibler (2000) repressilator, in the dialect the desktop canvas reads.
+// pLambda drives LacI, pLac drives TetR, pTet drives cI.
+// Each protein represses the next promoter. The ~> lines are repression.
+// The compiler file is examples/repressilator/repressilator.bio (arrow chains).
+// Walkthrough: docs/gui-walkthrough.md and docs/recorrido-gui.md
+
+circuit Repressilator {
+    organism: E_coli
+    biosafety: BSL-1
+
+    promoter: pLambda
+    rbs: B0034
+    gene: LacI
+    terminator: B0015
+
+    promoter: pLac
+    rbs: B0034
+    gene: TetR
+    terminator: B0015
+
+    promoter: pTet
+    rbs: B0034
+    gene: cI
+    terminator: B0015
+
+    LacI ~> pLac
+    TetR ~> pTet
+    cI ~> pLambda
+}

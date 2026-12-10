@@ -1,0 +1,119 @@
+# Recorrido por la ventana: el represilador
+
+Esta página es un solo camino por la ventana Electron. Los ejemplos en script de `examples/repressilator/` y `examples/crispr-biosafety/` no abren esa ventana.
+
+Los documentos de `docs/` están en inglés. Los menús de la ventana están en español, con algunos nombres de herramienta en inglés tal como están escritos en el código. Los mismos pasos, en inglés, están en [gui-walkthrough.md](gui-walkthrough.md). La ventana de escritorio no tiene un interruptor ES/EN. La preview del navegador en `web-demo/` es otra interfaz y no es este camino.
+
+## Qué ventana
+
+Hay dos formas de abrir una ventana, y no son la misma compilación.
+
+**Árbol fuente.** Desde un clon de este repositorio:
+
+```bash
+cd desktop
+npm ci
+npm start
+```
+
+Eso arranca Electron 28.3.3. El canvas carga `desktop/src/panels/sbol-visual-glyphs-core.js` (la etiqueta script en `desktop/src/index.html`). Las formas del paso 3 son ese módulo: geometría SBOL Visual 2.3, con cada feature de secuencia apoyada en el esqueleto de ácido nucleico. `sbol-visual-glyphs-core.js` no está en el instalador de Windows `SynBio-Studio-1.1.0-Windows-x64-Setup.exe` publicado el 17 de noviembre de 2026.
+
+**Instalador v1.1.0.** La aplicación empaquetada es ese instalador, en la release v1.1.0. Tiene los mismos menús **Archivo**, **Diseño** y **Simulación**, el canvas de circuitos, la pestaña **PROBLEMS**, **Export Manager** y **Construct Forensics**. No contiene `examples/gui-repressilator/repressilator-canvas.bio`. Pega el archivo de abajo en **Nuevo Archivo BioScript**, o clona el repo y usa **Abrir Archivo...**. La geometría de glifos del instalador es el dibujo que salió el 17 de noviembre de 2026, no `sbol-visual-glyphs-core.js`.
+
+**Hoja de pedido** y **Cribado de fragmentos** son botones de la pestaña COST en el fuente actual. No están en ese instalador. Este recorrido no los pulsa.
+
+La barra de actividad tiene muchos iconos. Este camino usa dos: **Diseñador de Circuitos (Canvas)** y, en el segundo expediente, **Construct Forensics · Diseño vs. ADN observado**.
+
+## El archivo
+
+Abre `examples/gui-repressilator/repressilator-canvas.bio`.
+
+Es el anillo de Elowitz y Leibler, escrito como declaraciones de partes: pLambda expresa LacI, pLac expresa TetR, pTet expresa cI, y cada proteína reprime el promotor siguiente. Las líneas `~>` son represión.
+
+`examples/repressilator/repressilator.bio` es el archivo que compilan `synbio-lsp` y el script de Python del represilador. Sus unidades de transcripción son cadenas de flechas (`pLambda -> B0034 -> LacI -> B0015`). El parser del canvas lee una cadena como un enlace regulatorio del primer nombre al segundo y no crea partes, así que ese archivo no dibuja glifos. Para esta página usa el archivo del canvas.
+
+## 1. Abrirlo
+
+En la pantalla de bienvenida, pulsa **Abrir Archivo...**. El mismo comando es **Archivo → Abrir Archivo...** (Ctrl+O o Cmd+O). El filtro del diálogo lista BioScript (`.bio`). El botón **Abrir** de la barra de título también abre un archivo.
+
+El editor sustituye la pantalla de bienvenida. La pestaña se llama `repressilator-canvas.bio`. El circuito del buffer es `circuit Repressilator`.
+
+## 2. Dibujarlo
+
+**Diseño → Diseñador de Circuitos (Canvas)** (Ctrl+Shift+D o Cmd+Shift+D). El icono de la barra de actividad con ese título es `data-panel="canvas"`. El elemento anfitrión es `circuitCanvasContainer`.
+
+Al abrir el canvas se lee el editor. La pestaña OUTPUT escribe `Vista: Circuit Designer operativo` y después `Importadas 12 partes (SBOL Visual 3.0 parser) ✓`. El contador de la barra empieza por `12 partes`. El mensaje sigue diciendo «3.0»; las formas del árbol fuente salen del módulo de geometría 2.3.
+
+De izquierda a derecha, en el orden del fuente, no en círculo:
+
+| Nombres | Declaración | Glifo en este árbol fuente | Color en el motor |
+| --- | --- | --- | --- |
+| pLambda, pLac, pTet | `promoter:` | Flecha acodada. El pie del tallo está en el esqueleto. SO:0000167 | `#3fb950` |
+| B0034, tres veces | `rbs:` | Semielipsoide sobre el esqueleto. SO:0000139 | `#58a6ff` |
+| LacI, TetR, cI | `gene:` | Pentágono CDS. La punta de la flecha está en el esqueleto. SO:0000316 | `#d29922` |
+| B0015, tres veces | `terminator:` | T cuyo tallo se detiene en el esqueleto. SO:0000141 | `#f85149` |
+
+`gene` no es una clave de la tabla de glifos del canvas, así que esas tres partes se guardan como `cds`. El módulo de geometría alias `gene` al mismo pentágono. Los tres glifos RBS se llaman B0034, y los tres terminadores se llaman B0015. El parser no renombra duplicados.
+
+Tres enlaces de represión usan la etiqueta **Represion** y la marca `⊣`: LacI hacia pLac, TetR hacia pTet, y cI hacia pLambda. Esos enlaces son el anillo. Las partes siguen en fila.
+
+El mismo icono de la barra de actividad vuelve al editor. Alterna la vista.
+
+**Diseño → SBOL Visual Diagram** abre un panel titulado **Genetic Circuit Workbench**. Ese panel no importa este archivo. Su botón **Abrir en Circuit Canvas** es otra acción. Los glifos de este archivo son el canvas del paso 2. En la pestaña SBOL/SBML, **Open SBOL Visual** también llama al canvas.
+
+## 3. Diagnósticos
+
+La pestaña inferior **PROBLEMS** es `data-tab="problems"`. El panel es `pane-problems`.
+
+Para este archivo, `BioDiagnostics.runDiagnostics` no emite ningún marcador. pLac y pTet están en la tabla de promotores como promotores de gramnegativos, y `organism: E_coli` es esa clase. pLambda no está en la tabla, así que la regla no lo puntúa. No hay ADN entre comillas de 40 bp o más, así que la regla de GC de síntesis no corre.
+
+El panel muestra entonces el nombre del archivo, `0 hallazgos`, `0 errores`, `0 warnings`, y esta línea:
+
+`✓ No se detectan problemas en el borrador actual. Sigue escribiendo para mantener los paneles sincronizados.`
+
+Mientras responde un servidor de lenguaje, la misma cabecera puede leer `Validacion LSP en curso` y luego `Diagnosticos sincronizados`. Un mensaje de compilador en esa lista viene de `synbio-lsp`. Las reglas biológicas de arriba son aparte. **Simulación → Compilar Circuito** (Ctrl+Shift+B o Cmd+Shift+B) ejecuta el pipeline de Rust cuando el puente Electron está conectado, y la vista previa interna cuando no lo está.
+
+## 4. Vista previa SBOL y exportación
+
+La pestaña inferior **SBOL/SBML** es `data-tab="sbol-sbml"`. El encabezado izquierdo es **SBOL 3.0**. Con el archivo abierto, la vista previa en vivo sustituye `Compile to generate SBOL output…`. El id del componente de la vista previa es `Repressilator`, y los nombres de feature son los promotores, los RBS, los genes y los terminadores del buffer.
+
+**Archivo → Exportar SBOL3...** abre **Multi-Format Export Manager**. El mismo panel se abre con **Exportar FASTA...** y **Exportar GenBank...**. El menú no escribe un archivo por sí solo.
+
+En **Formato de salida**, elige **SBOL3 (.xml)**. En **Contenido**, deja **Diseño actual**. Pulsa **📤 Exportar**.
+
+La descarga es `synbio-export.sbol.xml`. El recolector de partes de Export Manager busca cadenas `name ->` o `let name: Promoter = ...`. Este archivo no tiene ninguna de las dos, así que la línea del informe es `Sin partes estructuradas — se exporta secuencia del editor`. El documento tiene un componente, con display id `EditorSequence`. Su secuencia es cada A, C, G, T, U y N del buffer, incluido el comentario inicial, porque el lector de secuencia no trata `promoter: pLambda` como un campo de secuencia. No es el CDS de LacI, TetR ni cI.
+
+## 5. Un segundo expediente: Construct Forensics
+
+Este expediente no es el represilador. El lote es dato sintético de `demo()` en `desktop/src/panels/construct-forensics-core.js`. El mismo lote está en el instalador v1.1.0.
+
+Pulsa el icono **Construct Forensics · Diseño vs. ADN observado** (`data-panel="construct-forensics"`). La cabecera dice **Construct Forensics**. Pulsa **Investigar lote de ejemplo →** (`data-cf="demo"`). En un expediente vacío la auditoría arranca sola. Aparece la etiqueta **Datos sintéticos**, y la línea de contexto es `Lote de demostración 07 · Datos sintéticos de demostración`.
+
+La corrida compara 2 referencias con 9 muestras (18 comparaciones). Las referencias son **Diseño A · Reportero** y **Diseño B · Reportero alternativo**.
+
+Abre **02 Matriz del lote**. El título es **Matriz de identidad**. Las cifras son **MUESTRAS AUDITADAS** 9, **COINCIDEN CON EL DISEÑO** 2, **COINCIDEN CON OTRO DISEÑO** 1 y **REQUIEREN REVISIÓN** 6.
+
+| Muestra | Veredicto |
+| --- | --- |
+| A01 · Origen desplazado | Coincidencia exacta, frente a Diseño A. La celda dice **Exacta**. |
+| A02 · Hebra inversa | Coincidencia exacta, frente a Diseño A. |
+| A03 · Discrepancia de identidad | Coincide con otra referencia. La nota es `Coincidencia exacta con R2`. |
+| C01 · Evidencia parcial | Lectura parcial |
+
+Las otras cinco muestras son **Revisar diferencias**. Una celda que no es exacta muestra un porcentaje de cobertura. **Exportar matriz CSV** descarga la matriz. La nota bajo la tabla dice que una coincidencia exacta no identifica el tubo.
+
+**Usar archivo activo** interpreta el buffer del editor como ADN. El archivo del represilador no es un FASTA ni un GenBank. Deja ese botón para un archivo de secuencia.
+
+## Nombres que cita esta página
+
+`examples/gui-repressilator/repressilator-canvas.bio`
+`examples/repressilator/repressilator.bio`
+`circuitCanvasContainer`
+`pane-problems`
+`data-panel="canvas"`
+`data-panel="construct-forensics"`
+`data-tab="problems"`
+`data-tab="sbol-sbml"`
+`data-cf="demo"`
+`sbol-visual-glyphs-core.js`
+`SynBio-Studio-1.1.0-Windows-x64-Setup.exe`
