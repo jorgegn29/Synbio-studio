@@ -9,6 +9,7 @@ import {
   removePart, renamePart, TOOLBOX, type AtlasLayer,
 } from '@/lib/studio-model';
 import { researchGauges } from '@/lib/science';
+import { placeGlyph, type GlyphPrimitive } from '@/lib/sbol-glyphs';
 import { EXAMPLES } from '@/lib/examples';
 import { ExplorerTrees, useWebviewCatalog, WebviewHost } from './webview-host';
 import { ThreeCell, ThreeConstruct, type CellToggles } from './three-views';
@@ -425,10 +426,61 @@ function DesignPane() {
 
 function Glyph({ type }: { type: string }) {
   const color = GLYPH[type] ?? '#8b949e';
-  if (type === 'promoter') return <polygon points="-16,-12 18,0 -16,12" fill={color} />;
-  if (type === 'rbs') return <path d="M-14 0 A 14 14 0 0 1 14 0" stroke={color} strokeWidth="6" fill="none" />;
-  if (type === 'terminator') return <path d="M0 16 V-16 M-12 -16 H12" stroke={color} strokeWidth="4" />;
-  return <polygon points="-18,-12 10,-12 22,0 10,12 -18,12" fill={color} />;
+  const placed = placeGlyph(type, {
+    cx: 0,
+    baseline: 0,
+    width: 44,
+    height: 36,
+    color,
+    yDown: true,
+    fit: 'slot',
+  });
+  return (
+    <g>
+      {placed.primitives.map((primitive, index) => (
+        <GlyphShape key={`${placed.type}-${index}`} primitive={primitive} color={color} />
+      ))}
+    </g>
+  );
+}
+
+function GlyphShape({ primitive, color }: { primitive: GlyphPrimitive; color: string }) {
+  if (primitive.kind === 'circle') {
+    return (
+      <circle
+        cx={primitive.cx}
+        cy={primitive.cy}
+        r={primitive.r}
+        fill={primitive.fill ? color : 'none'}
+        stroke={primitive.stroke === false ? 'none' : color}
+        strokeWidth={2}
+      />
+    );
+  }
+  const points = (primitive.points ?? []).map(point => `${point.x},${point.y}`).join(' ');
+  if (primitive.kind === 'polygon') {
+    return (
+      <polygon
+        points={points}
+        fill={primitive.fill ? color : 'none'}
+        fillOpacity={primitive.opacity ?? 1}
+        stroke={primitive.stroke === false ? 'none' : color}
+        strokeWidth={2}
+        strokeDasharray={primitive.dash?.join(' ')}
+      />
+    );
+  }
+  return (
+    <polyline
+      points={points}
+      fill="none"
+      stroke={color}
+      strokeWidth={2.2}
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      strokeDasharray={primitive.dash?.join(' ')}
+    />
+  );
 }
 
 function PartEditor({ selectedName, selectedType, selectedSequence }: { selectedName?: string; selectedType?: string; selectedSequence?: string }) {

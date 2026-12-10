@@ -24,17 +24,17 @@ import * as vscode from 'vscode';
 // Glyph Types — SBOL Visual 2.3 standard
 // ──────────────────────────────────────────────────────────────────────────────
 export type SBOLGlyphType =
-    | 'promoter'          // SO:0000167 — rightward arrow
-    | 'rbs'               // SO:0000139 — semicircle
-    | 'cds'               // SO:0000316 — arrow body (pentagon)
-    | 'terminator'        // SO:0000141 — T-shape
-    | 'operator'          // SO:0000057 — comb
-    | 'insulator'         // SO:0000627 — double circle
-    | 'origin_of_replication' // SO:0000296 — circle
-    | 'primer_binding'    // SO:0005850 — rectangle with right arrow
-    | 'reporter'          // derived from CDS — glow icon
-    | 'riboswitch'        // SO:0000035 — diamond
-    | 'aptamer'           // SO:0000031 — diamond outlined
+    | 'promoter'          // SO:0000167 — bent arrow, stem on the backbone
+    | 'rbs'               // SO:0000139 — half-ovoid on the backbone
+    | 'cds'               // SO:0000316 — pentagon, tip on the backbone
+    | 'terminator'        // SO:0000141 — T sitting on the backbone
+    | 'operator'          // SO:0000057 — open cup
+    | 'insulator'         // SO:0000627 — box inside a box
+    | 'origin_of_replication' // SO:0000296 — circle centered on the backbone
+    | 'primer_binding'    // SO:0005850 — line on the backbone with a bent end
+    | 'reporter'          // CDS pentagon with an interior ring
+    | 'riboswitch'        // studio diamond meeting the backbone
+    | 'aptamer'           // SO:0000031 — stem-loop on the backbone
     | 'protein'           // SBO:0000252 — rounded rectangle
     | 'molecule'          // SBO:0000247 — small circle
     | 'unknown';          // fallback — rectangle
@@ -250,79 +250,51 @@ export function generateSBOLSVG(circuits: SBOLCircuit[], darkMode: boolean): str
 </svg>`;
 }
 
-function renderGlyph(type: SBOLGlyphType, x: number, y: number, w: number, h: number, color: string, _orient: string): string {
+const BACKBONE_GLYPHS = new Set<SBOLGlyphType>([
+    'promoter', 'rbs', 'cds', 'terminator', 'operator', 'insulator',
+    'origin_of_replication', 'primer_binding', 'reporter', 'riboswitch', 'aptamer', 'unknown',
+]);
+
+function glyphLib(): { toSvg: (type: string, options: Record<string, unknown>) => string } {
+    const req = Function('return typeof require !== "undefined" ? require : null')() as NodeRequire | null;
+    if (!req) throw new Error('SBOL Visual glyphs need the desktop glyph module');
+    const nodePath = req('path') as typeof import('path');
+    const nodeFs = req('fs') as typeof import('fs');
+    const candidates = [
+        nodePath.resolve(__dirname, '../../desktop/src/panels/sbol-visual-glyphs-core.js'),
+        nodePath.resolve(__dirname, '../../../desktop/src/panels/sbol-visual-glyphs-core.js'),
+    ];
+    const hit = candidates.find(file => nodeFs.existsSync(file));
+    if (!hit) throw new Error('sbol-visual-glyphs-core.js was not found next to the client');
+    return req(hit);
+}
+
+function renderGlyph(type: SBOLGlyphType, x: number, y: number, w: number, h: number, color: string, orient: string): string {
+    if (BACKBONE_GLYPHS.has(type)) {
+        const orientation = orient === 'reverse' || orient === 'reverse-complement' ? 'reverse' : 'forward';
+        const svg = glyphLib().toSvg(type, {
+            cx: x + w / 2,
+            baseline: y,
+            width: w * 0.9,
+            height: h * 0.85,
+            color,
+            orientation,
+            yDown: true,
+            fit: 'slot',
+        });
+        return `<g class="glyph">${svg}</g>`;
+    }
+
     const cx = x + w / 2;
     const top = y - h;
     let svg = `<g class="glyph">`;
-
-    switch (type) {
-        case 'promoter':
-            // SBOL: right-angle arrow pointing right: vertical line + horizontal arrow
-            svg += `<line x1="${x + 10}" y1="${y}" x2="${x + 10}" y2="${top + 10}" stroke="${color}" stroke-width="3"/>`;
-            svg += `<line x1="${x + 10}" y1="${top + 10}" x2="${x + w - 5}" y2="${top + 10}" stroke="${color}" stroke-width="3"/>`;
-            svg += `<polygon points="${x + w - 5},${top + 10} ${x + w - 15},${top + 2} ${x + w - 15},${top + 18}" fill="${color}"/>`;
-            break;
-
-        case 'rbs':
-            // SBOL: semicircle on backbone
-            svg += `<path d="M ${x + 15} ${y} A ${w / 3} ${w / 3} 0 0 1 ${x + w - 15} ${y}" fill="none" stroke="${color}" stroke-width="3"/>`;
-            break;
-
-        case 'cds':
-            // SBOL: Pentagon arrow (coding sequence) — the classic CDS glyph
-            svg += `<polygon points="${x + 5},${top + 5} ${x + w - 20},${top + 5} ${x + w - 5},${y - h / 2} ${x + w - 20},${y - 5} ${x + 5},${y - 5}" fill="${color}" fill-opacity="0.3" stroke="${color}" stroke-width="2"/>`;
-            break;
-
-        case 'terminator':
-            // SBOL: T-shape
-            svg += `<line x1="${cx}" y1="${y}" x2="${cx}" y2="${top + 8}" stroke="${color}" stroke-width="3"/>`;
-            svg += `<line x1="${x + 10}" y1="${top + 8}" x2="${x + w - 10}" y2="${top + 8}" stroke="${color}" stroke-width="4"/>`;
-            break;
-
-        case 'operator':
-            // SBOL: Comb / rectangle with teeth
-            svg += `<rect x="${x + 10}" y="${top + 10}" width="${w - 20}" height="${h - 15}" fill="none" stroke="${color}" stroke-width="2"/>`;
-            for (let t = x + 18; t < x + w - 15; t += 12) {
-                svg += `<line x1="${t}" y1="${top + 10}" x2="${t}" y2="${top}" stroke="${color}" stroke-width="1.5"/>`;
-            }
-            break;
-
-        case 'insulator': {
-            // SBOL: Two semicircles (like two back-to-back D shapes)
-            const iw = w / 3;
-            svg += `<path d="M ${cx} ${top + 5} A ${iw} ${iw} 0 0 0 ${cx} ${y - 5}" fill="none" stroke="${color}" stroke-width="2"/>`;
-            svg += `<path d="M ${cx} ${top + 5} A ${iw} ${iw} 0 0 1 ${cx} ${y - 5}" fill="none" stroke="${color}" stroke-width="2"/>`;
-            break;
-        }
-
-        case 'origin_of_replication':
-            // SBOL: Circle
-            svg += `<circle cx="${cx}" cy="${y - h / 2}" r="${Math.min(w, h) / 2.5}" fill="none" stroke="${color}" stroke-width="2"/>`;
-            break;
-
-        case 'reporter':
-            // Star-like glow (reporter = visible output)
-            svg += `<polygon points="${x + 5},${top + 5} ${x + w - 20},${top + 5} ${x + w - 5},${y - h / 2} ${x + w - 20},${y - 5} ${x + 5},${y - 5}" fill="${color}" fill-opacity="0.15" stroke="${color}" stroke-width="2"/>`;
-            svg += `<circle cx="${x + w / 2}" cy="${y - h / 2}" r="6" fill="${color}" fill-opacity="0.5"/>`;
-            break;
-
-        case 'protein':
-            // Rounded rectangle (interaction node)
-            svg += `<rect x="${x + 5}" y="${top + 5}" width="${w - 10}" height="${h - 10}" rx="10" ry="10" fill="${color}" fill-opacity="0.2" stroke="${color}" stroke-width="2"/>`;
-            break;
-
-        case 'riboswitch':
-        case 'aptamer':
-            // Diamond
-            svg += `<polygon points="${cx},${top + 5} ${x + w - 10},${y - h / 2} ${cx},${y - 5} ${x + 10},${y - h / 2}" fill="none" stroke="${color}" stroke-width="2"/>`;
-            break;
-
-        default:
-            // Unknown: simple rectangle
-            svg += `<rect x="${x + 5}" y="${top + 5}" width="${w - 10}" height="${h - 10}" fill="none" stroke="${color}" stroke-width="2" stroke-dasharray="4,2"/>`;
-            break;
+    if (type === 'protein') {
+        svg += `<rect x="${x + 5}" y="${top + 5}" width="${w - 10}" height="${h - 10}" rx="10" ry="10" fill="${color}" fill-opacity="0.2" stroke="${color}" stroke-width="2"/>`;
+    } else if (type === 'molecule') {
+        svg += `<circle cx="${cx}" cy="${y - h / 2}" r="${Math.min(w, h) / 4}" fill="${color}" fill-opacity="0.2" stroke="${color}" stroke-width="2"/>`;
+    } else {
+        svg += `<rect x="${x + 5}" y="${top + 5}" width="${w - 10}" height="${h - 10}" fill="none" stroke="${color}" stroke-width="2" stroke-dasharray="4,2"/>`;
     }
-
     svg += `</g>`;
     return svg;
 }

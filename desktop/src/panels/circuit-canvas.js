@@ -7,40 +7,43 @@
   'use strict';
 
   // ────────────────────────────────────────────────────────────────
-  // SBOL Visual 3.0 Compliant Glyphs
-  // Delegates to SBOLVisual engine (sbol-visual-engine.js) for
-  // high-fidelity rendering per sbolstandard.org specification
-  // Fallback inline glyphs included for pre-engine loading
+  // SBOL Visual glyphs. Geometry is sbol-visual-glyphs-core.js.
+  // The part box is top-left; its bottom edge is the backbone.
   // ────────────────────────────────────────────────────────────────
 
   /**
-   * Helper: wraps SBOLVisual glyph draw call into the legacy
-   * draw(ctx, x, y, w, h, selected) signature used by CircuitCanvas.
-   * x,y here = top-left corner; SBOLVisual uses center coords.
+   * Canvas parts are stored as a top-left box whose bottom edge is the
+   * backbone. The shared glyph module anchors on that baseline.
    */
   function _sbolDraw(type, fallbackColor) {
     return function (ctx, x, y, w, h, selected) {
-      const SV = window.SBOLVisual;
-      if (SV && SV.GLYPH_REGISTRY && SV.GLYPH_REGISTRY[type]) {
-        const glyph = SV.GLYPH_REGISTRY[type];
-        const cx = x + w / 2;
-        const cy = y + h / 2;
-        const color = selected ? '#58a6ff' : glyph.color;
-        if (selected) {
-          ctx.save();
-          ctx.shadowColor = '#58a6ff';
-          ctx.shadowBlur = 10;
-        }
-        glyph.draw(ctx, cx, cy, w, h, color);
-        if (selected) ctx.restore();
-      } else {
-        // Minimal fallback if engine not yet loaded
+      const lib = window.SBOLVisualGlyphs;
+      const color = selected ? '#58a6ff' : (window.SBOLVisual?.GLYPH_REGISTRY?.[type]?.color || fallbackColor);
+      const cx = x + w / 2;
+      const baseline = lib ? lib.baselineOfBox(y, h) : y + h;
+      if (selected) {
         ctx.save();
-        ctx.strokeStyle = selected ? '#58a6ff' : fallbackColor;
+        ctx.shadowColor = '#58a6ff';
+        ctx.shadowBlur = 10;
+      }
+      if (lib) {
+        lib.paintCanvas(ctx, type, {
+          cx: cx,
+          baseline: baseline,
+          width: w,
+          height: h,
+          color: color,
+          yDown: true,
+          fit: 'slot',
+        });
+      } else {
+        ctx.save();
+        ctx.strokeStyle = color;
         ctx.lineWidth = 2;
         ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
         ctx.restore();
       }
+      if (selected) ctx.restore();
     };
   }
 
@@ -204,55 +207,30 @@
     };
   }
 
+  function _paintAnchored(ctx, type, x, y, w, h, centerX) {
+    const lib = window.SBOLVisualGlyphs;
+    if (!lib) return false;
+    lib.paintCanvas(ctx, type, {
+      cx: centerX == null ? x + w / 2 : centerX,
+      baseline: lib.baselineOfBox(y, h),
+      width: w,
+      height: h,
+      color: ctx.strokeStyle,
+      yDown: true,
+      fit: 'slot',
+    });
+    return true;
+  }
+
   function _drawInduciblePromoter(ctx, x, y, w, h) {
-    const baseY = y + h * 0.82;
-    const topY = y + h * 0.18;
-    const midY = y + h * 0.42;
-    const stemA = x + w * 0.22;
-    const stemB = x + w * 0.38;
-    const arrowEnd = x + w * 0.9;
+    if (!_paintAnchored(ctx, 'promoter', x, y, w, h)) return;
     ctx.beginPath();
-    ctx.moveTo(stemA, baseY);
-    ctx.lineTo(stemA, topY);
-    ctx.lineTo(arrowEnd - w * 0.18, topY);
-    ctx.moveTo(stemB, baseY);
-    ctx.lineTo(stemB, midY);
-    ctx.lineTo(arrowEnd - w * 0.2, midY);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(arrowEnd, midY);
-    ctx.lineTo(arrowEnd - w * 0.12, midY - h * 0.12);
-    ctx.lineTo(arrowEnd - w * 0.12, midY + h * 0.12);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(x + w * 0.12, y + h * 0.34, Math.min(w, h) * 0.09, 0, Math.PI * 2);
+    ctx.arc(x + w * 0.12, y + h * 0.28, Math.min(w, h) * 0.08, 0, Math.PI * 2);
     ctx.fill();
   }
 
   function _drawRepressorOperator(ctx, x, y, w, h) {
-    const left = x + w * 0.18;
-    const right = x + w * 0.82;
-    const top = y + h * 0.2;
-    const bottom = y + h * 0.8;
-    const inset = w * 0.1;
-    ctx.beginPath();
-    ctx.moveTo(left + inset, top);
-    ctx.lineTo(left, top);
-    ctx.lineTo(left, bottom);
-    ctx.lineTo(left + inset, bottom);
-    ctx.moveTo(right - inset, top);
-    ctx.lineTo(right, top);
-    ctx.lineTo(right, bottom);
-    ctx.lineTo(right - inset, bottom);
-    ctx.stroke();
-    ctx.globalAlpha = 0.18;
-    ctx.fillRect(x + w * 0.32, y + h * 0.38, w * 0.36, h * 0.24);
-    ctx.globalAlpha = 1;
-    ctx.beginPath();
-    ctx.moveTo(x + w * 0.34, y + h * 0.5);
-    ctx.lineTo(x + w * 0.66, y + h * 0.5);
-    ctx.stroke();
+    _paintAnchored(ctx, 'operator', x, y, w, h);
   }
 
   function _drawHourglassGlyph(ctx, x, y, w, h) {
@@ -284,104 +262,31 @@
   }
 
   function _drawDoubleRbs(ctx, x, y, w, h) {
-    const radius = Math.min(w, h) * 0.2;
-    const baseline = y + h * 0.62;
-    [x + w * 0.36, x + w * 0.64].forEach(centerX => {
-      ctx.beginPath();
-      ctx.arc(centerX, baseline, radius, Math.PI, 0, false);
-      ctx.closePath();
-      ctx.fill();
-    });
-    ctx.beginPath();
-    ctx.moveTo(x + w * 0.18, baseline);
-    ctx.lineTo(x + w * 0.82, baseline);
-    ctx.stroke();
+    _paintAnchored(ctx, 'rbs', x, y, w * 0.48, h, x + w * 0.34);
+    _paintAnchored(ctx, 'rbs', x, y, w * 0.48, h, x + w * 0.66);
   }
 
   function _drawChevronCds(ctx, x, y, w, h) {
-    ctx.globalAlpha = 0.18;
-    ctx.beginPath();
-    ctx.moveTo(x + w * 0.1, y + h * 0.2);
-    ctx.lineTo(x + w * 0.56, y + h * 0.2);
-    ctx.lineTo(x + w * 0.9, y + h * 0.5);
-    ctx.lineTo(x + w * 0.56, y + h * 0.8);
-    ctx.lineTo(x + w * 0.1, y + h * 0.8);
-    ctx.lineTo(x + w * 0.28, y + h * 0.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.beginPath();
-    ctx.moveTo(x + w * 0.1, y + h * 0.2);
-    ctx.lineTo(x + w * 0.56, y + h * 0.2);
-    ctx.lineTo(x + w * 0.9, y + h * 0.5);
-    ctx.lineTo(x + w * 0.56, y + h * 0.8);
-    ctx.lineTo(x + w * 0.1, y + h * 0.8);
-    ctx.lineTo(x + w * 0.28, y + h * 0.5);
-    ctx.closePath();
-    ctx.stroke();
+    _paintAnchored(ctx, 'cds', x, y, w, h);
   }
 
   function _drawStarReporter(ctx, x, y, w, h) {
-    const cx = x + w * 0.5;
-    const cy = y + h * 0.5;
-    const outer = Math.min(w, h) * 0.34;
-    const inner = outer * 0.48;
-    ctx.beginPath();
-    for (let index = 0; index < 10; index += 1) {
-      const angle = (-Math.PI / 2) + (index * Math.PI / 5);
-      const radius = index % 2 === 0 ? outer : inner;
-      const px = cx + Math.cos(angle) * radius;
-      const py = cy + Math.sin(angle) * radius;
-      if (index === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
-    ctx.globalAlpha = 0.2;
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.stroke();
-    ctx.save();
-    ctx.fillStyle = '#0d1117';
-    ctx.beginPath();
-    ctx.arc(cx, cy, outer * 0.18, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    _paintAnchored(ctx, 'reporter', x, y, w, h);
   }
 
   function _drawTwinTerminator(ctx, x, y, w, h) {
-    const top = y + h * 0.24;
-    const bottom = y + h * 0.78;
-    const bar = w * 0.18;
-    [x + w * 0.35, x + w * 0.65].forEach(stemX => {
-      ctx.beginPath();
-      ctx.moveTo(stemX, bottom);
-      ctx.lineTo(stemX, top);
-      ctx.moveTo(stemX - bar, top);
-      ctx.lineTo(stemX + bar, top);
-      ctx.stroke();
-    });
+    _paintAnchored(ctx, 'terminator', x, y, w * 0.55, h, x + w * 0.34);
+    _paintAnchored(ctx, 'terminator', x, y, w * 0.55, h, x + w * 0.66);
   }
 
   function _drawConcentricOrigin(ctx, x, y, w, h) {
-    const cx = x + w * 0.5;
-    const cy = y + h * 0.5;
-    const outer = Math.min(w, h) * 0.34;
-    const inner = outer * 0.56;
+    if (!_paintAnchored(ctx, 'origin', x, y, w, h)) return;
+    const lib = window.SBOLVisualGlyphs;
+    const cx = x + w / 2;
+    const cy = lib.baselineOfBox(y, h);
     ctx.beginPath();
-    ctx.arc(cx, cy, outer, 0, Math.PI * 2);
+    ctx.arc(cx, cy, Math.min(w, h) * 0.16, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(cx, cy, inner, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(cx, cy, outer * 0.78, Math.PI * 0.12, Math.PI * 1.35, false);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cx + outer * 0.72, cy - outer * 0.12);
-    ctx.lineTo(cx + outer * 0.95, cy - outer * 0.04);
-    ctx.lineTo(cx + outer * 0.76, cy + outer * 0.12);
-    ctx.closePath();
-    ctx.fill();
   }
 
   function _drawShieldMarker(ctx, x, y, w, h) {
@@ -405,21 +310,6 @@
     ctx.stroke();
   }
 
-  function _drawFenceInsulator(ctx, x, y, w, h) {
-    const top = y + h * 0.18;
-    const bottom = y + h * 0.82;
-    ctx.beginPath();
-    ctx.moveTo(x + w * 0.18, top);
-    ctx.lineTo(x + w * 0.82, top);
-    ctx.moveTo(x + w * 0.18, bottom);
-    ctx.lineTo(x + w * 0.82, bottom);
-    [x + w * 0.28, x + w * 0.5, x + w * 0.72].forEach(posX => {
-      ctx.moveTo(posX, top);
-      ctx.lineTo(posX, bottom);
-    });
-    ctx.stroke();
-  }
-
   Object.assign(SBOL_GLYPHS, {
     inducible_promoter: { color: '#2f81f7', label: 'Inducible Promoter', width: 58, height: 36, draw: _customGlyphDraw('#2f81f7', _drawInduciblePromoter) },
     repressor_operator: { color: '#a855f7', label: 'Repressor Operator', width: 56, height: 36, draw: _customGlyphDraw('#a855f7', _drawRepressorOperator) },
@@ -436,7 +326,7 @@
     double_terminator: { color: '#dc2626', label: 'Double Terminator', width: 54, height: 36, draw: _customGlyphDraw('#dc2626', _drawTwinTerminator) },
     concentric_origin: { color: '#0f766e', label: 'Concentric Origin', width: 54, height: 36, draw: _customGlyphDraw('#0f766e', _drawConcentricOrigin) },
     shield_marker: { color: '#7c3aed', label: 'Shield Marker', width: 54, height: 36, draw: _customGlyphDraw('#7c3aed', _drawShieldMarker) },
-    fence_insulator: { color: '#be123c', label: 'Fence Insulator', width: 54, height: 36, draw: _customGlyphDraw('#be123c', _drawFenceInsulator) },
+    fence_insulator: { color: '#be123c', label: 'Fence Insulator', width: 54, height: 36, draw: _sbolDraw('insulator', '#be123c') },
   });
 
   const CONNECTION_TYPES = {
@@ -8428,7 +8318,8 @@
               const type = SBOL_GLYPHS[part.type] ? part.type : 'cds';
               const glyph = SBOL_GLYPHS[type];
               const w = glyph ? glyph.width : 50;
-              this._addPart(type, xPos, this.backboneY - 40, part.name, {
+              const h = glyph ? glyph.height : 36;
+              this._addPart(type, xPos, this.backboneY - h, part.name, {
                 source: options?.source || 'code-import',
                 silent: true,
                 skipUndo: true,
@@ -8481,7 +8372,8 @@
           const glyphType = SBOL_GLYPHS[type] ? type : 'cds';
           const glyph = SBOL_GLYPHS[glyphType];
           const w = glyph ? glyph.width : 50;
-          this._addPart(glyphType, xPos, this.backboneY - 40, name, {
+          const h = glyph ? glyph.height : 36;
+          this._addPart(glyphType, xPos, this.backboneY - h, name, {
             source: options?.source || 'code-import',
             sourceLine: lineIndex + 1,
             silent: true,
@@ -8493,7 +8385,7 @@
 
         // Kill switch / safety patterns
         if (/kill_switch|safety_module/i.test(trimmed)) {
-          this._addPart('operator', xPos, this.backboneY - 40, 'kill_switch', {
+          this._addPart('operator', xPos, this.backboneY - (SBOL_GLYPHS.operator?.height || 36), 'kill_switch', {
             source: options?.source || 'code-import',
             sourceLine: lineIndex + 1,
             silent: true,
