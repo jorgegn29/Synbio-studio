@@ -2,6 +2,7 @@
 
 import React, { useMemo } from 'react';
 import type { Circuit, GeneticPart } from '@/lib/compiler';
+import { glyphSvg } from '@/lib/sbol-glyphs';
 import { Dna } from 'lucide-react';
 
 interface CircuitViewProps {
@@ -153,47 +154,13 @@ function generateSVG(circuit: Circuit): string {
 function renderPart(part: GeneticPart, x: number, y: number): string {
   const config = PART_CONFIG[part.type] || PART_CONFIG.gene;
   const color = part.color || config.color;
-
-  switch (part.type) {
-    case 'promoter':
-      // Right-angle arrow (SBOL standard)
-      return `<g filter="url(#glow)">
-        <line x1="${x - 12}" y1="${y}" x2="${x - 12}" y2="${y - 22}" stroke="${color}" stroke-width="2.5"/>
-        <line x1="${x - 12}" y1="${y - 22}" x2="${x + 12}" y2="${y - 22}" stroke="${color}" stroke-width="2.5"/>
-        <polygon points="${x + 8},${y - 28} ${x + 16},${y - 22} ${x + 8},${y - 16}" fill="${color}"/>
-      </g>`;
-
-    case 'rbs':
-      // Semicircle (SBOL standard)
-      return `<g>
-        <path d="M ${x - 10} ${y} A 10 10 0 0 1 ${x + 10} ${y}" 
-              fill="${color}" opacity="0.8"/>
-      </g>`;
-
-    case 'cds':
-    case 'gene':
-      // Arrow/pentagon (SBOL standard CDS)
-      return `<g filter="url(#glow)">
-        <polygon points="${x - 18},${y - 16} ${x + 8},${y - 16} ${x + 18},${y} ${x + 8},${y + 16} ${x - 18},${y + 16}"
-                fill="${color}" opacity="0.85" stroke="${color}" stroke-width="1"/>
-      </g>`;
-
-    case 'reporter':
-      // Pentagon + glow (CDS variant with extra shine)
-      return `<g filter="url(#glow)">
-        <polygon points="${x - 18},${y - 16} ${x + 8},${y - 16} ${x + 18},${y} ${x + 8},${y + 16} ${x - 18},${y + 16}"
-                fill="${color}" opacity="0.9" stroke="${color}" stroke-width="1.5"/>
-        <circle cx="${x - 2}" cy="${y}" r="5" fill="white" opacity="0.3"/>
-      </g>`;
-
-    case 'terminator':
-      // T-shape (SBOL standard)
-      return `<g>
-        <line x1="${x}" y1="${y}" x2="${x}" y2="${y - 22}" stroke="${color}" stroke-width="2.5"/>
-        <line x1="${x - 12}" y1="${y - 22}" x2="${x + 12}" y2="${y - 22}" stroke="${color}" stroke-width="3" stroke-linecap="round"/>
-      </g>`;
-
-    default:
-      return `<rect x="${x - 12}" y="${y - 12}" width="24" height="24" rx="4" fill="${color}" opacity="0.5"/>`;
-  }
+  return glyphSvg(part.type, {
+    cx: x,
+    baseline: y,
+    width: 56,
+    height: 40,
+    color,
+    yDown: true,
+    fit: 'slot',
+  });
 }

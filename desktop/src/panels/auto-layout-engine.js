@@ -1401,7 +1401,7 @@
 
       // Draw glyph via SBOLVisual registry
       if (part.glyph && part.glyph.draw) {
-        part.glyph.draw(ctx, part.x, part.y, part.w, part.h, part.color);
+        part.glyph.draw(ctx, part.x, part.y, part.w, part.h, part.color, { orientation: part.direction });
       } else {
         // Fallback: simple rectangle
         ctx.save();

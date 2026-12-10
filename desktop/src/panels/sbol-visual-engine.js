@@ -3,12 +3,12 @@
    ║  Compliant genetic circuit visualization per sbolstandard.org               ║
    ║  Auto-generates diagrams from BioScript code in the editor                  ║
    ║                                                                             ║
-   ║  Glyph specifications:                                                      ║
-   ║    • Promoter       → right-angle arrow (vertical stem + horizontal arrow)  ║
-   ║    • RBS            → top semicircle on backbone                            ║
-   ║    • CDS            → pentagon block arrow                                  ║
-   ║    • Terminator     → T-bar with filled circle                              ║
-   ║    • Operator       → caret / chevron                                       ║
+   ║  Glyph geometry is sbol-visual-glyphs-core.js (SBOL Visual 2.3).       ║
+   ║    • Promoter       → bent arrow, stem foot on the backbone                 ║
+   ║    • RBS            → half-ovoid sitting on the backbone                    ║
+   ║    • CDS            → pentagon, arrow tip on the backbone                   ║
+   ║    • Terminator     → T sitting on the backbone, stem does not cross        ║
+   ║    • Operator       → open cup that the backbone crosses                    ║
    ║    • Reporter       → pentagon with dot marker                              ║
    ║    • Origin of Rep  → circle with internal arrow                            ║
    ║    • Insulator      → double square bracket                                 ║
@@ -99,600 +99,73 @@
   };
 
   /* ═══════════════════════════════════════════════════════════════════════════
-     §1 — SBOL VISUAL 3.0 GLYPH LIBRARY  (Canvas2D + SVG path data)
-     Each glyph: { draw(ctx,x,y,w,h,color,opts), svgPath(x,y,w,h,color,opts) }
-     Coordinates: x,y = center of glyph bounding box on the backbone
+     §1 — SBOL VISUAL GLYPH LIBRARY
+     Geometry: sbol-visual-glyphs-core.js. Each entry draws that glyph.
+     Coordinates: x,y = point on the nucleic acid backbone, at the glyph's center.
      ═══════════════════════════════════════════════════════════════════════════ */
 
-  const _p = Math.PI;
-
-  /**
-   * Promoter — SBOL Visual 3.0 canonical right-angle arrow
-   * Vertical stem from backbone up, horizontal arm to the right, arrowhead
-   */
-  function drawPromoter(ctx, x, y, w, h, color, opts) {
-    const hw = w * 0.5, hh = h * 0.5;
-    const stemX = x - hw * 0.35;
-    const stemBot = y + hh * 0.15;
-    const stemTop = y - hh * 0.85;
-    const arrowEnd = x + hw * 0.75;
-    const aSize = h * 0.22;
-
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    // Vertical stem
-    ctx.beginPath();
-    ctx.moveTo(stemX, stemBot);
-    ctx.lineTo(stemX, stemTop);
-    // Horizontal arm
-    ctx.lineTo(arrowEnd, stemTop);
-    ctx.stroke();
-
-    // Arrowhead (filled)
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(arrowEnd, stemTop);
-    ctx.lineTo(arrowEnd - aSize, stemTop - aSize * 0.65);
-    ctx.lineTo(arrowEnd - aSize, stemTop + aSize * 0.65);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.restore();
+  function _glyphLib() {
+    const lib = globalThis.SBOLVisualGlyphs;
+    if (!lib) throw new Error('SBOLVisualGlyphs must be loaded before sbol-visual-engine.js');
+    return lib;
   }
 
-  function svgPromoter(x, y, w, h, color) {
-    const hw = w * 0.5, hh = h * 0.5;
-    const stemX = x - hw * 0.35;
-    const stemBot = y + hh * 0.15;
-    const stemTop = y - hh * 0.85;
-    const arrowEnd = x + hw * 0.75;
-    const aSize = h * 0.22;
-    return `<g class="sbol-glyph promoter">
-      <path d="M${stemX},${stemBot} L${stemX},${stemTop} L${arrowEnd},${stemTop}"
-            fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-      <polygon points="${arrowEnd},${stemTop} ${arrowEnd - aSize},${stemTop - aSize * 0.65} ${arrowEnd - aSize},${stemTop + aSize * 0.65}"
-               fill="${color}"/>
-    </g>`;
+  /* x,y are the backbone anchor (glyph center on the line), not the
+     center of a box floating above it. fit:'slot' keeps the forward-strand
+     rise inside the historical glyph slot so regulation arcs still clear. */
+  function _glyphFrame(x, y, w, h, color, opts) {
+    const orientation = (opts && (opts.orientation || opts.direction)) || 'forward';
+    return {
+      cx: x,
+      baseline: y,
+      width: w,
+      height: h,
+      color: color,
+      orientation: orientation,
+      yDown: true,
+      fit: 'slot',
+    };
   }
 
-  /**
-   * RBS — Semicircle / dome sitting ON TOP of backbone
-   */
-  function drawRBS(ctx, x, y, w, h, color) {
-    const r = Math.min(w, h) * 0.35;
-    ctx.save();
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(x, y, r, _p, 0, false);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+  function paintGlyph(type, ctx, x, y, w, h, color, opts) {
+    return _glyphLib().paintCanvas(ctx, type, _glyphFrame(x, y, w, h, color, opts));
   }
 
-  function svgRBS(x, y, w, h, color) {
-    const r = Math.min(w, h) * 0.35;
-    // Semicircle dome: arc from _p to 0 above backbone
-    const sx = x - r;
-    const ex = x + r;
-    return `<g class="sbol-glyph rbs">
-      <path d="M${sx},${y} A${r},${r} 0 0,1 ${ex},${y} Z" fill="${color}" opacity="0.9"/>
-    </g>`;
+  function svgGlyph(type, x, y, w, h, color, opts) {
+    return _glyphLib().toSvg(type, _glyphFrame(x, y, w, h, color, opts));
   }
 
-  /**
-   * CDS — Pentagon block arrow (SBOL Visual 3.0 standard)
-   * Rectangle body with pointed right end (direction of transcription)
-   */
-  function drawCDS(ctx, x, y, w, h, color) {
-    const hw = w * 0.5, hh = h * 0.42;
-    const pointW = w * 0.2;
-    const bodyLeft = x - hw;
-    const bodyRight = x + hw - pointW;
-    const pointRight = x + hw;
-
-    ctx.save();
-    ctx.fillStyle = color;
-    ctx.globalAlpha = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(bodyLeft, y - hh);
-    ctx.lineTo(bodyRight, y - hh);
-    ctx.lineTo(pointRight, y);
-    ctx.lineTo(bodyRight, y + hh);
-    ctx.lineTo(bodyLeft, y + hh);
-    ctx.closePath();
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.restore();
+  function _drawEntry(type) {
+    return function (ctx, x, y, w, h, color, opts) {
+      paintGlyph(type, ctx, x, y, w, h, color, opts);
+    };
   }
 
-  function svgCDS(x, y, w, h, color) {
-    const hw = w * 0.5, hh = h * 0.42;
-    const pointW = w * 0.2;
-    const bl = x - hw, br = x + hw - pointW, pr = x + hw;
-    return `<g class="sbol-glyph cds">
-      <polygon points="${bl},${y - hh} ${br},${y - hh} ${pr},${y} ${br},${y + hh} ${bl},${y + hh}"
-               fill="${color}" opacity="0.9"/>
-    </g>`;
+  function _svgEntry(type) {
+    return function (x, y, w, h, color, opts) {
+      return svgGlyph(type, x, y, w, h, color, opts);
+    };
   }
 
-  /**
-   * Terminator — T-bar with filled circle on top (SBOL Visual 3.0)
-   * Vertical stem from backbone up, horizontal top bar, filled circle at junction
-   */
-  function drawTerminator(ctx, x, y, w, h, color) {
-    const barW = w * 0.55;
-    const stemBot = y + h * 0.1;
-    const stemTop = y - h * 0.35;
-    const circR = h * 0.09;
-
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-
-    // Vertical stem
-    ctx.beginPath();
-    ctx.moveTo(x, stemBot);
-    ctx.lineTo(x, stemTop);
-    ctx.stroke();
-
-    // Horizontal T-bar
-    ctx.beginPath();
-    ctx.moveTo(x - barW * 0.5, stemTop);
-    ctx.lineTo(x + barW * 0.5, stemTop);
-    ctx.stroke();
-
-    // Filled circle at top of the stem
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(x, stemTop, circR, 0, _p * 2);
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  function svgTerminator(x, y, w, h, color) {
-    const barW = w * 0.55;
-    const stemBot = y + h * 0.1;
-    const stemTop = y - h * 0.35;
-    const circR = h * 0.09;
-    return `<g class="sbol-glyph terminator">
-      <line x1="${x}" y1="${stemBot}" x2="${x}" y2="${stemTop}"
-            stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>
-      <line x1="${x - barW * 0.5}" y1="${stemTop}" x2="${x + barW * 0.5}" y2="${stemTop}"
-            stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>
-      <circle cx="${x}" cy="${stemTop}" r="${circR}" fill="${color}"/>
-    </g>`;
-  }
-
-  /**
-   * Operator — Caret / Chevron pointing right (SBOL Visual 3.0)
-   */
-  function drawOperator(ctx, x, y, w, h, color) {
-    const hw = w * 0.32, hh = h * 0.42;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x - hw, y - hh);
-    ctx.lineTo(x + hw, y);
-    ctx.lineTo(x - hw, y + hh);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function svgOperator(x, y, w, h, color) {
-    const hw = w * 0.32, hh = h * 0.42;
-    return `<g class="sbol-glyph operator">
-      <polyline points="${x - hw},${y - hh} ${x + hw},${y} ${x - hw},${y + hh}"
-                fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-    </g>`;
-  }
-
-  /**
-   * Reporter — Pentagon arrow (like CDS) with a central dot marker to distinguish
-   */
-  function drawReporter(ctx, x, y, w, h, color) {
-    drawCDS(ctx, x, y, w, h, color);
-    // Distinguishing center dot
-    ctx.save();
-    ctx.fillStyle = COLORS.bg;
-    ctx.beginPath();
-    ctx.arc(x - w * 0.08, y, h * 0.12, 0, _p * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function svgReporter(x, y, w, h, color) {
-    const hw = w * 0.5, hh = h * 0.42, pointW = w * 0.2;
-    const bl = x - hw, br = x + hw - pointW, pr = x + hw;
-    return `<g class="sbol-glyph reporter">
-      <polygon points="${bl},${y - hh} ${br},${y - hh} ${pr},${y} ${br},${y + hh} ${bl},${y + hh}"
-               fill="${color}" opacity="0.9"/>
-      <circle cx="${x - w * 0.08}" cy="${y}" r="${h * 0.12}" fill="${COLORS.bg}"/>
-    </g>`;
-  }
-
-  /**
-   * Origin of Replication — Circle with internal curved arrow
-   */
-  function drawOrigin(ctx, x, y, w, h, color) {
-    const r = Math.min(w, h) * 0.36;
-    ctx.save();
-    // Outer circle
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, _p * 2);
-    ctx.stroke();
-
-    // Internal arrow arc (partial circle + arrowhead)
-    const ri = r * 0.52;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(x, y, ri, -_p * 0.3, _p * 1.2, false);
-    ctx.stroke();
-
-    // Small arrowhead
-    const ax = x + ri * Math.cos(_p * 1.2);
-    const ay = y + ri * Math.sin(_p * 1.2);
-    const as = 4;
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(ax + as, ay - as * 0.8);
-    ctx.lineTo(ax + as * 0.5, ay + as * 0.6);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  function svgOrigin(x, y, w, h, color) {
-    const r = Math.min(w, h) * 0.36;
-    const ri = r * 0.52;
-    const startAngle = -_p * 0.3;
-    const endAngle = _p * 1.2;
-    const sx = x + ri * Math.cos(startAngle);
-    const sy = y + ri * Math.sin(startAngle);
-    const ex = x + ri * Math.cos(endAngle);
-    const ey = y + ri * Math.sin(endAngle);
-    return `<g class="sbol-glyph origin">
-      <circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${color}" stroke-width="2.2"/>
-      <path d="M${sx},${sy} A${ri},${ri} 0 1,1 ${ex},${ey}" fill="none" stroke="${color}" stroke-width="1.6"/>
-      <circle cx="${ex}" cy="${ey}" r="2.5" fill="${color}"/>
-    </g>`;
-  }
-
-  /**
-   * Insulator — Double square bracket (SBOL Visual 3.0)
-   */
-  function drawInsulator(ctx, x, y, w, h, color) {
-    const hw = w * 0.28, hh = h * 0.4;
-    const gap = w * 0.1;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'square';
-
-    // Left bracket pair
-    _bracket(ctx, x - gap, y, hw, hh, true);
-    // Right bracket pair
-    _bracket(ctx, x + gap, y, hw, hh, false);
-
-    ctx.restore();
-  }
-
-  function _bracket(ctx, cx, cy, hw, hh, left) {
-    const dir = left ? -1 : 1;
-    ctx.beginPath();
-    ctx.moveTo(cx + hw * 0.4 * dir, cy - hh);
-    ctx.lineTo(cx - hw * 0.4 * dir, cy - hh);
-    ctx.lineTo(cx - hw * 0.4 * dir, cy + hh);
-    ctx.lineTo(cx + hw * 0.4 * dir, cy + hh);
-    ctx.stroke();
-  }
-
-  function svgInsulator(x, y, w, h, color) {
-    const hw = w * 0.28, hh = h * 0.4, gap = w * 0.1;
-    function bracketPath(cx, left) {
-      const d = left ? -1 : 1;
-      const x1 = cx + hw * 0.4 * d, x2 = cx - hw * 0.4 * d;
-      return `M${x1},${y - hh} L${x2},${y - hh} L${x2},${y + hh} L${x1},${y + hh}`;
-    }
-    return `<g class="sbol-glyph insulator">
-      <path d="${bracketPath(x - gap, true)}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="square"/>
-      <path d="${bracketPath(x + gap, false)}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="square"/>
-    </g>`;
-  }
-
-  /**
-   * Engineered Region — Dashed rectangle (composite part)
-   */
-  function drawEngineeredRegion(ctx, x, y, w, h, color) {
-    const hw = w * 0.46, hh = h * 0.38;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.8;
-    ctx.setLineDash([4, 3]);
-    ctx.strokeRect(x - hw, y - hh, hw * 2, hh * 2);
-    ctx.setLineDash([]);
-    ctx.restore();
-  }
-
-  function svgEngineeredRegion(x, y, w, h, color) {
-    const hw = w * 0.46, hh = h * 0.38;
-    return `<g class="sbol-glyph engineered_region">
-      <rect x="${x - hw}" y="${y - hh}" width="${hw * 2}" height="${hh * 2}"
-            fill="none" stroke="${color}" stroke-width="1.8" stroke-dasharray="4,3"/>
-    </g>`;
-  }
-
-  /**
-   * Riboswitch — Diamond shape
-   */
-  function drawRiboswitch(ctx, x, y, w, h, color) {
-    const hw = w * 0.32, hh = h * 0.38;
-    ctx.save();
-    ctx.fillStyle = color;
-    ctx.globalAlpha = 0.85;
-    ctx.beginPath();
-    ctx.moveTo(x, y - hh);
-    ctx.lineTo(x + hw, y);
-    ctx.lineTo(x, y + hh);
-    ctx.lineTo(x - hw, y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.restore();
-  }
-
-  function svgRiboswitch(x, y, w, h, color) {
-    const hw = w * 0.32, hh = h * 0.38;
-    return `<g class="sbol-glyph riboswitch">
-      <polygon points="${x},${y - hh} ${x + hw},${y} ${x},${y + hh} ${x - hw},${y}"
-               fill="${color}" opacity="0.85"/>
-    </g>`;
-  }
-
-  /**
-   * Aptamer — Stem-loop hairpin
-   */
-  function drawAptamer(ctx, x, y, w, h, color) {
-    const stemBot = y + h * 0.1;
-    const stemTop = y - h * 0.15;
-    const loopR = h * 0.22;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-
-    // Stem
-    ctx.beginPath();
-    ctx.moveTo(x, stemBot);
-    ctx.lineTo(x, stemTop);
-    ctx.stroke();
-
-    // Loop at top
-    ctx.beginPath();
-    ctx.arc(x, stemTop - loopR, loopR, 0.2 * _p, 0.8 * _p, false);
-    ctx.stroke();
-
-    ctx.restore();
-  }
-
-  function svgAptamer(x, y, w, h, color) {
-    const stemBot = y + h * 0.1;
-    const stemTop = y - h * 0.15;
-    const loopR = h * 0.22;
-    const lx = x + loopR * Math.cos(0.2 * _p);
-    const ly = (stemTop - loopR) + loopR * Math.sin(0.2 * _p);
-    const lx2 = x + loopR * Math.cos(0.8 * _p);
-    const ly2 = (stemTop - loopR) + loopR * Math.sin(0.8 * _p);
-    return `<g class="sbol-glyph aptamer">
-      <line x1="${x}" y1="${stemBot}" x2="${x}" y2="${stemTop}"
-            stroke="${color}" stroke-width="2.2" stroke-linecap="round"/>
-      <path d="M${lx},${ly} A${loopR},${loopR} 0 1,1 ${lx2},${ly2}"
-            fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round"/>
-    </g>`;
-  }
-
-  /**
-   * Primer Binding Site — Small horizontal arrow below backbone
-   */
-  function drawPrimerBinding(ctx, x, y, w, h, color) {
-    const aw = w * 0.4;
-    const arrX = x - aw;
-    const arrXE = x + aw;
-    const arrY = y + h * 0.18;
-    const as = 5;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(arrX, arrY);
-    ctx.lineTo(arrXE, arrY);
-    ctx.stroke();
-
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(arrXE, arrY);
-    ctx.lineTo(arrXE - as, arrY - as * 0.6);
-    ctx.lineTo(arrXE - as, arrY + as * 0.6);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function svgPrimerBinding(x, y, w, h, color) {
-    const aw = w * 0.4;
-    const arrX = x - aw, arrXE = x + aw, arrY = y + h * 0.18, as = 5;
-    return `<g class="sbol-glyph primer_binding">
-      <line x1="${arrX}" y1="${arrY}" x2="${arrXE}" y2="${arrY}"
-            stroke="${color}" stroke-width="2" stroke-linecap="round"/>
-      <polygon points="${arrXE},${arrY} ${arrXE - as},${arrY - as * 0.6} ${arrXE - as},${arrY + as * 0.6}"
-               fill="${color}"/>
-    </g>`;
-  }
-
-  /**
-   * Recombination Site — Filled triangle
-   */
-  function drawRecombination(ctx, x, y, w, h, color) {
-    const hw = w * 0.28, hh = h * 0.38;
-    ctx.save();
-    ctx.fillStyle = color;
-    ctx.globalAlpha = 0.85;
-    ctx.beginPath();
-    ctx.moveTo(x, y - hh);
-    ctx.lineTo(x + hw, y + hh);
-    ctx.lineTo(x - hw, y + hh);
-    ctx.closePath();
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.restore();
-  }
-
-  function svgRecombination(x, y, w, h, color) {
-    const hw = w * 0.28, hh = h * 0.38;
-    return `<g class="sbol-glyph recombination">
-      <polygon points="${x},${y - hh} ${x + hw},${y + hh} ${x - hw},${y + hh}"
-               fill="${color}" opacity="0.85"/>
-    </g>`;
-  }
-
-  /**
-   * 5' Overhang — Left bracket-like shape
-   */
-  function drawOverhang5(ctx, x, y, w, h, color) {
-    const hw = w * 0.22, hh = h * 0.36;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x + hw, y - hh);
-    ctx.lineTo(x - hw, y - hh);
-    ctx.lineTo(x - hw, y + hh);
-    ctx.lineTo(x + hw, y + hh);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function svgOverhang5(x, y, w, h, color) {
-    const hw = w * 0.22, hh = h * 0.36;
-    return `<g class="sbol-glyph overhang_5">
-      <polyline points="${x + hw},${y - hh} ${x - hw},${y - hh} ${x - hw},${y + hh} ${x + hw},${y + hh}"
-                fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-    </g>`;
-  }
-
-  /**
-   * 3' Overhang — Right bracket-like shape
-   */
-  function drawOverhang3(ctx, x, y, w, h, color) {
-    const hw = w * 0.22, hh = h * 0.36;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x - hw, y - hh);
-    ctx.lineTo(x + hw, y - hh);
-    ctx.lineTo(x + hw, y + hh);
-    ctx.lineTo(x - hw, y + hh);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function svgOverhang3(x, y, w, h, color) {
-    const hw = w * 0.22, hh = h * 0.36;
-    return `<g class="sbol-glyph overhang_3">
-      <polyline points="${x - hw},${y - hh} ${x + hw},${y - hh} ${x + hw},${y + hh} ${x - hw},${y + hh}"
-                fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-    </g>`;
-  }
-
-  /**
-   * Spacer — Dashed horizontal segment
-   */
-  function drawSpacer(ctx, x, y, w, h, color) {
-    const hw = w * 0.4;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath();
-    ctx.moveTo(x - hw, y);
-    ctx.lineTo(x + hw, y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-  }
-
-  function svgSpacer(x, y, w, h, color) {
-    const hw = w * 0.4;
-    return `<g class="sbol-glyph spacer">
-      <line x1="${x - hw}" y1="${y}" x2="${x + hw}" y2="${y}"
-            stroke="${color}" stroke-width="2" stroke-dasharray="3,3"/>
-    </g>`;
-  }
-
-  /**
-   * Signature — Small wave / squiggle
-   */
-  function drawSignature(ctx, x, y, w, h, color) {
-    const hw = w * 0.35;
-    const amp = h * 0.18;
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(x - hw, y);
-    ctx.bezierCurveTo(x - hw * 0.5, y - amp, x, y + amp, x + hw * 0.5, y);
-    ctx.bezierCurveTo(x + hw * 0.7, y - amp * 0.5, x + hw * 0.9, y + amp * 0.3, x + hw, y);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  function svgSignature(x, y, w, h, color) {
-    const hw = w * 0.35, amp = h * 0.18;
-    return `<g class="sbol-glyph signature">
-      <path d="M${x - hw},${y} C${x - hw * 0.5},${y - amp} ${x},${y + amp} ${x + hw * 0.5},${y}
-               C${x + hw * 0.7},${y - amp * 0.5} ${x + hw * 0.9},${y + amp * 0.3} ${x + hw},${y}"
-            fill="none" stroke="${color}" stroke-width="2"/>
-    </g>`;
-  }
-
-  /* Collection of all glyphs */
   const GLYPH_REGISTRY = {
-    promoter:          { draw: drawPromoter,          svg: svgPromoter,          color: COLORS.promoter,          label: 'Promoter',           so: SO_TERMS.promoter },
-    rbs:               { draw: drawRBS,               svg: svgRBS,               color: COLORS.rbs,               label: 'RBS',                so: SO_TERMS.rbs },
-    cds:               { draw: drawCDS,               svg: svgCDS,               color: COLORS.cds,               label: 'CDS',                so: SO_TERMS.cds },
-    terminator:        { draw: drawTerminator,         svg: svgTerminator,         color: COLORS.terminator,        label: 'Terminator',         so: SO_TERMS.terminator },
-    operator:          { draw: drawOperator,           svg: svgOperator,           color: COLORS.operator,          label: 'Operator',           so: SO_TERMS.operator },
-    reporter:          { draw: drawReporter,           svg: svgReporter,           color: COLORS.reporter,          label: 'Reporter',           so: SO_TERMS.reporter },
-    origin:            { draw: drawOrigin,             svg: svgOrigin,             color: COLORS.origin,            label: 'Origin of Rep.',     so: SO_TERMS.origin },
-    insulator:         { draw: drawInsulator,          svg: svgInsulator,          color: COLORS.insulator,         label: 'Insulator',          so: SO_TERMS.insulator },
-    engineered_region: { draw: drawEngineeredRegion,   svg: svgEngineeredRegion,   color: COLORS.engineered_region, label: 'Eng. Region',        so: SO_TERMS.engineered_region },
-    riboswitch:        { draw: drawRiboswitch,         svg: svgRiboswitch,         color: COLORS.riboswitch,        label: 'Riboswitch',         so: SO_TERMS.riboswitch },
-    aptamer:           { draw: drawAptamer,            svg: svgAptamer,            color: COLORS.aptamer,           label: 'Aptamer',            so: SO_TERMS.aptamer },
-    primer_binding:    { draw: drawPrimerBinding,      svg: svgPrimerBinding,      color: COLORS.primer_binding,    label: 'PBS',                so: SO_TERMS.primer_binding },
-    recombination:     { draw: drawRecombination,      svg: svgRecombination,      color: COLORS.recombination,     label: 'Recomb. Site',       so: SO_TERMS.recombination },
-    overhang_5:        { draw: drawOverhang5,          svg: svgOverhang5,          color: COLORS.overhang_5,        label: "5' Overhang",        so: SO_TERMS.overhang_5 },
-    overhang_3:        { draw: drawOverhang3,          svg: svgOverhang3,          color: COLORS.overhang_3,        label: "3' Overhang",        so: SO_TERMS.overhang_3 },
-    spacer:            { draw: drawSpacer,             svg: svgSpacer,             color: COLORS.spacer,            label: 'Spacer',             so: SO_TERMS.spacer },
-    signature:         { draw: drawSignature,          svg: svgSignature,          color: COLORS.signature,         label: 'Signature',          so: SO_TERMS.signature },
-    gene:              { draw: drawCDS,                svg: svgCDS,                color: COLORS.cds,               label: 'Gene',               so: SO_TERMS.gene },
+    promoter:          { draw: _drawEntry('promoter'),          svg: _svgEntry('promoter'),          color: COLORS.promoter,          label: 'Promoter',        so: SO_TERMS.promoter },
+    rbs:               { draw: _drawEntry('rbs'),               svg: _svgEntry('rbs'),               color: COLORS.rbs,               label: 'RBS',             so: SO_TERMS.rbs },
+    cds:               { draw: _drawEntry('cds'),               svg: _svgEntry('cds'),               color: COLORS.cds,               label: 'CDS',             so: SO_TERMS.cds },
+    terminator:        { draw: _drawEntry('terminator'),        svg: _svgEntry('terminator'),        color: COLORS.terminator,        label: 'Terminator',      so: SO_TERMS.terminator },
+    operator:          { draw: _drawEntry('operator'),          svg: _svgEntry('operator'),          color: COLORS.operator,          label: 'Operator',        so: SO_TERMS.operator },
+    reporter:          { draw: _drawEntry('reporter'),          svg: _svgEntry('reporter'),          color: COLORS.reporter,          label: 'Reporter',        so: SO_TERMS.reporter },
+    origin:            { draw: _drawEntry('origin'),            svg: _svgEntry('origin'),            color: COLORS.origin,            label: 'Origin of Rep.', so: SO_TERMS.origin },
+    insulator:         { draw: _drawEntry('insulator'),         svg: _svgEntry('insulator'),         color: COLORS.insulator,         label: 'Insulator',       so: SO_TERMS.insulator },
+    engineered_region: { draw: _drawEntry('engineered_region'), svg: _svgEntry('engineered_region'), color: COLORS.engineered_region, label: 'Eng. Region',     so: SO_TERMS.engineered_region },
+    riboswitch:        { draw: _drawEntry('riboswitch'),        svg: _svgEntry('riboswitch'),        color: COLORS.riboswitch,        label: 'Riboswitch',      so: SO_TERMS.riboswitch },
+    aptamer:           { draw: _drawEntry('aptamer'),           svg: _svgEntry('aptamer'),           color: COLORS.aptamer,           label: 'Aptamer',         so: SO_TERMS.aptamer },
+    primer_binding:    { draw: _drawEntry('primer_binding'),    svg: _svgEntry('primer_binding'),    color: COLORS.primer_binding,    label: 'PBS',             so: SO_TERMS.primer_binding },
+    recombination:     { draw: _drawEntry('recombination'),     svg: _svgEntry('recombination'),     color: COLORS.recombination,     label: 'Recomb. Site',    so: SO_TERMS.recombination },
+    overhang_5:        { draw: _drawEntry('overhang_5'),        svg: _svgEntry('overhang_5'),        color: COLORS.overhang_5,        label: "5' Overhang",     so: SO_TERMS.overhang_5 },
+    overhang_3:        { draw: _drawEntry('overhang_3'),        svg: _svgEntry('overhang_3'),        color: COLORS.overhang_3,        label: "3' Overhang",     so: SO_TERMS.overhang_3 },
+    spacer:            { draw: _drawEntry('spacer'),            svg: _svgEntry('spacer'),            color: COLORS.spacer,            label: 'Spacer',          so: SO_TERMS.spacer },
+    signature:         { draw: _drawEntry('signature'),         svg: _svgEntry('signature'),         color: COLORS.signature,         label: 'Signature',       so: SO_TERMS.signature },
+    gene:              { draw: _drawEntry('gene'),              svg: _svgEntry('gene'),              color: COLORS.cds,               label: 'Gene',            so: SO_TERMS.gene },
   };
 
   /* ═══════════════════════════════════════════════════════════════════════════
@@ -1093,12 +566,12 @@
         ctx.save();
         ctx.shadowColor = part.color;
         ctx.shadowBlur = 12;
-        part.glyph.draw(ctx, part.x, part.y, part.w, part.h, part.color);
+        part.glyph.draw(ctx, part.x, part.y, part.w, part.h, part.color, { orientation: part.direction });
         ctx.restore();
       }
 
       // Draw the SBOL glyph
-      part.glyph.draw(ctx, part.x, part.y, part.w, part.h, part.color);
+      part.glyph.draw(ctx, part.x, part.y, part.w, part.h, part.color, { orientation: part.direction });
 
       // Label
       if (opts.showLabels) {
@@ -1255,7 +728,7 @@
     // Parts
     for (const part of circ.parts) {
       out += `    <g class="sbol-part" data-type="${part.type}" data-name="${_esc(part.name)}">\n`;
-      out += '      ' + part.glyph.svg(part.x, part.y, part.w, part.h, part.color) + '\n';
+      out += '      ' + part.glyph.svg(part.x, part.y, part.w, part.h, part.color, { orientation: part.direction }) + '\n';
 
       if (opts.showLabels) {
         const displayName = part.name.length > 12 ? part.name.substring(0, 11) + '…' : part.name;
@@ -1362,7 +835,9 @@
       for (const [type, reg] of Object.entries(GLYPH_REGISTRY)) {
         if (existingGlyphs[type]) {
           existingGlyphs[type].draw = function (ctx, x, y, w, h, selected) {
-            reg.draw(ctx, x, y, w, h, selected ? '#ffffff' : reg.color);
+            const lib = globalThis.SBOLVisualGlyphs;
+            const baseline = lib ? lib.baselineOfBox(y, h) : y + h;
+            reg.draw(ctx, x + w / 2, baseline, w, h, selected ? '#ffffff' : reg.color);
           };
         }
       }
@@ -1804,8 +1279,9 @@ circuit mi_circuito {<br>
     // Auto-generation
     initAutoGeneration,
 
-    // Glyph registry
+    // Glyph registry. Geometry lives in SBOLVisualGlyphs.
     GLYPH_REGISTRY,
+    auditGlyphs: function () { return _glyphLib().auditAll(); },
     COLORS,
     LAYOUT,
     SO_TERMS,
