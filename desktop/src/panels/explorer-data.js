@@ -1147,4 +1147,5 @@ window.SynBioData = {
   data.scorePartDecision = scorePartDecision;
   data.recommendPartBundles = recommendPartBundles;
   data.validatePartContext = validatePartContext;
+  data.inferBurden = inferBurden;
 })();

@@ -2224,11 +2224,24 @@
     };
   }
 
+  function workbenchBurdenScore(stats, sequenceLength) {
+    const codingCount = (stats.cds || 0) + (stats.gene || 0) + (stats.reporter || 0);
+    let score = codingCount * 10 + (stats.totalTUs || 0) * 8 + (stats.totalInteractions || 0) * 6;
+    if ((sequenceLength || 0) > 4000) score += 8;
+    if ((stats.maxBSL || 0) > 1) score += 6;
+    return score;
+  }
+
   function _estimateWorkbenchBurden(ctx) {
     const codingCount = (ctx.stats.catCounts.cds || 0) + (ctx.stats.catCounts.gene || 0) + (ctx.stats.catCounts.reporter || 0);
-    let score = codingCount * 10 + ctx.stats.totalTUs * 8 + ctx.stats.totalInteractions * 6;
-    if (_selectionSequenceLength(ctx) > 4000) score += 8;
-    if (ctx.stats.maxBSL > 1) score += 6;
+    const score = workbenchBurdenScore({
+      cds: ctx.stats.catCounts.cds,
+      gene: ctx.stats.catCounts.gene,
+      reporter: ctx.stats.catCounts.reporter,
+      totalTUs: ctx.stats.totalTUs,
+      totalInteractions: ctx.stats.totalInteractions,
+      maxBSL: ctx.stats.maxBSL,
+    }, _selectionSequenceLength(ctx));
     if (score >= 40) {
       return {
         tone: 'danger',
@@ -5275,6 +5288,7 @@
     dispose,
     injectStyles,
     parseBioStructure,
+    workbenchBurdenScore,
     CATEGORIES,
     CONTAINER_DEFS,
     INTERACTION_TYPES,
