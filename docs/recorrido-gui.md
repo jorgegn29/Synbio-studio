@@ -81,7 +81,13 @@ La pestaña inferior **SBOL/SBML** es `data-tab="sbol-sbml"`. El encabezado izqu
 
 En **Formato de salida**, elige **SBOL3 (.xml)**. En **Contenido**, deja **Diseño actual**. Pulsa **📤 Exportar**.
 
-La descarga es `synbio-export.sbol.xml`. El recolector de partes de Export Manager busca cadenas `name ->` o `let name: Promoter = ...`. Este archivo no tiene ninguna de las dos, así que la línea del informe es `Sin partes estructuradas — se exporta secuencia del editor`. El documento tiene un componente, con display id `EditorSequence`. Su secuencia es cada A, C, G, T, U y N del buffer, incluido el comentario inicial, porque el lector de secuencia no trata `promoter: pLambda` como un campo de secuencia. No es el CDS de LacI, TetR ni cI.
+La descarga es `synbio-export.sbol.xml`. La línea del informe es `Diseño detectado: 12 componentes`.
+
+El documento es un Component compuesto, display id `Repressilator`, con 12 SubComponents. Un nombre repetido conserva el título y gana un sufijo en el display id: los RBS son `B0034`, `B0034_2` y `B0034_3`; los terminadores son `B0015`, `B0015_2` y `B0015_3`. Los promotores usan SO:0000167, los RBS usan SO:0000139, las líneas `gene:` usan el rol CDS SO:0000316, y los terminadores usan SO:0000141. Este archivo no da secuencia a ninguna de esas partes, así que el documento queda sin secuencia (no sbol:Sequence) y no lleva `elements`.
+
+Tres interacciones usan inhibición `SBO:0000169`. Sus display ids son `inhibition_0`, `inhibition_1` e `inhibition_2`: LacI inhibe pLac, TetR inhibe pTet, y cI inhibe pLambda. Cada participación apunta al SubComponent (`sub_LacI`, `sub_pLac`, y el mismo patrón en las otras dos).
+
+Ese recolector está en este árbol fuente. El instalador v1.1.0 `SynBio-Studio-1.1.0-Windows-x64-Setup.exe` del 17 de noviembre de 2026 sigue escribiendo un solo `EditorSequence` con las letras A/C/G/T/U/N del buffer. Los archivos con cadenas `name ->` o con `let name: Promoter = ...` conservan esa ruta de exportación anterior, incluida una secuencia tomada del editor cuando la parte no tiene la suya.
 
 ## 5. Un segundo expediente: Construct Forensics
 

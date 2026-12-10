@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const vm = require('vm');
+const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '../..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -47,7 +49,7 @@ function sliceBetween(source, startMark, endMark) {
 function loadExportReaders() {
   const chunk = [
     sliceBetween(exportJs, 'function getEditorSequence()', 'function fragmentScreenFromEditor()'),
-    sliceBetween(exportJs, 'function collectExportParts(', 'function buildExportPayload('),
+    sliceBetween(exportJs, 'function mapPartRole(', 'function buildExportPayload('),
   ].join('\n');
   const context = vm.createContext({
     window: {
@@ -56,8 +58,29 @@ function loadExportReaders() {
       },
     },
   });
-  vm.runInContext(`${chunk}\nthis.api = { getEditorSequence, collectExportParts };`, context);
+  vm.runInContext(`${chunk}\nthis.api = { getEditorSequence, collectExportParts, exportPartsToSbolComponents };`, context);
   return context.api;
+}
+
+function assertPySbol3(xml) {
+  const file = path.join(os.tmpdir(), `synbio-canvas-export-${process.pid}.sbol.xml`);
+  fs.writeFileSync(file, xml);
+  const probe = spawnSync('python3', ['-c', 'import sbol3'], { encoding: 'utf8' });
+  if (probe.status !== 0) {
+    if (process.env.CI) assert.fail(`pySBOL3 is not importable in CI\n${probe.stderr}`);
+    return;
+  }
+  const script = [
+    'import sbol3, sys',
+    'doc = sbol3.Document()',
+    "doc.read(sys.argv[1], 'xml')",
+    'report = doc.validate()',
+    'errs = [str(err) for err in report.errors]',
+    "sys.stderr.write('\\n'.join(errs))",
+    'sys.exit(1 if errs else 0)',
+  ].join('\n');
+  const run = spawnSync('python3', ['-c', script, file], { encoding: 'utf8' });
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
 }
 
 const visual = loadVisual();
@@ -134,41 +157,84 @@ test('biological diagnostics stay empty for the canvas file', () => {
   assert.match(appJs, /✓ No se detectan problemas en el borrador actual\. Sigue escribiendo para mantener los paneles sincronizados\./);
 });
 
-test('Export Manager writes one EditorSequence component for the canvas file', () => {
+test('Export Manager writes the canvas repressilator as twelve parts and three inhibitions', () => {
   const readers = loadExportReaders();
-  const sequence = readers.getEditorSequence();
   const stripped = canvasFile.replace(/[^ATCGUatcgun]/gi, '').toUpperCase();
-  assert.equal(sequence, stripped);
-  assert.ok(sequence.length > 10);
-  assert.match(exportJs, /ATGAAAGCGATTATTGGTCTGGGTGCTTACAATGCCGATGGCGTGTCCAAACGTGGCGCACTGAATACCTTCCTGGCCACCCTGTCCATGAAGCTGTTTGATGTC/);
-  assert.notEqual(sequence, 'ATGAAAGCGATTATTGGTCTGGGTGCTTACAATGCCGATGGCGTGTCCAAACGTGGCGCACTGAATACCTTCCTGGCCACCCTGTCCATGAAGCTGTTTGATGTC');
-  const named = readers.collectExportParts(canvasFile, '');
-  assert.equal(JSON.stringify(named), '[]');
-  const withSequence = JSON.parse(JSON.stringify(readers.collectExportParts(canvasFile, sequence)));
-  assert.deepEqual(withSequence, [{ displayId: 'EditorSequence', type: 'CDS', sequence }]);
+  const parts = readers.collectExportParts(canvasFile, stripped);
+  assert.equal(parts.declared, true);
+  assert.equal(parts.circuitName, 'Repressilator');
+  assert.equal(parts.length, 12);
+  assert.equal(JSON.stringify(parts.map((part) => part.sequence)), JSON.stringify(Array(12).fill('')));
+  assert.equal(JSON.stringify(parts.map((part) => `${part.type}:${part.displayId}`)), JSON.stringify([
+    'promoter:pLambda', 'rbs:B0034', 'gene:LacI', 'terminator:B0015',
+    'promoter:pLac', 'rbs:B0034_2', 'gene:TetR', 'terminator:B0015_2',
+    'promoter:pTet', 'rbs:B0034_3', 'gene:cI', 'terminator:B0015_3',
+  ]));
+  assert.equal(JSON.stringify(parts.interactions), JSON.stringify([
+    { from: 'LacI', to: 'pLac', type: 'repression' },
+    { from: 'TetR', to: 'pTet', type: 'repression' },
+    { from: 'cI', to: 'pLambda', type: 'repression' },
+  ]));
+  const components = readers.exportPartsToSbolComponents(parts, stripped);
   const xml = sbol.generateDocument({
     namespace: 'https://synbiohub.org/user/collection/',
-    name: 'synbio_export',
+    name: 'Repressilator',
     version: '1.0.0',
-    components: withSequence.map((part) => ({
-      displayId: part.displayId,
-      name: part.displayId,
-      type: 'dna',
-      role: 'cds',
-      sequence: part.sequence,
-    })),
+    components,
   });
-  const ids = [...xml.matchAll(/<sbol:displayId>([^<]+)<\/sbol:displayId>/g)].map((match) => match[1]);
-  assert.deepEqual(ids, ['EditorSequence_seq', 'EditorSequence']);
-  assert.match(xml, new RegExp(`<sbol:elements>${sequence}</sbol:elements>`));
-  assert.equal(xml.includes('pLambda'), false);
-  assert.match(exportJs, /Sin partes estructuradas — se exporta secuencia del editor/);
+  assert.equal(sbol.validateSBOL(xml).valid, true);
+  assert.equal((xml.match(/<sbol:SubComponent /g) || []).length, 12);
+  assert.equal((xml.match(/<sbol:Sequence /g) || []).length, 0);
+  assert.equal(xml.includes('<sbol:elements>'), false);
+  assert.equal(xml.includes('EditorSequence'), false);
+  assert.equal((xml.match(/SO:0000167/g) || []).length, 3);
+  assert.equal((xml.match(/SO:0000139/g) || []).length, 3);
+  assert.equal((xml.match(/SO:0000316/g) || []).length, 3);
+  assert.equal((xml.match(/SO:0000141/g) || []).length, 3);
+  assert.equal((xml.match(/SBO:0000169/g) || []).length, 3);
+  assert.match(xml, /<sbol:displayId>inhibition_0<\/sbol:displayId>/);
+  assert.match(xml, /<sbol:displayId>inhibition_1<\/sbol:displayId>/);
+  assert.match(xml, /<sbol:displayId>inhibition_2<\/sbol:displayId>/);
+  assert.match(xml, /sub_LacI/);
+  assert.match(xml, /sub_pLac/);
+  assertPySbol3(xml);
   assert.match(exportJs, /filename = 'synbio-export\.sbol\.xml'/);
   assert.match(exportJs, /label: '📤 Exportar'/);
   assert.match(exportJs, /title: 'Multi-Format Export Manager'/);
   assert.match(exportJs, /SBOL3 \(\.xml\)/);
   assert.match(exportJs, /Diseño actual/);
   assert.match(exportJs, /Formato de salida/);
+  assert.match(exportJs, /Diseño detectado:/);
+});
+
+test('arrow chains and let declarations keep the previous export parts', () => {
+  const readers = loadExportReaders();
+  const chain = readers.collectExportParts('pLambda -> B0034 -> LacI -> B0015\n', 'ATCGATCGATCGAA');
+  assert.equal(chain.declared, undefined);
+  assert.equal(JSON.stringify(chain.map((part) => part.displayId)), JSON.stringify(['pLambda', 'B0034', 'LacI']));
+  assert.equal(JSON.stringify(chain.map((part) => part.sequence)), JSON.stringify(['', '', '']));
+  const chainXml = sbol.generateDocument({
+    namespace: 'https://synbiohub.org/user/collection/',
+    version: '1.0.0',
+    components: readers.exportPartsToSbolComponents(chain, 'ATCGATCGATCGAA'),
+  });
+  assert.equal((chainXml.match(/<sbol:elements>ATCGATCGATCGAA<\/sbol:elements>/g) || []).length, 3);
+  assert.equal((chainXml.match(/<sbol:SubComponent /g) || []).length, 0);
+
+  const one = readers.collectExportParts('promoter -> ', 'ATCGATCGATCGAA');
+  assert.equal(one.length, 1);
+  assert.equal(one[0].displayId, 'promoter');
+  assert.equal(one[0].sequence, 'ATCGATCGATCGAA');
+
+  const lets = readers.collectExportParts('let promoter: Promoter = pLac;\nlet marker: Terminator = B0015;\n', 'ATCGATCGATCGAA');
+  assert.equal(lets.declared, undefined);
+  assert.equal(JSON.stringify(lets.map((part) => `${part.type}:${part.displayId}`)), JSON.stringify(['Promoter:promoter', 'Terminator:marker']));
+  assert.equal(JSON.stringify(lets.map((part) => part.sequence)), JSON.stringify(['', '']));
+
+  const fallback = readers.collectExportParts('// notes only\n', 'ATCGATCGATCGAA');
+  assert.equal(fallback.length, 1);
+  assert.equal(fallback[0].displayId, 'EditorSequence');
+  assert.equal(fallback[0].sequence, 'ATCGATCGATCGAA');
 });
 
 test('the synthetic forensic batch matches the figures in the walkthrough', () => {
@@ -257,9 +323,13 @@ test('both walkthroughs cite labels that still exist in the window', () => {
     assert.match(doc, /12 partes/);
     assert.match(doc, /Importadas 12 partes \(SBOL Visual 3\.0 parser\) ✓/);
     assert.match(doc, /✓ No se detectan problemas en el borrador actual\. Sigue escribiendo para mantener los paneles sincronizados\./);
-    assert.match(doc, /Sin partes estructuradas — se exporta secuencia del editor/);
+    assert.match(doc, /Diseño detectado: 12 componentes/);
     assert.match(doc, /synbio-export\.sbol\.xml/);
-    assert.match(doc, /EditorSequence/);
+    assert.match(doc, /B0034_2/);
+    assert.match(doc, /B0015_3/);
+    assert.match(doc, /inhibition_0/);
+    assert.match(doc, /SBO:0000169/);
+    assert.match(doc, /no sbol:Sequence/);
     assert.match(doc, /Multi-Format Export Manager/);
     assert.match(doc, /Formato de salida/);
     assert.match(doc, /SBOL3 \(\.xml\)/);

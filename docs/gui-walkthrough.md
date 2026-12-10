@@ -81,7 +81,13 @@ The bottom tab **SBOL/SBML** is `data-tab="sbol-sbml"`. The left heading is **SB
 
 In **Formato de salida**, choose **SBOL3 (.xml)**. In **Contenido**, leave **Diseño actual**. Press **📤 Exportar**.
 
-The download is `synbio-export.sbol.xml`. The part collector in Export Manager looks for `name ->` chains or `let name: Promoter = ...`. This file has neither, so the report line is `Sin partes estructuradas — se exporta secuencia del editor`. The document has one component, display id `EditorSequence`. Its sequence is every A, C, G, T, U, and N in the buffer, including the comment at the top, because the sequence reader does not treat `promoter: pLambda` as a sequence field. It is not the CDS of LacI, TetR, or cI.
+The download is `synbio-export.sbol.xml`. The report line is `Diseño detectado: 12 componentes`.
+
+The document is one composite Component, display id `Repressilator`, with 12 SubComponents. A repeated name keeps its title and gains a suffix on the display id: the RBS entries are `B0034`, `B0034_2`, and `B0034_3`; the terminators are `B0015`, `B0015_2`, and `B0015_3`. Promoters use SO:0000167, RBS entries use SO:0000139, `gene:` lines use the CDS role SO:0000316, and terminators use SO:0000141. This file gives none of those parts a sequence, so the document has no sbol:Sequence and no `elements`.
+
+Three interactions use inhibition `SBO:0000169`. Their display ids are `inhibition_0`, `inhibition_1`, and `inhibition_2`: LacI inhibits pLac, TetR inhibits pTet, and cI inhibits pLambda. Each participation points at the SubComponent (`sub_LacI`, `sub_pLac`, and the same pattern for the other two).
+
+That collector is in this source tree. The v1.1.0 installer `SynBio-Studio-1.1.0-Windows-x64-Setup.exe` of 17 November 2026 still writes one `EditorSequence` from the A/C/G/T/U/N letters in the buffer. Files that use `name ->` chains or `let name: Promoter = ...` keep that older export path, including a sequence taken from the editor when the part itself has none.
 
 ## 5. A second dossier: Construct Forensics
 

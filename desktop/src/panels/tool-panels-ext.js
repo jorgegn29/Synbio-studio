@@ -415,7 +415,47 @@ window.ToolPanelsExt = (function () {
     return 'gene';
   }
 
+  function collectDeclaredCircuit(sourceText) {
+    const parts = [];
+    const seen = new Set();
+    const interactions = [];
+    let circuitName = '';
+    const lines = String(sourceText || '').split(/\r?\n/);
+    for (const raw of lines) {
+      const line = raw.replace(/\/\/.*$/, '').trim();
+      if (!line) continue;
+      const circuit = line.match(/^circuit\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{/);
+      if (circuit) circuitName = circuit[1];
+      const declared = line.match(/^(promoter|rbs|gene|terminator)\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s*;?$/i);
+      if (declared) {
+        const role = declared[1].toLowerCase();
+        const name = declared[2];
+        let displayId = name;
+        let n = 2;
+        while (seen.has(displayId)) {
+          displayId = `${name}_${n}`;
+          n += 1;
+        }
+        seen.add(displayId);
+        parts.push({ displayId, name, type: role, sequence: '', declared: true });
+        continue;
+      }
+      const link = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*(?:~>|⊣)\s*([A-Za-z_][A-Za-z0-9_]*)\s*;?$/);
+      if (link) interactions.push({ from: link[1], to: link[2], type: 'repression' });
+    }
+    return { parts, circuitName, interactions };
+  }
+
   function collectExportParts(sourceText, editorSeq) {
+    const declared = collectDeclaredCircuit(sourceText);
+    if (declared.parts.length) {
+      const parts = declared.parts;
+      parts.circuitName = declared.circuitName;
+      parts.interactions = declared.interactions;
+      parts.declared = true;
+      return parts;
+    }
+
     const parts = [];
     const seen = new Set();
     const partRegex = /(?:let\s+(\w+)\s*:\s*(Promoter|RBS|Gene|Protein|Terminator)\s*=\s*(\w+))|(?:(\w+)\s*->\s*)/gi;
@@ -436,6 +476,33 @@ window.ToolPanelsExt = (function () {
     return parts;
   }
 
+  function exportPartsToSbolComponents(parts, fullSeq) {
+    if (parts && parts.declared) {
+      const displayId = parts.circuitName || 'synbio_export';
+      return [{
+        displayId,
+        name: displayId,
+        role: 'engineered_region',
+        bareIdentity: true,
+        parts: parts.map((part) => ({
+          displayId: part.displayId,
+          name: part.name || part.displayId,
+          type: 'dna',
+          role: mapPartRole(part.type),
+          sequence: part.sequence || '',
+        })),
+        interactions: parts.interactions || [],
+      }];
+    }
+    return (parts || []).map((part) => ({
+      displayId: part.displayId,
+      name: part.displayId,
+      type: 'dna',
+      role: mapPartRole(part.type),
+      sequence: part.sequence || fullSeq || '',
+    }));
+  }
+
   function buildExportPayload(vals) {
     const ns = vals.ns || 'https://synbiohub.org/user/collection/';
     const format = vals.format || 'sbol3';
@@ -444,7 +511,8 @@ window.ToolPanelsExt = (function () {
     const sourceText = editor ? editor.getValue() : '';
     const editorSeq = getEditorSequence();
     const parts = collectExportParts(sourceText, editorSeq);
-    const fullSeq = parts.map(p => p.sequence || '').join('') || editorSeq || '';
+    const joined = parts.map(p => p.sequence || '').join('');
+    const fullSeq = parts.declared ? joined : (joined || editorSeq || '');
 
     let content = '';
     let filename = 'synbio-export.txt';
@@ -461,13 +529,7 @@ window.ToolPanelsExt = (function () {
         namespace: ns,
         name: 'synbio_export',
         version,
-        components: parts.map(p => ({
-          displayId: p.displayId,
-          name: p.displayId,
-          type: 'dna',
-          role: mapPartRole(p.type),
-          sequence: p.sequence || fullSeq,
-        })),
+        components: exportPartsToSbolComponents(parts, fullSeq),
       };
       content = SBOLExport.generateDocument(exportOpts);
       validation = SBOLExport.validateSBOL(content);
