@@ -46,6 +46,7 @@ const SBOLExport = (function () {
     'operator': `${NS.so}0000057`,
     'plasmid': `${NS.so}0000155`,
     'origin': `${NS.so}0000296`,
+    'engineered_region': `${NS.so}0000804`,
   };
 
   // SBOL3 component types
@@ -96,6 +97,13 @@ const SBOLExport = (function () {
    * Generate a unique URI for a component
    */
   function makeURI(namespace, displayId, version) {
+    // pySBOL3 1.2 reads the last URI segment as the displayId, so a
+    // declared circuit omits the version segment. Other exports keep it.
+    if (version == null) {
+      const ns = String(namespace || '');
+      const prefix = ns.endsWith('/') || ns.endsWith('#') ? ns : `${ns}/`;
+      return `${prefix}${displayId}`;
+    }
     return `${namespace}${displayId}/${version || '1'}`;
   }
 
@@ -113,7 +121,8 @@ const SBOLExport = (function () {
    * @returns {string} SBOL3 XML fragment
    */
   function createComponent(opts) {
-    const uri = makeURI(opts.namespace, opts.displayId, opts.version || '1');
+    const version = opts.bareIdentity ? null : (opts.version || '1');
+    const uri = makeURI(opts.namespace, opts.displayId, version);
     const seqUri = uri + '_seq';
     const type = COMPONENT_TYPES[opts.type || 'dna'] || COMPONENT_TYPES.dna;
     const role = SBOL_ROLES[opts.role] || SBOL_ROLES.gene;
@@ -135,6 +144,9 @@ const SBOLExport = (function () {
     // Component element
     xml += `  <sbol:Component rdf:about="${xmlEscape(uri)}">\n`;
     xml += `    <sbol:displayId>${xmlEscape(opts.displayId)}</sbol:displayId>\n`;
+    if (opts.bareIdentity) {
+      xml += `    <sbol:hasNamespace rdf:resource="${xmlEscape(opts.namespace)}"/>\n`;
+    }
     xml += `    <dcterms:title>${xmlEscape(opts.name || opts.displayId)}</dcterms:title>\n`;
     if (opts.description) {
       xml += `    <dcterms:description>${xmlEscape(opts.description)}</dcterms:description>\n`;
@@ -164,7 +176,9 @@ const SBOLExport = (function () {
    * @returns {string} SBOL3 XML fragment
    */
   function createCompositeComponent(opts) {
-    const uri = makeURI(opts.namespace, opts.displayId, opts.version || '1');
+    const bare = !!opts.bareIdentity;
+    const version = bare ? null : (opts.version || '1');
+    const uri = makeURI(opts.namespace, opts.displayId, version);
     let xml = '';
 
     // First, create individual components for each part
@@ -177,19 +191,24 @@ const SBOLExport = (function () {
         type: part.type || 'dna',
         role: part.role || 'gene',
         sequence: part.sequence || '',
-        version: opts.version || '1',
+        version,
+        bareIdentity: bare,
       });
     });
 
     // Create the composite component
     xml += `  <sbol:Component rdf:about="${xmlEscape(uri)}">\n`;
     xml += `    <sbol:displayId>${xmlEscape(opts.displayId)}</sbol:displayId>\n`;
+    if (bare) {
+      xml += `    <sbol:hasNamespace rdf:resource="${xmlEscape(opts.namespace)}"/>\n`;
+    }
     xml += `    <dcterms:title>${xmlEscape(opts.name || opts.displayId)}</dcterms:title>\n`;
     if (opts.description) {
       xml += `    <dcterms:description>${xmlEscape(opts.description)}</dcterms:description>\n`;
     }
     xml += `    <sbol:type rdf:resource="${COMPONENT_TYPES.dna}"/>\n`;
-    xml += `    <sbol:role rdf:resource="${SBOL_ROLES.gene}"/>\n`;
+    const parentRole = SBOL_ROLES[opts.role] || SBOL_ROLES.gene;
+    xml += `    <sbol:role rdf:resource="${parentRole}"/>\n`;
 
     // Add SubComponents
     (opts.parts || []).forEach((part, i) => {
@@ -197,27 +216,42 @@ const SBOLExport = (function () {
       xml += `    <sbol:hasFeature>\n`;
       xml += `      <sbol:SubComponent rdf:about="${xmlEscape(subUri)}">\n`;
       xml += `        <sbol:displayId>sub_${xmlEscape(part.displayId)}</sbol:displayId>\n`;
-      xml += `        <sbol:instanceOf rdf:resource="${xmlEscape(makeURI(opts.namespace, part.displayId, opts.version || '1'))}"/>\n`;
+      xml += `        <sbol:instanceOf rdf:resource="${xmlEscape(makeURI(opts.namespace, part.displayId, version))}"/>\n`;
       xml += `        <sbol:orientation rdf:resource="${NS.sbol}inline"/>\n`;
       xml += `      </sbol:SubComponent>\n`;
       xml += `    </sbol:hasFeature>\n`;
     });
 
-    // Add SequenceConstraints (linear ordering)
-    for (let i = 0; i < (opts.parts || []).length - 1; i++) {
+    const partList = opts.parts || [];
+    const fullSeq = partList.map(p => p.sequence || '').join('');
+
+    // Order constraints need sequences. A name-only circuit stays a feature list.
+    if (fullSeq) {
+    for (let i = 0; i < partList.length - 1; i++) {
       const constraintUri = uri + `/constraint_${i}`;
       xml += `    <sbol:hasConstraint>\n`;
       xml += `      <sbol:Constraint rdf:about="${xmlEscape(constraintUri)}">\n`;
       xml += `        <sbol:displayId>constraint_${i}</sbol:displayId>\n`;
       xml += `        <sbol:restriction rdf:resource="${NS.sbol}precedes"/>\n`;
-      xml += `        <sbol:subject rdf:resource="${xmlEscape(uri + '/sub_' + opts.parts[i].displayId)}"/>\n`;
-      xml += `        <sbol:object rdf:resource="${xmlEscape(uri + '/sub_' + opts.parts[i + 1].displayId)}"/>\n`;
+      xml += `        <sbol:subject rdf:resource="${xmlEscape(uri + '/sub_' + partList[i].displayId)}"/>\n`;
+      xml += `        <sbol:object rdf:resource="${xmlEscape(uri + '/sub_' + partList[i + 1].displayId)}"/>\n`;
       xml += `      </sbol:Constraint>\n`;
       xml += `    </sbol:hasConstraint>\n`;
     }
+    }
 
-    // Concatenated sequence
-    const fullSeq = (opts.parts || []).map(p => p.sequence || '').join('');
+    const interactions = [];
+    (opts.interactions || []).forEach((link, index) => {
+      if (!link || link.type !== 'repression') return;
+      const from = partList.find(p => p.name === link.from || p.displayId === link.from);
+      const to = partList.find(p => p.name === link.to || p.displayId === link.to);
+      if (!from || !to) return;
+      const id = `inhibition_${index}`;
+      const interactionUri = `${uri}/${id}`;
+      interactions.push({ id, interactionUri, from, to });
+      xml += `    <sbol:hasInteraction rdf:resource="${xmlEscape(interactionUri)}"/>\n`;
+    });
+
     if (fullSeq) {
       const seqUri = uri + '_seq';
       xml += `    <sbol:hasSequence rdf:resource="${xmlEscape(seqUri)}"/>\n`;
@@ -225,6 +259,29 @@ const SBOLExport = (function () {
     }
 
     xml += `  </sbol:Component>\n\n`;
+
+    interactions.forEach((item) => {
+      const inhibitor = `${uri}/sub_${item.from.displayId}`;
+      const inhibited = `${uri}/sub_${item.to.displayId}`;
+      xml += `  <sbol:Interaction rdf:about="${xmlEscape(item.interactionUri)}">\n`;
+      xml += `    <sbol:displayId>${item.id}</sbol:displayId>\n`;
+      xml += `    <sbol:type rdf:resource="https://identifiers.org/SBO:0000169"/>\n`;
+      xml += `    <sbol:hasParticipation>\n`;
+      xml += `      <sbol:Participation rdf:about="${xmlEscape(item.interactionUri + '/inhibitor')}">\n`;
+      xml += `        <sbol:displayId>inhibitor</sbol:displayId>\n`;
+      xml += `        <sbol:role rdf:resource="https://identifiers.org/SBO:0000020"/>\n`;
+      xml += `        <sbol:participant rdf:resource="${xmlEscape(inhibitor)}"/>\n`;
+      xml += `      </sbol:Participation>\n`;
+      xml += `    </sbol:hasParticipation>\n`;
+      xml += `    <sbol:hasParticipation>\n`;
+      xml += `      <sbol:Participation rdf:about="${xmlEscape(item.interactionUri + '/inhibited')}">\n`;
+      xml += `        <sbol:displayId>inhibited</sbol:displayId>\n`;
+      xml += `        <sbol:role rdf:resource="https://identifiers.org/SBO:0000642"/>\n`;
+      xml += `        <sbol:participant rdf:resource="${xmlEscape(inhibited)}"/>\n`;
+      xml += `      </sbol:Participation>\n`;
+      xml += `    </sbol:hasParticipation>\n`;
+      xml += `  </sbol:Interaction>\n\n`;
+    });
 
     // Full sequence
     if (fullSeq) {
@@ -276,7 +333,10 @@ const SBOLExport = (function () {
           name: comp.name,
           description: comp.description,
           parts: comp.parts,
-          version: opts.version || '1',
+          interactions: comp.interactions,
+          role: comp.role,
+          version: opts.version,
+          bareIdentity: comp.bareIdentity,
         });
       } else {
         xml += createComponent({

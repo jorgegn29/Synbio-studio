@@ -64,6 +64,8 @@ npm run check
 npm start
 ```
 
+`npm start` opens the window described in [../docs/gui-walkthrough.md](../docs/gui-walkthrough.md) (English) and [../docs/recorrido-gui.md](../docs/recorrido-gui.md) (español). That walkthrough uses `examples/gui-repressilator/repressilator-canvas.bio`. The script examples at the repository root do not open this window.
+
 `npm test` runs the Node tests, including absolute-unit calibration, Construct Forensics, Fold Studio, and Protein Design job construction. `npm run check` parses every `.js` and `.mjs` file with `node --check`.
 
 `npm start` opens the window with Electron 28.3.3, the same runtime version read from `SynBio Studio.exe` in the v1.1.0 installer (Chrome 120.0.6099.291). Direct dependencies are pinned to the versions inside that installer's `app.asar`, and `node-pty` is pinned to 1.1.0 from `app.asar.unpacked`. `desktop/package-lock.json` records the resolved tree. `npm ci` uses that lockfile.

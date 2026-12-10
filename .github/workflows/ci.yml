@@ -208,6 +208,13 @@ jobs:
         with:
           node-version: 20
 
+      - name: Install pySBOL3 for the desktop export check
+        run: |
+          python3 -m pip install 'sbol3==1.2' \
+            || python3 -m pip install --user 'sbol3==1.2' \
+            || python3 -m pip install --break-system-packages 'sbol3==1.2'
+          python3 -c 'import sbol3'
+
       - name: Test desktop cores and syntax-check the Electron sources
         run: npm run test:desktop
 
