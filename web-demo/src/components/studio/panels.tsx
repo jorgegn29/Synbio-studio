@@ -18,7 +18,7 @@ import {
   NodeCanvas, PlasmidGauge, pointMutation, ProgramaView, TerminatorCard, TransdermalEditor, WorkspaceTasks,
 } from './tour-views';
 import { ReleaseBanner } from './release-notice';
-import { LanguageSwitch } from './i18n';
+import { LanguageSwitch, useT } from './i18n';
 
 const BioEditor = dynamic(() => import('@/components/BioEditor'), { ssr: false });
 
@@ -193,6 +193,7 @@ function BookmarkPane() {
 
 function HistoryPane() {
   const studio = useStudio();
+  const t = useT();
   const [message, setMessage] = useState('diseño: inverter');
   const [branch, setBranch] = useState('experiment/inverter');
   const diff = lineDiff(studio.saved[studio.activeFile] ?? '', studio.source, studio.activeFile);
@@ -201,7 +202,7 @@ function HistoryPane() {
       <h2>Historial local</h2>
       <p className="muted">No hay binario git ni remoto. Estos botones guardan revisiones en memoria y en localStorage.</p>
       <p>Rama: {studio.branch} · staged: {studio.staged ? 'sí' : 'no'} · stash: {studio.stash ? 'sí' : 'no'}</p>
-      <input value={message} onChange={event => setMessage(event.target.value)} />
+      <input value={t(message)} onChange={event => setMessage(event.target.value)} />
       <div className="row wrap">
         <Button onClick={() => studio.commitLocal(message)}>Guardar revisión</Button>
         <Button onClick={studio.doStash}>Stash</Button>
@@ -328,6 +329,7 @@ function EditorPane() {
 
 function DesignPane() {
   const studio = useStudio();
+  const t = useT();
   const [menu, setMenu] = useState<{ x: number; y: number; name: string } | null>(null);
   const [note, setNote] = useState('anotación');
   const nodes = studio.construct.nodes.filter(node => !studio.labelFilter || node.name.toLowerCase().includes(studio.labelFilter.toLowerCase()));
@@ -417,7 +419,7 @@ function DesignPane() {
           <button onClick={() => { studio.mutateSource(source => removePart(source, menu.name)); setMenu(null); }}>Eliminar pieza</button>
           <button onClick={() => { studio.mutateSource(source => annotatePart(source, menu.name, note)); setMenu(null); }}>Añadir anotación</button>
           <button onClick={() => { studio.setToolText(catalogSequence(menu.name) || selected?.sequence || 'Sin secuencia de catálogo.'); studio.setBottom('analysis'); setMenu(null); }}>Ver secuencia</button>
-          <input value={note} onChange={event => setNote(event.target.value)} />
+          <input value={t(note)} onChange={event => setNote(event.target.value)} />
         </div>
       )}
     </div>
@@ -484,6 +486,7 @@ function GlyphShape({ primitive, color }: { primitive: GlyphPrimitive; color: st
 }
 
 function PartEditor({ selectedName, selectedType, selectedSequence }: { selectedName?: string; selectedType?: string; selectedSequence?: string }) {
+  const t = useT();
   const studio = useStudio();
   const [name, setName] = useState(selectedName ?? '');
   const [sequence, setSequence] = useState(selectedSequence ?? '');
@@ -496,10 +499,10 @@ function PartEditor({ selectedName, selectedType, selectedSequence }: { selected
   return (
     <aside className="part-editor">
       <h3>Pieza</h3>
-      <label>Nombre<input value={name} onChange={event => setName(event.target.value)} /></label>
+      <label>Nombre<input value={t(name)} onChange={event => setName(event.target.value)} /></label>
       <label>Tipo<input value={selectedType ?? ''} readOnly /></label>
       <label>Longitud bp<input value={String((sequence || '').replace(/[^ACGT]/gi, '').length)} readOnly /></label>
-      <label>Descripción<input value={description} onChange={event => setDescription(event.target.value)} /></label>
+      <label>Descripción<input value={t(description)} onChange={event => setDescription(event.target.value)} /></label>
       <label>Secuencia<textarea value={sequence} onChange={event => setSequence(event.target.value.toUpperCase())} /></label>
       <Button tone="green" onClick={() => {
         studio.mutateSource(source => {
@@ -606,6 +609,7 @@ function ResearchBody({ tab }: { tab: string }) {
 
 function MapPane() {
   const studio = useStudio();
+  const t = useT();
   const selected = studio.hypotheses.find(node => node.id === studio.selectedHyp);
   const [draft, setDraft] = useState(selected);
   React.useEffect(() => setDraft(selected), [selected]);
@@ -638,10 +642,10 @@ function MapPane() {
       {draft && (
         <form className="hyp-form" onSubmit={event => { event.preventDefault(); studio.updateHyp(draft); }}>
           <h3>Definir rama operativa</h3>
-          <label>Nombre<input value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
-          <label>Tipo<input value={draft.tipo} onChange={event => setDraft({ ...draft, tipo: event.target.value })} /></label>
-          <label>Meta<input value={draft.meta} onChange={event => setDraft({ ...draft, meta: event.target.value })} /></label>
-          <label>Hipótesis<textarea value={draft.hipotesis} onChange={event => setDraft({ ...draft, hipotesis: event.target.value })} /></label>
+          <label>Nombre<input value={t(draft.name)} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
+          <label>Tipo<input value={t(draft.tipo)} onChange={event => setDraft({ ...draft, tipo: event.target.value })} /></label>
+          <label>Meta<input value={t(draft.meta)} onChange={event => setDraft({ ...draft, meta: event.target.value })} /></label>
+          <label>Hipótesis<textarea value={t(draft.hipotesis)} onChange={event => setDraft({ ...draft, hipotesis: event.target.value })} /></label>
           <div className="row">
             <Button tone="green" onClick={() => studio.updateHyp(draft)}>Guardar</Button>
             <Button onClick={studio.deleteBranch}>Eliminar</Button>
@@ -654,6 +658,7 @@ function MapPane() {
 
 function TranslationalAtlas() {
   const studio = useStudio();
+  const t = useT();
   const [caso, setCaso] = useState('Inversor TetR');
   const [evidencia, setEvidencia] = useState('El compilador reconoce J23101, B0034, tetR y B0015.');
   const [decision, setDecision] = useState('Seguir en diseño. No es un protocolo de campo.');
@@ -662,9 +667,9 @@ function TranslationalAtlas() {
     <div className="atlas-t">
       <AtlasTransdermal />
       <p className="banner">Atlas translacional · casos conceptuales. No autoriza trabajo de banco ni de campo.</p>
-      <label>Caso<input value={caso} onChange={event => setCaso(event.target.value)} /></label>
-      <label>Evidencia<textarea value={evidencia} onChange={event => setEvidencia(event.target.value)} /></label>
-      <label>Decisión<textarea value={decision} onChange={event => setDecision(event.target.value)} /></label>
+      <label>Caso<input value={t(caso)} onChange={event => setCaso(event.target.value)} /></label>
+      <label>Evidencia<textarea value={t(evidencia)} onChange={event => setEvidencia(event.target.value)} /></label>
+      <label>Decisión<textarea value={t(decision)} onChange={event => setDecision(event.target.value)} /></label>
       <label>Go/no-go {score.toFixed(2)}<input type="range" min={0} max={1} step={0.05} value={score} onChange={event => setScore(Number(event.target.value))} /></label>
       <Button tone="green" onClick={() => {
         studio.log(`Handoff «${caso}» → diseñador. Score ${score.toFixed(2)}.`);
@@ -676,6 +681,7 @@ function TranslationalAtlas() {
 }
 
 function ChassisPane() {
+  const t = useT();
   const studio = useStudio();
   const layers = studio.organism === 'bl21' ? BL21_LAYERS : studio.organism === 's288c' ? S288C_LAYERS : studio.organism === 'pichia' ? PICHIA_LAYERS : ECOLI_LAYERS;
   const [toggles, setToggles] = useState<CellToggles>({ membrana: true, nucleo: true, mitocondrias: true, flagelos: studio.organism === 'bl21', pared: true, citosol: true, membranaExterna: true });
@@ -722,7 +728,7 @@ function ChassisPane() {
       {studio.organism !== 'bl21' && toggles.flagelos && <p className="muted">Este organismo no lleva flagelo en el modelo. DH5α no ensambla flagelo; la levadura tampoco.</p>}
       <div className="row wrap">
         {(Object.keys(toggles) as (keyof CellToggles)[]).map(key => (
-          <label key={key} className="check"><input type="checkbox" checked={toggles[key]} onChange={() => setToggles(current => ({ ...current, [key]: !current[key] }))} />{key}</label>
+          <label key={key} className="check"><input type="checkbox" checked={toggles[key]} onChange={() => setToggles(current => ({ ...current, [key]: !current[key] }))} />{t(key)}</label>
         ))}
       </div>
       <div className="chassis-body">
@@ -736,7 +742,7 @@ function ChassisPane() {
           <p>Visible: {shown.some(layer => layer.id === selected.id) ? 'sí' : 'no'}</p>
           {phenotype && <p>Fenotipo del circuito: {phenotype}. El color del citoplasma sale del marcador compilado.</p>}
           <h3>Cuaderno de observaciones</h3>
-          <textarea value={studio.notebook} onChange={event => studio.setNotebook(event.target.value)} />
+          <textarea value={t(studio.notebook)} onChange={event => studio.setNotebook(event.target.value)} />
           <Button tone="green" onClick={studio.saveNotebook}>Guardar ficha</Button>
         </aside>
       </div>
@@ -772,6 +778,7 @@ function SimPane() {
 }
 
 function LabPane() {
+  const t = useT();
   const studio = useStudio();
   const parts = studio.construct.nodes;
   const wells = Array.from({ length: 96 }, (_, index) => {
@@ -796,9 +803,9 @@ function LabPane() {
         ))}
       </div>
       <p>{studio.plateWell ? `${studio.plateWell}: ${wells.find(well => well.id === studio.plateWell)?.part || 'vacío'}` : 'Pulsa un pocillo.'}</p>
-      <textarea value={studio.eln} onChange={event => studio.setEln(event.target.value)} placeholder="ELN local" />
+      <textarea value={t(studio.eln)} onChange={event => studio.setEln(event.target.value)} placeholder="ELN local" />
       <Button onClick={studio.saveProject}>Guardar ELN con el proyecto</Button>
-      <textarea value={studio.equipment} onChange={event => studio.setEquipment(event.target.value)} />
+      <textarea value={t(studio.equipment)} onChange={event => studio.setEquipment(event.target.value)} />
     </div>
   );
 }
@@ -902,6 +909,7 @@ function Workflows() {
 
 function SettingsPane() {
   const studio = useStudio();
+  const t = useT();
   return (
     <div className="settings">
       <h2>Configuración</h2>
@@ -913,7 +921,7 @@ function SettingsPane() {
       </label>
       <label><input type="checkbox" checked={studio.telemetry} onChange={event => studio.setTelemetry(event.target.checked)} /> Telemetría (no hay envío: no existe Sentry en esta página)</label>
       <label>Nota de secretos (no es bóveda del sistema)
-        <textarea value={studio.secretsNote} onChange={event => studio.setSecretsNote(event.target.value)} />
+        <textarea value={t(studio.secretsNote)} onChange={event => studio.setSecretsNote(event.target.value)} />
       </label>
       <p>Tema fijo oscuro del IDE. Actualizador de Electron: no aplica.</p>
       <h3>Organismos</h3>

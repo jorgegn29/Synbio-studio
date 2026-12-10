@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useStudio } from './studio-context';
+import { useLocale } from './i18n';
+import { translate } from '../../../../client/src/locale';
 import { BL21_LAYERS, ECOLI_LAYERS, PICHIA_LAYERS, S288C_LAYERS, type AtlasLayer } from '@/lib/studio-model';
 
 export interface CellToggles {
@@ -130,6 +132,7 @@ function mount(host: HTMLDivElement): SceneView | null {
 }
 
 export function ThreeConstruct() {
+  const { lang } = useLocale();
   const studio = useStudio();
   const host = useRef<HTMLDivElement>(null);
   const [missing, setMissing] = useState(false);
@@ -160,7 +163,7 @@ export function ThreeConstruct() {
       mesh.position.copy(position);
       view.scene.add(mesh);
       if (studio.showLabels) {
-        const sprite = labelSprite(node.name);
+        const sprite = labelSprite(translate(node.name, lang));
         sprite.position.copy(position).add(new THREE.Vector3(0, 0.45, 0));
         view.scene.add(sprite);
       }
@@ -177,7 +180,7 @@ export function ThreeConstruct() {
     view.camera.position.set(Math.cos(studio.rotation) * orbit, 2.6, Math.sin(studio.rotation) * orbit);
     view.camera.lookAt(0, 0, 0);
     return () => view.dispose();
-  }, [nodes, edges, studio.group, studio.separation, studio.showLabels, studio.rotation]);
+  }, [nodes, edges, studio.group, studio.separation, studio.showLabels, studio.rotation, lang]);
 
   return <div ref={host} className="three-host">{missing && <WebGLFallback />}</div>;
 }
@@ -196,6 +199,7 @@ function cellMaterial(color: string, opacity: number, clip: THREE.Plane | null, 
 }
 
 export function ThreeCell({ onSelect, toggles, induction = 0.35, surface = false }: { onSelect: (layer: AtlasLayer) => void; toggles?: CellToggles; induction?: number; surface?: boolean }) {
+  const { lang } = useLocale();
   const studio = useStudio();
   const host = useRef<HTMLDivElement>(null);
   const [missing, setMissing] = useState(false);
@@ -279,7 +283,7 @@ export function ThreeCell({ onSelect, toggles, induction = 0.35, surface = false
       mesh.userData.layer = layer;
       view.scene.add(mesh);
       if (studio.showLabels) {
-        const sprite = labelSprite(layer.name);
+        const sprite = labelSprite(translate(layer.name, lang));
         sprite.position.copy(offset).add(new THREE.Vector3(0, 0.35, 0));
         sprite.scale.set(1.2, 0.3, 1);
         view.scene.add(sprite);
@@ -304,7 +308,7 @@ export function ThreeCell({ onSelect, toggles, induction = 0.35, surface = false
       el.removeEventListener('click', onClick);
       view.dispose();
     };
-  }, [layers, studio.organism, studio.cut, studio.explode, studio.isolate, studio.zoom, studio.showLabels, studio.circuit, show, induction, surface]);
+  }, [layers, studio.organism, studio.cut, studio.explode, studio.isolate, studio.zoom, studio.showLabels, studio.circuit, show, induction, surface, lang]);
 
   return <div ref={host} className="three-host">{missing && <WebGLFallback />}</div>;
 }
