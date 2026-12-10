@@ -47,6 +47,11 @@
       exact signature. W-FSCR-SHORT means the fragment is below the k-mer
       minimum and the exact comparison still ran. The report is not a
       clearance while any E-FSCR-* marker is present.
+   ⑭ Evolutionary budget (E-EVO / W-EVO): when an evo block is present,
+      compare the construct's functional half-life, in generations, with
+      the generations the protocol spends. Presupuesto de generaciones /
+      estabilidad evolutiva. E-EVO means the flow outlasts that half-life.
+      W-EVO names the hotspot that concentrates the mutation offer.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1049,6 +1054,50 @@ const BioDiagnostics = (function () {
     return markers;
   }
 
+  function evoCore() {
+    if (typeof require === 'function') {
+      try { return require('./evo-stability-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof EvoStabilityCore !== 'undefined') return EvoStabilityCore;
+    if (typeof globalThis !== 'undefined' && globalThis.EvoStabilityCore) return globalThis.EvoStabilityCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 14 — Evolutionary generation budget. Functional half-life
+     against the generations a protocol consumes.
+     Skipped unless the source declares an evo block.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagEvo(code) {
+    const core = evoCore();
+    const text = String(code || '');
+    if (!core || !/^\s*evo\s*\{/m.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'error',
+        startLine: 1,
+        endLine: 1,
+        message: `E-EVO: ${error.message}`,
+        source: 'EvoStability',
+        code: 'E-EVO',
+      }];
+    }
+    if (!result) return [];
+    const evoLine = text.split(/\n/).findIndex((line) => /^\s*evo\s*\{/.test(line));
+    const line = evoLine >= 0 ? evoLine + 1 : 1;
+    return result.diagnostics.map((item) => ({
+      severity: item.severity,
+      startLine: item.line || line,
+      endLine: item.line || line,
+      message: item.message,
+      source: 'EvoStability',
+      code: item.code,
+    }));
+  }
+
   function plateCore() {
     if (typeof require === 'function') {
       try { return require('./plate-doe-audit-core'); } catch (_) { /* classic browser script */ }
@@ -1244,6 +1293,9 @@ const BioDiagnostics = (function () {
     // Rule 12: Plate DOE audit. Skipped unless the source declares a doe block.
     markers.push(...diagPlate(code));
 
+    // Rule 14: Evolutionary generation budget. Skipped unless the source declares an evo block.
+    markers.push(...diagEvo(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1301,6 +1353,7 @@ const BioDiagnostics = (function () {
     diagOrder,
     diagPlate,
     diagFragScreen,
+    diagEvo,
   };
 
 })();

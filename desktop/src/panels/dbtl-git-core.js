@@ -142,6 +142,7 @@
     synthPartition: 'DBTL-SynthPartition',
     plateAudit: 'DBTL-PlateAudit',
     fragScreen: 'DBTL-FragScreen',
+    evoBudget: 'DBTL-EvoBudget',
   };
 
   function getPhase(phaseId) {
@@ -385,6 +386,7 @@
     push(TRAILER_KEYS.synthPartition, context.synthPartition);
     push(TRAILER_KEYS.plateAudit, context.plateAudit);
     push(TRAILER_KEYS.fragScreen, context.fragScreen);
+    push(TRAILER_KEYS.evoBudget, context.evoBudget);
     push(TRAILER_KEYS.organism, context.organism);
     if (Number.isFinite(Number(context.biosafety))) {
       push(TRAILER_KEYS.biosafety, `BSL-${Number(context.biosafety)}`);
@@ -801,6 +803,7 @@
         synth_partition: input.synthPartition || previous?.synth_partition || null,
         plate_audit: input.plateAudit || previous?.plate_audit || null,
         frag_screen: input.fragScreen || previous?.frag_screen || null,
+        evo_budget: input.evoBudget || previous?.evo_budget || null,
         history,
       },
     };
@@ -821,6 +824,7 @@
     if ((current.synth_partition || null) !== (next.synth_partition || null)) return true;
     if ((current.plate_audit || null) !== (next.plate_audit || null)) return true;
     if ((current.frag_screen || null) !== (next.frag_screen || null)) return true;
+    if ((current.evo_budget || null) !== (next.evo_budget || null)) return true;
     const currentHistory = Array.isArray(current.history) ? current.history.length : 0;
     const nextHistory = Array.isArray(next.history) ? next.history.length : 0;
     return currentHistory !== nextHistory;

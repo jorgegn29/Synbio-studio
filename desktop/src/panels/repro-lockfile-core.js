@@ -201,6 +201,8 @@
     if (plateAudit) payload.plateAudit = plateAudit;
     const fragScreen = fragScreenToken(source);
     if (fragScreen) payload.fragScreen = fragScreen;
+    const evoBudget = evoBudgetToken(source);
+    if (evoBudget) payload.evoBudget = evoBudget;
     const calibration = calibrationOf(source);
     if (calibration) payload.calibration = calibration;
     return payload;
@@ -281,6 +283,15 @@
     if (typeof source.fragScreen === 'string') return text(source.fragScreen);
     const mod = loadModule('fragment-biosafety-screen-core.js', 'FragmentBiosafetyScreen');
     if (mod && typeof mod.versionToken === 'function') return mod.versionToken(source.fragScreen);
+    return null;
+  }
+
+  function evoBudgetToken(source) {
+    if (!source || source.evoBudget == null || source.evoBudget === '') return null;
+    if (typeof source.evoBudget === 'string') return text(source.evoBudget);
+    const mod = loadModule('evo-stability-core.js', 'EvoStabilityCore');
+    if (mod && typeof mod.versionToken === 'function') return mod.versionToken(source.evoBudget);
+    if (source.evoBudget.versionToken) return text(source.evoBudget.versionToken);
     return null;
   }
 
@@ -427,6 +438,13 @@
         `Fragment screen changed from ${locked.fragScreen} to ${nowFragScreen}.`,
       ));
     }
+    const nowEvoBudget = evoBudgetToken(now);
+    if (locked.evoBudget && nowEvoBudget && locked.evoBudget !== nowEvoBudget) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'evo-budget', now.evoBudgetLine,
+        `Evolutionary budget changed from ${locked.evoBudget} to ${nowEvoBudget}.`,
+      ));
+    }
     if (now.calibration) {
       const currentCal = calibrationOf(now);
       if (!locked.calibration) {
@@ -563,6 +581,7 @@
       const partition = line.match(/^\s*partition\s+(synth-partition@\S+)\s*$/i);
       const plateAudit = line.match(/^\s*plate_audit\s+(plate-audit@\S+)\s*$/i);
       const fragScreen = line.match(/^\s*frag_screen\s+(fragment-screen@\S+)\s*$/i);
+      const evoBudget = line.match(/^\s*evo_budget\s+(evo-budget@\S+)\s*$/i);
       const calibrationLine = line.match(/^\s*calibration\s+(\S+)\s+(\S+)\s*$/i);
       if (sequence) {
         sawSequence = true;
@@ -594,6 +613,9 @@
       } else if (fragScreen) {
         out.fragScreen = fragScreen[1];
         out.fragScreenLine = i + 1;
+      } else if (evoBudget) {
+        out.evoBudget = evoBudget[1];
+        out.evoBudgetLine = i + 1;
       } else if (calibrationLine) {
         out.calibration = out.calibration || {};
         const field = calibrationLine[1];
@@ -762,6 +784,11 @@
     const currentFragScreen = fragScreenToken(now);
     if (lockedFragScreen && currentFragScreen && lockedFragScreen !== currentFragScreen) {
       lines.push(diffLine('input', 'frag-screen', `Fragment screen: ${lockedFragScreen} -> ${currentFragScreen}.`));
+    }
+    const lockedEvoBudget = locked.evoBudget || null;
+    const currentEvoBudget = evoBudgetToken(now);
+    if (lockedEvoBudget && currentEvoBudget && lockedEvoBudget !== currentEvoBudget) {
+      lines.push(diffLine('input', 'evo-budget', `Evolutionary budget: ${lockedEvoBudget} -> ${currentEvoBudget}.`));
     }
     if (now.calibration && locked.calibration) {
       const currentCal = calibrationOf(now);
