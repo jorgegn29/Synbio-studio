@@ -52,6 +52,11 @@
       the generations the protocol spends. Presupuesto de generaciones /
       estabilidad evolutiva. E-EVO means the flow outlasts that half-life.
       W-EVO names the hotspot that concentrates the mutation offer.
+   ⑮ Codon harmonization (W-HARMON-LOST / W-HARMON-NEW): when an origin
+      organism is declared, compare each CDS codon with the published
+      Kazusa tables. A rare origin codon that is common in the host is a
+      lost pause. A common origin codon that is rare in the host is a new
+      pause. The CDS is not rewritten.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1098,6 +1103,49 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function harmonCore() {
+    if (typeof require === 'function') {
+      try { return require('./codon-harmonization-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof CodonHarmonizationCore !== 'undefined') return CodonHarmonizationCore;
+    if (typeof globalThis !== 'undefined' && globalThis.CodonHarmonizationCore) return globalThis.CodonHarmonizationCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 15 — Codon harmonization. Rare-codon pauses of the origin
+     organism versus the host. Skipped unless an origin organism is declared.
+     Does not rewrite the CDS.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagHarmon(code) {
+    const text = String(code || '');
+    if (!/^\s*(origin_organism|source_organism|native_organism|codon_origin)\s*:/m.test(text)) return [];
+    const core = harmonCore();
+    if (!core) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'warning',
+        startLine: 1,
+        endLine: 1,
+        message: `W-HARMON-TABLE: ${error.message}`,
+        source: 'CodonHarmon',
+        code: 'W-HARMON-TABLE',
+      }];
+    }
+    if (!result) return [];
+    return result.diagnostics.map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'CodonHarmon',
+      code: item.code,
+    }));
+  }
+
   function plateCore() {
     if (typeof require === 'function') {
       try { return require('./plate-doe-audit-core'); } catch (_) { /* classic browser script */ }
@@ -1296,6 +1344,9 @@ const BioDiagnostics = (function () {
     // Rule 14: Evolutionary generation budget. Skipped unless the source declares an evo block.
     markers.push(...diagEvo(code));
 
+    // Rule 15: Codon harmonization. Skipped unless an origin organism is declared.
+    markers.push(...diagHarmon(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1354,6 +1405,7 @@ const BioDiagnostics = (function () {
     diagPlate,
     diagFragScreen,
     diagEvo,
+    diagHarmon,
   };
 
 })();
