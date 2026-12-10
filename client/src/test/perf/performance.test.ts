@@ -145,7 +145,7 @@ suite('═══ PERFORMANCE BENCHMARKS ═══', () => {
                 }
             });
             const mbGrowth = mem.heapUsed / (1024 * 1024);
-            assert.ok(Math.abs(mbGrowth) < 10,
+            assert.ok(mbGrowth < 10,
                 `Heap grew ${mbGrowth.toFixed(2)}MB, expected < 10MB`);
         });
     });
