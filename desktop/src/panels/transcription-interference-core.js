@@ -24,7 +24,17 @@
      or `type: bidirectional` (the completion in ai-design-assistant and
      the canvas presets), or when the registry id is one the repo already
      marks: BBa_B0010 (parts library), BBa_B0012 (intellisense), BBa_B0015
-     and L3S2P21 (circuit-canvas presets).
+     and L3S2P21 (circuit-canvas presets). `name:` and `registry:` inside
+     the terminator block are the registry id, not the local name.
+   - `promoter Name;` with a semicolon and no colon is a declaration, not
+     a placed part (examples/test-lsp-real.bio). It does not open a unit.
+   - `let alias: Terminator = term_B0015` resolves in a later `->` chain.
+     term_rrnB and term_T1 are BBa_B0010, the mapping in
+     plasmid-assembly-engine.ts and protocol-generator.ts.
+   - Neighbours and the circular junction stay inside one circuit, module,
+     device, pathway, system, or plasmid. A blank line may sit between a
+     block header and its `{`. Divergent promoters are head-to-head only
+     when the written part order has nothing between those promoters.
    - The design is circular when it declares `plasmid`, an `origin` part
      or `origin:` property (the plasmid snippet), or a GenBank LOCUS line
      marked circular (plasmid-map-engine parseGenBank).
@@ -44,6 +54,17 @@
   /* Ids the repo already calls bidirectional. Matched on the registry id,
      so B0015, BBa_B0015 and term_B0015 are the same part. */
   const BIDIRECTIONAL_IDS = ['B0010', 'B0012', 'B0015', 'L3S2P21'];
+  /* Terminator names already mapped in plasmid-assembly-engine.ts and
+     protocol-generator.ts. rrnB T1 is BBa_B0010 (parts library, explorer-data). */
+  const TERMINATOR_ALIASES = {
+    termt1: 'BBa_B0010',
+    termrrnb: 'BBa_B0010',
+    rrnbt1: 'BBa_B0010',
+    termb0010: 'BBa_B0010',
+    termb0012: 'BBa_B0012',
+    termb0015: 'BBa_B0015',
+    dblterm: 'BBa_B0015',
+  };
   const ESTIMATE = 'Es una estimación a partir de la tabla terminatorLeakage del registro iGEM (sim-engine.js), no una medida.';
 
   function emptyReport() {
@@ -155,7 +176,8 @@
   function leakageFor(name, table) {
     const data = table || leakageTable();
     if (!data) return null;
-    const key = matchTableKey(name, data);
+    const aliased = TERMINATOR_ALIASES[foldAlias(name)] || name;
+    const key = matchTableKey(aliased, data);
     const recognized = !!key;
     const leakage = recognized ? Number(data[key]) : Number(data._default);
     const cutoff = Number(data._default);
@@ -179,6 +201,7 @@
     if (part.bidirectional === false) return false;
     if (part.bidirectional === true) return true;
     if (String(part.typeProp || '').toLowerCase() === 'bidirectional') return true;
+    if (part.registry && registryBidirectional(part.registry)) return true;
     return registryBidirectional(part.name);
   }
 
@@ -269,6 +292,8 @@
     const kind = fields.find((field) => field.key === 'type');
     if (flag) part.bidirectional = parseBool(flag.value);
     if (kind) part.typeProp = cleanValue(kind.value).toLowerCase();
+    const named = fields.find((field) => field.key === 'name' || field.key === 'registry' || field.key === 'registryid');
+    if (named && named.value) part.registry = named.value;
     const sequence = fields.find((field) => field.key === 'sequence');
     if (sequence) part.sequenceLength = sequence.value.replace(/\s+/g, '').length;
     return part;
@@ -317,8 +342,39 @@
 
   function braceAhead(lines, index) {
     if (lines[index].text.includes('{')) return true;
-    const next = lines[index + 1];
-    return !!(next && next.text.trim().startsWith('{'));
+    for (let k = index + 1; k < lines.length; k += 1) {
+      const trimmed = lines[k].text.trim();
+      if (!trimmed) continue;
+      return trimmed.startsWith('{');
+    }
+    return false;
+  }
+
+  function foldAlias(name) {
+    return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  }
+
+  function splitStrandSuffix(token) {
+    const match = String(token || '').trim().match(/^(.*?)(?:\(([-+]|forward|reverse|complement)\))$/i);
+    if (!match || !match[1]) return { name: String(token || '').trim(), strand: null };
+    return { name: match[1], strand: parseStrand(match[2]) };
+  }
+
+  function resolveToken(token, aliases) {
+    const split = splitStrandSuffix(token);
+    let name = split.name;
+    const seen = new Set();
+    while (aliases && aliases[name] && !seen.has(name)) {
+      seen.add(name);
+      name = aliases[name];
+    }
+    const folded = foldAlias(name);
+    if (TERMINATOR_ALIASES[folded]) name = TERMINATOR_ALIASES[folded];
+    return { name, strand: split.strand, source: split.name };
+  }
+
+  function isBareDeclaration(text) {
+    return /^(promoter|rbs|cds|gene|terminator|operator|reporter|origin|insulator|spacer|coding)\s+[A-Za-z_][\w]*\s*;\s*$/i.test(text);
   }
 
   function looksLikePromoter(name) {
@@ -360,7 +416,7 @@
       promoterLine: promoter.line,
       genes,
       intermediates: intermediates.map((part) => part.name),
-      terminator: terminator ? terminator.name : null,
+      terminator: terminator ? (terminator.registry || terminator.name) : null,
       terminatorLine: terminator ? terminator.line : null,
       terminatorBidirectional: terminator ? terminatorIsBidirectional(terminator) : false,
       line: terminator ? terminator.line : promoter.line,
@@ -370,22 +426,38 @@
     };
   }
 
-  function unitFromArrow(tokens, line, table) {
-    if (!looksLikePromoter(tokens[0])) return null;
-    const promoter = makePart({ type: 'promoter', name: tokens[0], line });
-    const rest = tokens.slice(1).map((token) => {
+  function unitsFromArrow(tokens, line, table, aliases) {
+    const parts = tokens.map((token) => {
+      const resolved = resolveToken(token, aliases);
       let type = 'gene';
-      if (looksLikeTerminator(token, table)) type = 'terminator';
-      else if (looksLikeRbs(token)) type = 'rbs';
-      return makePart({ type, name: token, line });
+      if (looksLikePromoter(resolved.name) || looksLikePromoter(resolved.source)) type = 'promoter';
+      else if (looksLikeTerminator(resolved.name, table)) type = 'terminator';
+      else if (looksLikeRbs(resolved.name)) type = 'rbs';
+      const part = makePart({ type, name: resolved.name, line });
+      if (resolved.strand) {
+        part.strand = resolved.strand;
+        part.strandDeclared = true;
+      }
+      return part;
     });
-    let termIndex = -1;
-    rest.forEach((part, index) => {
-      if (part.type === 'terminator') termIndex = index;
+    if (!parts.length || parts[0].type !== 'promoter') return [];
+    const groups = [];
+    let current = null;
+    parts.forEach((part) => {
+      if (part.type === 'promoter') {
+        if (current) groups.push(current);
+        current = { promoter: part, intermediates: [], terminator: null };
+        return;
+      }
+      if (!current) return;
+      if (part.type === 'terminator' && !current.terminator) {
+        current.terminator = part;
+        return;
+      }
+      current.intermediates.push(part);
     });
-    const terminator = termIndex >= 0 ? rest[termIndex] : null;
-    const intermediates = rest.filter((_, index) => index !== termIndex);
-    return buildUnit(promoter, intermediates, terminator, []);
+    if (current) groups.push(current);
+    return groups.map((group) => buildUnit(group.promoter, group.intermediates, group.terminator, []));
   }
 
   function unitFromGeneBlock(name, line, fields) {
@@ -449,15 +521,38 @@
       origin: 'origin',
       insulator: 'insulator',
     };
-    return makePart({
+    const part = makePart({
       type: typeMap[match[2].toLowerCase()] || 'gene',
       name: match[3],
       line: 0,
     });
+    part.alias = match[1];
+    return part;
   }
 
-  function parseRegion(lines, table, sink) {
-    let circular = false;
+  function collectDirectAliases(lines) {
+    const aliases = Object.create(null);
+    let depth = 0;
+    lines.forEach((row) => {
+      const opens = (row.text.match(/\{/g) || []).length;
+      const closes = (row.text.match(/\}/g) || []).length;
+      if (depth === 0) {
+        const declared = letPart(row.text.trim());
+        if (declared && declared.alias) aliases[declared.alias] = declared.name;
+      }
+      depth += opens - closes;
+      if (depth < 0) depth = 0;
+    });
+    return aliases;
+  }
+
+  function parseScope(lines, table, inheritedCircular) {
+    const scope = {
+      events: [],
+      circular: !!inheritedCircular,
+      children: [],
+      aliases: collectDirectAliases(lines),
+    };
     let i = 0;
     while (i < lines.length) {
       const row = lines[i];
@@ -466,7 +561,11 @@
         i += 1;
         continue;
       }
-      if (/^LOCUS\s+\S+\s+\d+\s+bp\s+\S+\s+circular\b/i.test(text)) circular = true;
+      if (/^LOCUS\s+\S+\s+\d+\s+bp\s+\S+\s+circular\b/i.test(text)) scope.circular = true;
+      if (isBareDeclaration(text)) {
+        i += 1;
+        continue;
+      }
       const container = text.match(CONTAINER_HEAD);
       const head = headerName(text);
       const block = braceAhead(lines, i) && (container || head || text.includes('{'));
@@ -474,34 +573,36 @@
         const body = consumeBlock(lines, i);
         if (!body.next || body.next <= i) body.next = i + 1;
         if (container) {
-          if (container[1].toLowerCase() === 'plasmid') circular = true;
-          if (parseRegion(body.inner, table, sink)) circular = true;
+          const kind = container[1].toLowerCase();
+          const child = parseScope(body.inner, table, scope.circular || kind === 'plasmid');
+          if (kind === 'plasmid') child.circular = true;
+          scope.children.push(child);
         } else if (head && (head.type === 'gene' || head.type === 'cds' || head.type === 'reporter')) {
           const fields = fieldsOf(body.inner);
           const asUnit = unitFromGeneBlock(head.name, row.n, fields);
-          if (asUnit) sink.events.push({ kind: 'tu', source: 'block', tu: asUnit });
+          if (asUnit) scope.events.push({ kind: 'tu', source: 'block', tu: asUnit });
           else {
             const part = makePart({ type: head.type === 'reporter' ? 'reporter' : 'gene', name: head.name, line: row.n });
             applyStrand(part, fields);
             const sequence = fields.find((field) => field.key === 'sequence');
             if (sequence) part.sequenceLength = sequence.value.replace(/\s+/g, '').length;
-            sink.events.push({ kind: 'part', source: 'block', part });
+            scope.events.push({ kind: 'part', source: 'block', part });
           }
-          if (fields.some((field) => field.key === 'origin' && field.value)) circular = true;
+          if (fields.some((field) => field.key === 'origin' && field.value)) scope.circular = true;
         } else if (head) {
           const fields = fieldsOf(body.inner);
           const part = makePart({ type: head.type, name: head.name, line: row.n });
           applyStrand(part, fields);
           applyTerminatorFlags(part, fields);
-          if (part.type === 'origin' || fields.some((field) => field.key === 'origin' && field.value)) circular = true;
-          sink.events.push({ kind: 'part', source: 'block', part });
+          if (part.type === 'origin' || fields.some((field) => field.key === 'origin' && field.value)) scope.circular = true;
+          scope.events.push({ kind: 'part', source: 'block', part });
         }
         i = body.next;
         continue;
       }
       const literal = sequenceLiteral(text);
       if (literal) {
-        sink.events.push({
+        scope.events.push({
           kind: 'part',
           source: 'sequence',
           part: makePart({
@@ -516,27 +617,34 @@
       }
       const declared = letPart(text);
       if (declared) {
-        declared.line = row.n;
-        if (declared.type === 'origin') circular = true;
-        sink.events.push({ kind: 'part', source: 'let', part: declared });
+        if (declared.alias) scope.aliases[declared.alias] = declared.name;
+        if (declared.type === 'origin') scope.circular = true;
         i += 1;
         continue;
       }
       const chain = arrowTokens(text);
       if (chain) {
-        const tu = unitFromArrow(chain, row.n, table);
-        if (tu) sink.events.push({ kind: 'tu', source: 'arrow', tu });
+        unitsFromArrow(chain, row.n, table, scope.aliases).forEach((tu) => {
+          scope.events.push({ kind: 'tu', source: 'arrow', tu });
+        });
         i += 1;
         continue;
       }
       if (head) {
         const part = makePart({ type: head.type, name: head.name, line: row.n });
-        if (part.type === 'origin') circular = true;
-        sink.events.push({ kind: 'part', source: 'colon', part });
+        if (part.type === 'origin') scope.circular = true;
+        scope.events.push({ kind: 'part', source: 'colon', part });
       }
       i += 1;
     }
-    return circular;
+    function propagate(node) {
+      node.children.forEach((child) => {
+        child.circular = true;
+        propagate(child);
+      });
+    }
+    if (scope.circular) propagate(scope);
+    return scope;
   }
 
   function groupEvents(events) {
@@ -580,10 +688,7 @@
 
   function selectEvents(events) {
     const hasColon = events.some((event) => event.source === 'colon');
-    if (hasColon) return events.filter((event) => event.source !== 'arrow' && event.source !== 'let');
-    if (events.some((event) => event.source === 'arrow')) {
-      return events.filter((event) => event.source !== 'let');
-    }
+    if (hasColon) return events.filter((event) => event.source !== 'arrow');
     return events;
   }
 
@@ -645,14 +750,12 @@
     return trailing.concat(units[0].gapBefore || []);
   }
 
-  function diagnose(text) {
-    const table = leakageTable();
-    const numbered = uncomment(text).split('\n').map((line, index) => ({ n: index + 1, text: line }));
-    const sink = { events: [] };
-    const circular = parseRegion(numbered, table, sink);
-    const selected = selectEvents(sink.events);
+  function diagnoseScope(scope, table, into) {
+    const selected = selectEvents(scope.events);
     const grouped = groupEvents(selected);
     const units = grouped.units;
+    const circular = !!scope.circular;
+    if (circular) into.circular = true;
     const diagnostics = [];
     const assumptions = [];
     units.forEach((unit) => {
@@ -726,7 +829,10 @@
         return;
       }
       if (leftEdge === 'head' && rightEdge === 'head') {
-        if (gap.length) return;
+        const between = (left.intermediates || [])
+          .concat(left.terminator ? [left.terminator] : [])
+          .concat((gap || []).map((part) => part.name).filter(Boolean));
+        if (between.length || (gap || []).length) return;
         push({
           code: 'W-TXI-DIVERGENT',
           severity: 'warning',
@@ -745,13 +851,25 @@
       oppositePair(units[units.length - 1], units[0], gap, true);
     }
 
-    return {
-      units,
-      diagnostics,
-      assumptions,
-      circular,
+    into.units.push(...units);
+    into.diagnostics.push(...diagnostics);
+    into.assumptions.push(...assumptions);
+    scope.children.forEach((child) => diagnoseScope(child, table, into));
+  }
+
+  function diagnose(text) {
+    const table = leakageTable();
+    const numbered = uncomment(text).split('\n').map((line, index) => ({ n: index + 1, text: line }));
+    const root = parseScope(numbered, table, false);
+    const into = {
+      units: [],
+      diagnostics: [],
+      assumptions: [],
+      circular: false,
       leakageSource: table ? 'sim-engine.js terminatorLeakage' : null,
     };
+    diagnoseScope(root, table, into);
+    return into;
   }
 
   function evaluateSource(text) {

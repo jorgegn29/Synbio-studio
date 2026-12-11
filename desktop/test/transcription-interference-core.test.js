@@ -27,11 +27,15 @@ test('leakage fractions are the sim-engine registry table', () => {
   assert.equal(core.leakageFor('B1002').weak, false);
   assert.equal(core.leakageFor('B1006').leakage, 0.10);
   assert.equal(core.leakageFor('B1006').weak, true);
-  const unknown = core.leakageFor('term_T1');
+  const unknown = core.leakageFor('term_made_up');
   assert.equal(unknown.recognized, false);
   assert.equal(unknown.usedDefault, true);
   assert.equal(unknown.leakage, table._default);
   assert.equal(unknown.leakage, 0.05);
+  assert.equal(core.leakageFor('term_rrnB').key, 'BBa_B0010');
+  assert.equal(core.leakageFor('term_T1').key, 'BBa_B0010');
+  assert.equal(core.leakageFor('term_rrnB').weak, false);
+  assert.equal(core.leakageFor('term_B0015').key, 'BBa_B0015');
 });
 
 test('a tandem with BBa_B0012 warns and BBa_B0015 does not', () => {
@@ -124,7 +128,7 @@ test('an unrecognized terminator uses the default leakage', () => {
     'circuit Default {',
     '  promoter: pA',
     '  gene: a',
-    '  terminator: term_T1',
+    '  terminator: term_made_up',
     '  promoter: pB',
     '  gene: b',
     '  terminator: B0015',
@@ -183,8 +187,8 @@ test('convergent units need a declared opposite strand and no bidirectional term
 });
 
 test('divergent promoters are only the declared head-to-head pair with nothing between them', () => {
-  const hit = core.evaluateSource(src([
-    'circuit Divergent {',
+  const writtenOrder = core.evaluateSource(src([
+    'circuit Written {',
     '  promoter pRev { strand: reverse }',
     '  gene: a',
     '  terminator: B0015',
@@ -193,24 +197,49 @@ test('divergent promoters are only the declared head-to-head pair with nothing b
     '  terminator: B0015',
     '}',
   ]));
+  assert.equal(codes(writtenOrder).includes('W-TXI-DIVERGENT'), false);
+  assert.deepEqual(writtenOrder.diagnostics, []);
+
+  const arrowOrder = core.evaluateSource('pRev(-) -> gen -> B0015 -> pFwd(+)');
+  assert.equal(arrowOrder.units.length, 2);
+  assert.equal(arrowOrder.units[0].strand, '-');
+  assert.equal(arrowOrder.units[0].strandDeclared, true);
+  assert.equal(arrowOrder.units[0].terminator, 'B0015');
+  assert.equal(codes(arrowOrder).includes('W-TXI-DIVERGENT'), false);
+
+  const hit = core.evaluateSource(src([
+    'circuit Divergent {',
+    '  promoter pRev { strand: reverse }',
+    '  promoter pFwd { strand: forward }',
+    '}',
+  ]));
   assert.deepEqual(codes(hit), ['W-TXI-DIVERGENT']);
-  assert.equal(hit.diagnostics[0].line, 5);
+  assert.equal(hit.diagnostics[0].line, 3);
   assert.match(hit.diagnostics[0].message, /pRev \(línea 2\)/);
-  assert.match(hit.diagnostics[0].message, /pFwd \(línea 5\)/);
+  assert.match(hit.diagnostics[0].message, /pFwd \(línea 3\)/);
   assert.match(hit.diagnostics[0].message, /cabeza con cabeza/);
+  assert.match(hit.diagnostics[0].message, /sin partes entre ellos/);
 
   const separated = core.evaluateSource(src([
     'circuit Separated {',
     '  promoter pRev { strand: reverse }',
-    '  gene: a',
-    '  terminator: B0015',
     '  insulator: RiboJ',
     '  promoter pFwd { strand: forward }',
-    '  gene: b',
-    '  terminator: B0015',
     '}',
   ]));
   assert.deepEqual(separated.diagnostics, []);
+
+  const blankBeforeBrace = core.evaluateSource(src([
+    'promoter pRev',
+    '',
+    '{',
+    '  strand: reverse',
+    '}',
+    'promoter pFwd { strand: forward }',
+  ]));
+  assert.equal(blankBeforeBrace.units[0].strand, '-');
+  assert.equal(blankBeforeBrace.units[0].strandDeclared, true);
+  assert.deepEqual(codes(blankBeforeBrace), ['W-TXI-DIVERGENT']);
 });
 
 test('a plasmid and an origin close the last unit onto the first', () => {
@@ -368,6 +397,110 @@ test('a gene block uses the promoter and terminator written inside it', () => {
   assert.deepEqual(codes(result), ['W-TXI-READTHROUGH']);
   assert.match(result.diagnostics[0].message, /pTet/);
   assert.match(result.diagnostics[0].message, /lacI/);
+});
+
+test('example files do not raise false transcriptional warnings', () => {
+  const lsp = fs.readFileSync(path.join(__dirname, '../../examples/test-lsp-real.bio'), 'utf8');
+  const demo = fs.readFileSync(path.join(__dirname, '../../examples/DEMO-complete-circuit.bioscript'), 'utf8');
+  const lspReport = core.evaluateSource(lsp);
+  const demoReport = core.evaluateSource(demo);
+  assert.deepEqual(lspReport.diagnostics, []);
+  assert.deepEqual(demoReport.diagnostics, []);
+  const arsenic = demoReport.units.find((unit) => unit.promoter === 'pArs' && unit.promoterLine === 64);
+  assert.ok(arsenic);
+  assert.equal(arsenic.terminator, 'BBa_B0015');
+  const mercury = demoReport.units.find((unit) => unit.promoter === 'pMer');
+  assert.ok(mercury);
+  assert.equal(mercury.terminator, 'BBa_B0010');
+});
+
+test('neighbourhood and circular closure stay inside one circuit or module', () => {
+  const split = core.evaluateSource(src([
+    'circuit First {',
+    '  promoter: pA',
+    '  gene: a',
+    '}',
+    'circuit Second {',
+    '  promoter: pB',
+    '  gene: b',
+    '  terminator: B0015',
+    '}',
+    'module Third {',
+    '  promoter: pC',
+    '  gene: c',
+    '}',
+  ]));
+  assert.deepEqual(split.diagnostics, []);
+
+  const wrapped = core.evaluateSource(src([
+    'circuit Open {',
+    '  origin: ColE1',
+    '  promoter: pA',
+    '  gene: a',
+    '  terminator: B0012',
+    '}',
+    'module Next {',
+    '  promoter: pB',
+    '  gene: b',
+    '  terminator: B0015',
+    '}',
+  ]));
+  assert.equal(wrapped.circular, true);
+  assert.deepEqual(codes(wrapped), ['W-TXI-READTHROUGH']);
+  assert.match(wrapped.diagnostics[0].message, /Cierre circular/);
+  assert.match(wrapped.diagnostics[0].message, /pA \(línea 3, gen a\)/);
+  assert.equal(wrapped.diagnostics[0].message.includes('pB'), false);
+});
+
+test('let aliases resolve inside arrow chains', () => {
+  const quiet = core.evaluateSource(src([
+    'circuit Aliased {',
+    '  let t: Terminator = term_B0015',
+    '  pA -> rbs -> gA -> t',
+    '  pB -> rbs -> gB -> B0015',
+    '}',
+  ]));
+  assert.equal(quiet.units.length, 2);
+  assert.equal(quiet.units[0].terminator, 'BBa_B0015');
+  assert.equal(quiet.units[0].genes.includes('gA'), true);
+  assert.deepEqual(quiet.diagnostics, []);
+
+  const weak = core.evaluateSource(src([
+    'let t: Terminator = term_B0012',
+    'pA -> rbs -> gA -> t',
+    'pB -> rbs -> gB -> B0015',
+  ]));
+  assert.equal(weak.units[0].terminator, 'BBa_B0012');
+  assert.deepEqual(codes(weak), ['W-TXI-READTHROUGH']);
+  assert.match(weak.diagnostics[0].message, /0\.15/);
+  assert.equal(/no tiene terminador/.test(weak.diagnostics[0].message), false);
+});
+
+test('terminator block name and registry resolve the part', () => {
+  const named = core.evaluateSource(src([
+    'promoter pFwd { strand: forward }',
+    'gene: a',
+    'terminator tA { name: B0012 }',
+    'promoter pRev { strand: reverse }',
+    'gene: b',
+    'terminator tB { name: B0012 }',
+  ]));
+  assert.equal(named.units[0].terminator, 'B0012');
+  assert.equal(named.units[1].terminator, 'B0012');
+  assert.equal(codes(named).includes('W-TXI-CONVERGENT'), false);
+
+  const tandem = core.evaluateSource(src([
+    'promoter: pA',
+    'gene: a',
+    'terminator tA { registry: BBa_B0012 }',
+    'promoter: pB',
+    'gene: b',
+    'terminator: B0015',
+  ]));
+  assert.equal(tandem.units[0].terminator, 'BBa_B0012');
+  assert.deepEqual(codes(tandem), ['W-TXI-READTHROUGH']);
+  assert.match(tandem.diagnostics[0].message, /0\.15/);
+  assert.match(tandem.diagnostics[0].message, /BBa_B0012/);
 });
 
 test('empty and malformed sources do not throw', () => {
