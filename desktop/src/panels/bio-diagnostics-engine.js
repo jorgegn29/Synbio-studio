@@ -57,6 +57,14 @@
       Kazusa tables. A rare origin codon that is common in the host is a
       lost pause. A common origin codon that is rare in the host is a new
       pause. The CDS is not rewritten.
+   ⑯ Transcription interference (W-TXI-READTHROUGH / W-TXI-CONVERGENT /
+      W-TXI-DIVERGENT): neighbouring transcription units. A weak or
+      unrecognized terminator leaks into the next unit on the same strand.
+      A unit with no terminator reads through completely. Convergent and
+      divergent calls require a declared strand. A unit with no strand is
+      forward, recorded as I-TXI on the report, and is not a marker unless
+      a warning names that assumption. Plasmid, origin, or a circular
+      LOCUS closes the last unit onto the first.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1192,6 +1200,47 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function txCore() {
+    if (typeof require === 'function') {
+      try { return require('./transcription-interference-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof TranscriptionInterferenceCore !== 'undefined') return TranscriptionInterferenceCore;
+    if (typeof globalThis !== 'undefined' && globalThis.TranscriptionInterferenceCore) return globalThis.TranscriptionInterferenceCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 16 — Transcription interference. Same-strand read-through,
+     convergent tails, and divergent promoters. Strand assumptions stay
+     on the core report and are not markers by themselves.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagTx(code) {
+    const core = txCore();
+    if (!core) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(code);
+    } catch (error) {
+      return [{
+        severity: 'warning',
+        startLine: 1,
+        endLine: 1,
+        message: `W-TXI: ${error.message}`,
+        source: 'TxInterference',
+        code: 'W-TXI',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'TxInterference',
+      code: item.code,
+    }));
+  }
+
   function plateCore() {
     if (typeof require === 'function') {
       try { return require('./plate-doe-audit-core'); } catch (_) { /* classic browser script */ }
@@ -1393,6 +1442,9 @@ const BioDiagnostics = (function () {
     // Rule 15: Codon harmonization. Skipped unless an origin organism is declared.
     markers.push(...diagHarmon(code));
 
+    // Rule 16: Transcription interference between neighbouring units.
+    markers.push(...diagTx(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1452,6 +1504,7 @@ const BioDiagnostics = (function () {
     diagFragScreen,
     diagEvo,
     diagHarmon,
+    diagTx,
   };
 
 })();
