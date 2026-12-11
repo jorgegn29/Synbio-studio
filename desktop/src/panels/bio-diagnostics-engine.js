@@ -65,6 +65,11 @@
       forward, recorded as I-TXI on the report, and is not a marker unless
       a warning names that assumption. Plasmid, origin, or a circular
       LOCUS closes the last unit onto the first.
+   ⑰ Dam/Dcm methylation (W-METH-BLOCKED / W-METH-DPNI / I-METH): a
+      restriction site blocked by Dam or Dcm in a declared E. coli host,
+      or DpnI asked to cut DNA from a host that does not methylate GATC.
+      No enzyme is named → the same sites are I-METH, not a digest error.
+      No host → at most one I-METH; blocking warnings are not emitted.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1241,6 +1246,47 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function methylCore() {
+    if (typeof require === 'function') {
+      try { return require('./methylation-sensitivity-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof MethylationSensitivityCore !== 'undefined') return MethylationSensitivityCore;
+    if (typeof globalThis !== 'undefined' && globalThis.MethylationSensitivityCore) return globalThis.MethylationSensitivityCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 17 — Dam/Dcm methylation. A named enzyme can be blocked, or
+     DpnI can be asked to cut unmethylated DNA. Informational when the
+     design names no table enzyme. No blocking marker without a host.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagMethyl(code) {
+    const core = methylCore();
+    if (!core) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(code);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-METH: ${error.message}`,
+        source: 'MethylSens',
+        code: 'I-METH',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'MethylSens',
+      code: item.code,
+    }));
+  }
+
   function plateCore() {
     if (typeof require === 'function') {
       try { return require('./plate-doe-audit-core'); } catch (_) { /* classic browser script */ }
@@ -1445,6 +1491,9 @@ const BioDiagnostics = (function () {
     // Rule 16: Transcription interference between neighbouring units.
     markers.push(...diagTx(code));
 
+    // Rule 17: Dam/Dcm methylation of restriction sites.
+    markers.push(...diagMethyl(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1505,6 +1554,7 @@ const BioDiagnostics = (function () {
     diagEvo,
     diagHarmon,
     diagTx,
+    diagMethyl,
   };
 
 })();
