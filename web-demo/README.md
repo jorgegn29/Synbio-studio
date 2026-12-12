@@ -33,7 +33,7 @@ npm run build
 
 ## 🌐 Deploy
 
-El deploy a GitHub Pages es automático via el workflow `.github/workflows/deploy-demo.yml` al hacer push a `main`.
+The public browser preview is the Hugging Face Space [jorgegn29/synbio-studio](https://huggingface.co/spaces/jorgegn29/synbio-studio). GitHub Pages serves the site in `website/` via `.github/workflows/pages.yml`. `.github/workflows/deploy-demo.yml` still builds this demo on changes under `web-demo/` and does not publish it.
 
 ## 🏗️ Stack
 

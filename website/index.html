@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+    (function () {
+      var stored = null;
+      try { stored = localStorage.getItem("synbio-lang"); } catch (e) {}
+      var navLang = (navigator.language || "en").toLowerCase();
+      var lang = stored === "en" || stored === "es" ? stored : (navLang.indexOf("es") === 0 ? "es" : "en");
+      document.documentElement.lang = lang;
+      document.documentElement.setAttribute("data-lang", lang);
+    })();
+  </script>
+  <title>SynBio Studio — open-source IDE for synthetic biology</title>
+  <meta name="description" content="SynBio Studio is an open-source IDE for synthetic biology. Write genetic circuits in BioScript, simulate them, and export SBOL, SBML, FASTA, and GenBank. Download the v1.1.0 Windows installer.">
+  <link rel="canonical" href="https://jorgegn29.github.io/Synbio-studio/">
+  <meta property="og:title" content="SynBio Studio">
+  <meta property="og:description" content="Open-source IDE for synthetic biology. BioScript, simulation, and standard exchange formats.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://jorgegn29.github.io/Synbio-studio/">
+  <meta property="og:image" content="https://jorgegn29.github.io/Synbio-studio/assets/ide.png">
+  <meta name="theme-color" content="#101614">
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="./assets/icon.png" type="image/png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "SynBio Studio",
+    "description": "Open-source IDE for synthetic biology. Write genetic circuits in BioScript and compile them to exchange formats.",
+    "codeRepository": "https://github.com/jorgegn29/Synbio-studio",
+    "url": "https://jorgegn29.github.io/Synbio-studio/",
+    "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+    "version": "1.1.0",
+    "programmingLanguage": "BioScript",
+    "author": {
+      "@type": "Person",
+      "name": "Jorge Guillem Najarro",
+      "identifier": "https://orcid.org/0009-0001-7272-2817"
+    }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#overview">
+    <span class="en">Skip to content</span>
+    <span class="es">Saltar al contenido</span>
+  </a>
+
+  <header class="nav">
+    <a class="brand" href="#overview">
+      <img src="./assets/icon.svg" alt="" width="32" height="32">
+      <span class="brand-name">SynBio<span>Studio</span></span>
+    </a>
+    <nav id="site-nav" aria-label="Primary">
+      <div class="nav-links" id="nav-links">
+        <a href="#overview"><span class="en">Overview</span><span class="es">Resumen</span></a>
+        <a href="#features"><span class="en">Features</span><span class="es">Funciones</span></a>
+        <a href="#gallery"><span class="en">Gallery</span><span class="es">Galería</span></a>
+        <a href="#quick-start"><span class="en">Quick Start</span><span class="es">Inicio rápido</span></a>
+        <a href="#creator"><span class="en">Creator</span><span class="es">Autor</span></a>
+        <a href="#contact"><span class="en">Contact</span><span class="es">Contacto</span></a>
+      </div>
+    </nav>
+    <div class="nav-tools">
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-set-lang="en" aria-pressed="false">EN</button>
+        <button type="button" data-set-lang="es" aria-pressed="false">ES</button>
+      </div>
+      <a class="btn btn-primary nav-download" href="https://github.com/jorgegn29/Synbio-studio/releases/latest">
+        <span class="en"><span class="full">Download v1.1.0</span><span class="short">v1.1.0</span></span>
+        <span class="es"><span class="full">Descargar v1.1.0</span><span class="short">v1.1.0</span></span>
+      </a>
+      <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="nav-links">
+        <span class="en">Menu</span>
+        <span class="es">Menú</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="overview">
+      <div class="wrap">
+        <p class="kicker">
+          <span class="en">Open source · AGPL-3.0 · Windows installer v1.1.0</span>
+          <span class="es">Código abierto · AGPL-3.0 · Instalador de Windows v1.1.0</span>
+        </p>
+        <h1>
+          <span class="en">An open-source IDE for synthetic biology.</span>
+          <span class="es">Un IDE de código abierto para biología sintética.</span>
+        </h1>
+        <p class="lede">
+          <span class="en">SynBio Studio is where a genetic circuit is written in BioScript, compiled, simulated, and exported to SBOL, SBML, FASTA, and GenBank. The Windows installer is the way to try the desktop application. The source is on GitHub.</span>
+          <span class="es">SynBio Studio es el lugar donde un circuito genético se escribe en BioScript, se compila, se simula y se exporta a SBOL, SBML, FASTA y GenBank. El instalador de Windows es la forma de probar la aplicación de escritorio. El código está en GitHub.</span>
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/jorgegn29/Synbio-studio/releases/latest">
+            <span class="en">Download Windows installer (v1.1.0)</span>
+            <span class="es">Descargar el instalador de Windows (v1.1.0)</span>
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/jorgegn29/Synbio-studio">
+            <span class="en">View on GitHub</span>
+            <span class="es">Ver en GitHub</span>
+          </a>
+        </div>
+        <p class="preview-link">
+          <span class="en">A quick browser preview, not the desktop app, is on <a href="https://huggingface.co/spaces/jorgegn29/synbio-studio">Hugging Face</a>. GitHub and the Windows installer are how you try SynBio Studio.</span>
+          <span class="es">Hay una vista previa rápida en el navegador, que no es la aplicación de escritorio, en <a href="https://huggingface.co/spaces/jorgegn29/synbio-studio">Hugging Face</a>. GitHub y el instalador de Windows son la forma de probar SynBio Studio.</span>
+        </p>
+        <ul class="facts">
+          <li>SynBio-Studio-1.1.0-Windows-x64-Setup.exe</li>
+          <li>
+            <span class="en">Published 17 November 2026</span>
+            <span class="es">Publicado el 17 de noviembre de 2026</span>
+          </li>
+          <li>AGPL-3.0</li>
+          <li><a href="https://doi.org/10.5281/zenodo.24319986">10.5281/zenodo.24319986</a></li>
+        </ul>
+        <figure class="hero-figure">
+          <div class="frame">
+            <img src="./assets/ide.png" width="2100" height="1312" alt="SynBio Studio editor with a BioScript inverter, the explorer, and the lower control center.">
+          </div>
+          <figcaption class="caption">
+            <strong>Fig. 1</strong>
+            <span class="en">BioScript editor, explorer, and lower control center. The status line in this capture reports the compiler in process.</span>
+            <span class="es">Editor de BioScript, explorador y centro de control inferior. La línea de estado de esta captura indica que el compilador está en marcha.</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="index">02 — <span class="en">Features</span><span class="es">Funciones</span></p>
+          <h2>
+            <span class="en">What v1.1.0 ships, and what is still on main.</span>
+            <span class="es">Qué incluye v1.1.0 y qué sigue en main.</span>
+          </h2>
+          <p>
+            <span class="en">The official Windows download is release v1.1.0, published 17 November 2026. There is no newer GitHub release. Work landed on <code>main</code> after that installer is marked <span class="badge badge-main">In main (Unreleased)</span> and is not part of the installer.</span>
+            <span class="es">La descarga oficial para Windows es la versión v1.1.0, publicada el 17 de noviembre de 2026. No hay una versión más reciente en GitHub. Lo que ha entrado en <code>main</code> después de ese instalador va marcado como <span class="badge badge-main">En main (sin publicar)</span> y no forma parte del instalador.</span>
+          </p>
+        </div>
+
+        <div class="tabs">
+          <div class="tablist" id="feature-tabs" role="tablist" aria-label="Feature groups">
+            <button type="button" role="tab" id="tab-design" aria-controls="panel-design" aria-selected="true">
+              <span class="en">Design &amp; BioScript</span>
+              <span class="es">Diseño y BioScript</span>
+            </button>
+            <button type="button" role="tab" id="tab-sim" aria-controls="panel-sim" aria-selected="false" tabindex="-1">
+              <span class="en">Simulation &amp; Analysis</span>
+              <span class="es">Simulación y análisis</span>
+            </button>
+            <button type="button" role="tab" id="tab-protein" aria-controls="panel-protein" aria-selected="false" tabindex="-1">
+              <span class="en">Protein &amp; 3D Studio</span>
+              <span class="es">Proteínas y estudio 3D</span>
+            </button>
+            <button type="button" role="tab" id="tab-lab" aria-controls="panel-lab" aria-selected="false" tabindex="-1">
+              <span class="en">Lab Export &amp; Biosafety</span>
+              <span class="es">Exportación y bioseguridad</span>
+            </button>
+            <button type="button" class="tab-upcoming" role="tab" id="tab-main" aria-controls="panel-main" aria-selected="false" tabindex="-1">
+              <span class="en">In main</span>
+              <span class="es">En main</span>
+              <span class="badge badge-main">
+                <span class="en">Unreleased</span>
+                <span class="es">Sin publicar</span>
+              </span>
+            </button>
+          </div>
+
+          <div class="panel" role="tabpanel" id="panel-design" aria-labelledby="tab-design">
+            <p class="status-line">
+              <span class="badge badge-ship">v1.1.0</span>
+              <span class="en">In the Windows installer <code>SynBio-Studio-1.1.0-Windows-x64-Setup.exe</code>.</span>
+              <span class="es">En el instalador de Windows <code>SynBio-Studio-1.1.0-Windows-x64-Setup.exe</code>.</span>
+            </p>
+            <ul class="feature-list">
+              <li>
+                <h3>
+                  <span class="en">BioScript editor with live compilation</span>
+                  <span class="es">Editor de BioScript con compilación en vivo</span>
+                </h3>
+                <p>
+                  <span class="en">The desktop editor is where a circuit is written and compiled. BioScript describes parts, the order of a transcription unit, and regulatory links such as <code>LacI ~&gt; pLac</code>. The repressilator in <code>examples/repressilator/</code> is the three-repressor ring from Elowitz and Leibler (2000): pLambda drives LacI, pLac drives TetR, and pTet drives cI.</span>
+                  <span class="es">El editor de escritorio es donde se escribe y se compila un circuito. BioScript describe las partes, el orden de una unidad de transcripción y los enlaces de regulación, como <code>LacI ~&gt; pLac</code>. El repressilator de <code>examples/repressilator/</code> es el anillo de tres represores de Elowitz y Leibler (2000): pLambda expresa LacI, pLac expresa TetR y pTet expresa cI.</span>
+                </p>
+              </li>
+            </ul>
+          </div>
+
+          <div class="panel" role="tabpanel" id="panel-sim" aria-labelledby="tab-sim" hidden>
+            <p class="status-line">
+              <span class="badge badge-ship">v1.1.0</span>
+              <span class="en">In the Windows installer. Results are computational. This repository does not report a laboratory confirmation.</span>
+              <span class="es">En el instalador de Windows. Los resultados son de cálculo. Este repositorio no informa de una confirmación en el laboratorio.</span>
+            </p>
+            <ul class="feature-list">
+              <li>
+                <h3>
+                  <span class="en">Simulation: ODE, Gillespie, and FBA</span>
+                  <span class="es">Simulación: ODE, Gillespie y FBA</span>
+                </h3>
+                <p>
+                  <span class="en">The documented simulation paths are ordinary differential equations, the Gillespie stochastic algorithm, and flux-balance analysis. FBA needs a metabolic model. In the Python engine, ODE integration uses SciPy, Gillespie uses GillesPy2 when that package imports and a built-in simulator otherwise, and FBA needs COBRApy plus a model file.</span>
+                  <span class="es">Las vías de simulación documentadas son las ecuaciones diferenciales ordinarias, el algoritmo estocástico de Gillespie y el análisis de balance de flujos. El balance de flujos necesita un modelo metabólico. En el motor de Python, la integración ODE usa SciPy, Gillespie usa GillesPy2 si ese paquete importa y un simulador propio si no, y el FBA necesita COBRApy y un archivo de modelo.</span>
+                </p>
+              </li>
+            </ul>
+          </div>
+
+          <div class="panel" role="tabpanel" id="panel-protein" aria-labelledby="tab-protein" hidden>
+            <p class="status-line">
+              <span class="badge badge-ship">v1.1.0</span>
+              <span class="en">Found by a static inspection of the v1.1.0 installer. Designed sequences need experimental validation.</span>
+              <span class="es">Halladas en una inspección estática del instalador v1.1.0. Las secuencias diseñadas necesitan validación experimental.</span>
+            </p>
+            <ul class="feature-list">
+              <li>
+                <h3>
+                  <span class="en">Fold Studio 3D</span>
+                  <span class="es">Fold Studio 3D</span>
+                </h3>
+                <p>
+                  <span class="en">Fold Studio opens structure files, including the bundled 1BRS example, and can walk chains, residues, distances, and Cα contacts. A prediction for a designed sequence calls the configured ESMFold service (<code>https://api.esmatlas.com/foldSequence/v1/pdb/</code> in the desktop fold service). That call needs the network. It does not run offline.</span>
+                  <span class="es">Fold Studio abre archivos de estructura, incluido el ejemplo 1BRS que trae la aplicación, y permite recorrer cadenas, residuos, distancias y contactos Cα. Una predicción para una secuencia diseñada llama al servicio ESMFold configurado (<code>https://api.esmatlas.com/foldSequence/v1/pdb/</code> en el servicio de plegado de escritorio). Esa llamada necesita red. No funciona sin conexión.</span>
+                </p>
+              </li>
+              <li>
+                <h3>
+                  <span class="en">Protein Design Studio with ProteinMPNN</span>
+                  <span class="es">Protein Design Studio con ProteinMPNN</span>
+                </h3>
+                <p>
+                  <span class="en">The workbench generates 1 to 32 candidate sequences with ProteinMPNN (weights <code>v_48_020.pt</code>), with a configurable temperature and seed, and it also accepts manual edits, amino-acid exclusions, and imported FASTA. The v1.1.0 installer includes the model code and those weights. Running ProteinMPNN needs your own Python with PyTorch and NumPy. The installer does not ship that interpreter. Candidates require experimental validation.</span>
+                  <span class="es">El banco de trabajo genera de 1 a 32 secuencias candidatas con ProteinMPNN (pesos <code>v_48_020.pt</code>), con temperatura y semilla configurables, y también acepta ediciones manuales, exclusiones de aminoácidos y FASTA importado. El instalador v1.1.0 incluye el código del modelo y esos pesos. Ejecutar ProteinMPNN exige un Python propio con PyTorch y NumPy. El instalador no trae ese intérprete. Las candidatas requieren validación experimental.</span>
+                </p>
+              </li>
+              <li>
+                <h3>Construct Forensics</h3>
+                <p>
+                  <span class="en">Construct Forensics compares observed sequences with the design: up to eight references and 24 samples in one batch, from FASTA, GenBank, pasted DNA, or Sanger AB1. AB1 base calls are treated as partial reads. The included demonstration batch is synthetic. Inversions and duplications are candidates, and ambiguous or repetitive regions may stay unresolved.</span>
+                  <span class="es">Construct Forensics compara secuencias observadas con el diseño: hasta ocho referencias y 24 muestras en un lote, a partir de FASTA, GenBank, ADN pegado o AB1 de Sanger. Las llamadas de base de un AB1 se tratan como lecturas parciales. El lote de demostración incluido es sintético. Las inversiones y las duplicaciones son candidatas, y las regiones ambiguas o repetitivas pueden quedar sin resolver.</span>
+                </p>
+              </li>
+            </ul>
+          </div>
+
+          <div class="panel" role="tabpanel" id="panel-lab" aria-labelledby="tab-lab" hidden>
+            <p class="status-line">
+              <span class="badge badge-ship">v1.1.0</span>
+              <span class="en">In the Windows installer. A screen is not a permit to build or order DNA.</span>
+              <span class="es">En el instalador de Windows. Un cribado no es un permiso para construir o encargar ADN.</span>
+            </p>
+            <ul class="feature-list">
+              <li>
+                <h3>
+                  <span class="en">Export to SBOL, SBML, FASTA, and GenBank</span>
+                  <span class="es">Exportación a SBOL, SBML, FASTA y GenBank</span>
+                </h3>
+                <p>
+                  <span class="en">The compiler writes SBOL, SBML, FASTA, and GenBank. The SBOL3 collector and the <code>synbio.lock</code> check on <code>main</code> are not in this installer. See the unreleased tab.</span>
+                  <span class="es">El compilador escribe SBOL, SBML, FASTA y GenBank. El recolector de SBOL3 y la comprobación <code>synbio.lock</code> de <code>main</code> no están en este instalador. Están en la pestaña de lo no publicado.</span>
+                </p>
+              </li>
+              <li>
+                <h3>
+                  <span class="en">OpenTrons protocol and synthesis cost estimate</span>
+                  <span class="es">Protocolo OpenTrons y estimación del coste de síntesis</span>
+                </h3>
+                <p>
+                  <span class="en">The compiler can emit an OpenTrons Python protocol from the circuit, and a synthesis cost figure from fixed per-base amounts in <code>server/src/compiler/targets.rs</code>. That figure is not a live vendor quote.</span>
+                  <span class="es">El compilador puede emitir un protocolo de OpenTrons en Python a partir del circuito, y una cifra de coste de síntesis a partir de importes fijos por base en <code>server/src/compiler/targets.rs</code>. Esa cifra no es un presupuesto en vivo de un proveedor.</span>
+                </p>
+              </li>
+              <li>
+                <h3>
+                  <span class="en">BSL biosafety screening</span>
+                  <span class="es">Cribado de bioseguridad BSL</span>
+                </h3>
+                <p>
+                  <span class="en">The application screens a design against the biosafety rules it ships with. A screen is not a clearance to build, order, or release a construct, and this repository does not report a certification against biosafety regulations.</span>
+                  <span class="es">La aplicación criba un diseño con las reglas de bioseguridad que incluye. Un cribado no autoriza a construir, encargar o liberar un constructo, y este repositorio no informa de una certificación frente a la normativa de bioseguridad.</span>
+                </p>
+              </li>
+            </ul>
+          </div>
+
+          <div class="panel" role="tabpanel" id="panel-main" aria-labelledby="tab-main" hidden>
+            <p class="status-line">
+              <span class="badge badge-main">
+                <span class="en">In main (Unreleased)</span>
+                <span class="es">En main (sin publicar)</span>
+              </span>
+              <span class="en">Present in this repository. Not in the v1.1.0 Windows installer published on 17 November 2026.</span>
+              <span class="es">Presente en este repositorio. No está en el instalador de Windows v1.1.0 publicado el 17 de noviembre de 2026.</span>
+            </p>
+            <ul class="feature-list">
+              <li>
+                <h3>
+                  <span class="en">SBOL3 export collector</span>
+                  <span class="es">Recolector de exportación SBOL3</span>
+                  <span class="badge badge-main">
+                    <span class="en">In main (Unreleased)</span>
+                    <span class="es">En main (sin publicar)</span>
+                  </span>
+                </h3>
+                <p>
+                  <span class="en">Export Manager reads <code>promoter:</code>, <code>rbs:</code>, <code>gene:</code>, and <code>terminator:</code> lines, the same declarations the canvas parser reads. A part with no sequence does not get a Sequence. Repeated names keep their title and take distinct display ids.</span>
+                  <span class="es">El gestor de exportación lee las líneas <code>promoter:</code>, <code>rbs:</code>, <code>gene:</code> y <code>terminator:</code>, las mismas declaraciones que lee el parser del lienzo. Una parte sin secuencia no recibe una Sequence. Los nombres repetidos conservan el título y toman identificadores de presentación distintos.</span>
+                </p>
+              </li>
+              <li>
+                <h3>
+                  <span class="en">SBOL Visual glyphs</span>
+                  <span class="es">Glifos SBOL Visual</span>
+                  <span class="badge badge-main">
+                    <span class="en">In main (Unreleased)</span>
+                    <span class="es">En main (sin publicar)</span>
+                  </span>
+                </h3>
+                <p>
+                  <span class="en"><code>sbol-visual-glyphs-core.js</code> draws sequence-feature glyphs for the desktop canvas, the SBOL Visual engine, and the browser preview. Shapes and backbone anchors follow SBOL Visual 2.3: a bent-arrow promoter, a ribosome entry site, a CDS pentagon, a terminator, an operator, and an origin of replication.</span>
+                  <span class="es"><code>sbol-visual-glyphs-core.js</code> dibuja los glifos de rasgos de secuencia para el lienzo de escritorio, el motor SBOL Visual y la vista previa en el navegador. Las formas y los anclajes al esqueleto siguen SBOL Visual 2.3: promotor en flecha quebrada, sitio de entrada del ribosoma, pentágono de CDS, terminador, operador y origen de replicación.</span>
+                </p>
+              </li>
+              <li>
+                <h3>
+                  synbio.lock
+                  <span class="badge badge-main">
+                    <span class="en">In main (Unreleased)</span>
+                    <span class="es">En main (sin publicar)</span>
+                  </span>
+                </h3>
+                <p>
+                  <span class="en">A design lockfile. The build signature is the SHA-256 of a canonical payload: the compiled design, engine version and parameters, the stochastic seed, and the accession, version, and sequence hash of each referenced record. <code>E-REPRO</code> withholds an SBOL3 or GenBank file. <code>W-REPRO</code> still writes the file and adds a diff.</span>
+                  <span class="es">Un archivo de bloqueo del diseño. La firma de construcción es el SHA-256 de una carga canónica: el diseño compilado, la versión y los parámetros del motor, la semilla estocástica, y la accesión, la versión y el hash de secuencia de cada registro citado. <code>E-REPRO</code> retiene un archivo SBOL3 o GenBank. <code>W-REPRO</code> escribe el archivo y añade un diff.</span>
+                </p>
+              </li>
+              <li>
+                <h3>
+                  W-EVO
+                  <span class="badge badge-main">
+                    <span class="en">In main (Unreleased)</span>
+                    <span class="es">En main (sin publicar)</span>
+                  </span>
+                </h3>
+                <p>
+                  <span class="en">An evolutionary generation budget. It reports the generations until a construct is half functional, set against the generations a protocol spends on preculture, dilution, and scale-up. <code>W-EVO</code> names a hotspot that holds at least 25% of the mutation offer. <code>E-EVO</code> means one uninterrupted stretch of that protocol is longer than the half-life.</span>
+                  <span class="es">Un presupuesto de generaciones evolutivas. Informa de las generaciones hasta que un constructo queda a la mitad de funcional, frente a las generaciones que un protocolo dedica a precultivo, diluciones y escalado. <code>W-EVO</code> señala un punto caliente que concentra al menos el 25% de la oferta de mutación. <code>E-EVO</code> significa que un tramo ininterrumpido de ese protocolo es más largo que la semivida.</span>
+                </p>
+              </li>
+              <li>
+                <h3>
+                  <span class="en">Codon harmonization</span>
+                  <span class="es">Armonización de codones</span>
+                  <span class="badge badge-main">
+                    <span class="en">In main (Unreleased)</span>
+                    <span class="es">En main (sin publicar)</span>
+                  </span>
+                </h3>
+                <p>
+                  <span class="en">When an origin organism and a host are declared, each codon of a CDS is scored with Sharp and Li relative adaptiveness on the Kazusa tables already in the source. <code>W-HARMON-LOST</code> is a rare source codon that is common in the host. <code>W-HARMON-NEW</code> is a common source codon that is rare in the host. The CDS is not rewritten.</span>
+                  <span class="es">Cuando se declaran un organismo de origen y un huésped, cada codón de un CDS se puntúa con la adaptabilidad relativa de Sharp y Li sobre las tablas de Kazusa que ya están en el código. <code>W-HARMON-LOST</code> es un codón raro en el origen que es frecuente en el huésped. <code>W-HARMON-NEW</code> es un codón frecuente en el origen que es raro en el huésped. El CDS no se reescribe.</span>
+                </p>
+              </li>
+              <li>
+                <h3>
+                  <span class="en">Transcriptional interference</span>
+                  <span class="es">Interferencia transcripcional</span>
+                  <span class="badge badge-main">
+                    <span class="en">In main (Unreleased)</span>
+                    <span class="es">En main (sin publicar)</span>
+                  </span>
+                </h3>
+                <p>
+                  <span class="en">Warns about read-through along a tandem on the same strand, convergent units that face each other without a bidirectional terminator, and divergent promoters sitting head to head. Leakage fractions for known terminators come from the iGEM registry table in the source, and the message says that table is an estimate, not a measurement.</span>
+                  <span class="es">Avisa de la lectura a través de un tándem en la misma hebra, de unidades convergentes que se enfrentan sin un terminador bidireccional, y de promotores divergentes colocados cabeza con cabeza. Las fracciones de fuga de terminadores conocidos salen de la tabla del registro iGEM en el código, y el mensaje dice que esa tabla es una estimación, no una medida.</span>
+                </p>
+              </li>
+              <li>
+                <h3>
+                  <span class="en">Dam/Dcm methylation sensitivity</span>
+                  <span class="es">Sensibilidad a la metilación Dam/Dcm</span>
+                  <span class="badge badge-main">
+                    <span class="en">In main (Unreleased)</span>
+                    <span class="es">En main (sin publicar)</span>
+                  </span>
+                </h3>
+                <p>
+                  <span class="en">Flags restriction sites blocked by Dam (GATC) or Dcm (CCWGG) methylation in a declared <em>E. coli</em> host, including overlaps such as XbaI in <code>TCTAGATC</code>. <code>W-METH-DPNI</code> flags DpnI, which cuts only Dam-methylated GATC, when the host does not methylate. Yeast and the other non-methylating hosts in the repository are not warned. The rules cite NEB or REBASE. Sequences are not rewritten.</span>
+                  <span class="es">Marca sitios de restricción bloqueados por la metilación Dam (GATC) o Dcm (CCWGG) en un huésped <em>E. coli</em> declarado, incluidos solapamientos como XbaI en <code>TCTAGATC</code>. <code>W-METH-DPNI</code> marca DpnI, que solo corta GATC metilado por Dam, cuando el huésped no metila. La levadura y el resto de huéspedes no metilantes del repositorio no reciben aviso. Las reglas citan NEB o REBASE. Las secuencias no se reescriben.</span>
+                </p>
+              </li>
+              <li>
+                <h3>
+                  <span class="en">σ70 promoter geometry</span>
+                  <span class="es">Geometría del promotor σ70</span>
+                  <span class="badge badge-main">
+                    <span class="en">In main (Unreleased)</span>
+                    <span class="es">En main (sin publicar)</span>
+                  </span>
+                </h3>
+                <p>
+                  <span class="en">For a sequence inside a promoter block, the diagnostic measures the spacer between the −35 (TTGACA) and −10 (TATAAT) hexamers. In a declared <em>E. coli</em> host, spacers of 12–14 or 20–23 bp are <code>W-SIGMA-SPACER</code>; 15 and 19 bp are <code>I-SIGMA-SPACER</code>; 16, 17, and 18 bp are unmarked. It does not predict an expression fold-change and does not rewrite the sequence. The windows follow Klein et al. (2021) and Harley and Reynolds (1987).</span>
+                  <span class="es">Para una secuencia dentro de un bloque promotor, el diagnóstico mide el espaciador entre los hexámeros −35 (TTGACA) y −10 (TATAAT). En un huésped <em>E. coli</em> declarado, los espaciadores de 12–14 o de 20–23 bp son <code>W-SIGMA-SPACER</code>; 15 y 19 bp son <code>I-SIGMA-SPACER</code>; 16, 17 y 18 bp no llevan marca. No predice un factor de expresión y no reescribe la secuencia. Las ventanas siguen a Klein et al. (2021) y a Harley y Reynolds (1987).</span>
+                </p>
+              </li>
+            </ul>
+            <p class="also">
+              <span class="en">Also on <code>main</code>, and also absent from the v1.1.0 installer: absolute-unit calibration, a synthesis partition planner, fragment order sheets, a per-fragment biosafety screen, a plate spatial-confounding audit, and assembly screening before the bench. None of these rewrite a sequence into a clearance.</span>
+              <span class="es">También en <code>main</code>, y también ausentes del instalador v1.1.0: calibración en unidades absolutas, un planificador de partición para síntesis, hojas de pedido de fragmentos, un cribado de bioseguridad por fragmento, una auditoría de confusión espacial en placa y un cribado de ensamblaje antes de la mesa. Ninguno convierte una secuencia en una autorización.</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section gallery" id="gallery">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="index">03 — <span class="en">Gallery</span><span class="es">Galería</span></p>
+          <h2>
+            <span class="en">The interface, without the browser around it.</span>
+            <span class="es">La interfaz, sin el navegador alrededor.</span>
+          </h2>
+          <p>
+            <span class="en">Select a figure to enlarge it. Counts drawn inside a panel are labels of that view. They are not download numbers, user counts, or laboratory results.</span>
+            <span class="es">Selecciona una figura para ampliarla. Las cifras dibujadas dentro de un panel son etiquetas de esa vista. No son descargas, usuarios ni resultados de laboratorio.</span>
+          </p>
+        </div>
+        <div class="plate-grid">
+          <figure class="plate">
+            <button type="button" class="shot" data-zoom>
+              <img src="./assets/ide.png" width="2100" height="1312" alt="SynBio Studio editor with a BioScript inverter, the explorer, and the lower control center.">
+            </button>
+            <figcaption class="caption">
+              <strong>Fig. 1</strong>
+              <span class="en">Editor. A BioScript inverter, the explorer, and the lower control center.</span>
+              <span class="es">Editor. Un inversor en BioScript, el explorador y el centro de control inferior.</span>
+            </figcaption>
+          </figure>
+          <figure class="plate">
+            <button type="button" class="shot" data-zoom>
+              <img src="./assets/live-map.png" width="1920" height="1023" alt="SynBio Studio Live Map with a branching diagram of a design and its variants.">
+            </button>
+            <figcaption class="caption">
+              <strong>Fig. 2</strong>
+              <span class="en">Live Map. A branching workbench for a design and its variants.</span>
+              <span class="es">Mapa en vivo. Un banco de ramas para un diseño y sus variantes.</span>
+            </figcaption>
+          </figure>
+          <figure class="plate">
+            <button type="button" class="shot" data-zoom>
+              <img src="./assets/atlas.png" width="1920" height="1023" alt="SynBio Studio Atlas investigator workbench. The interface marks the view as conceptual and says it does not authorize bench or field work.">
+            </button>
+            <figcaption class="caption">
+              <strong>Fig. 3</strong>
+              <span class="en">Atlas investigator workbench. The view itself says it is conceptual and does not authorize bench or field work.</span>
+              <span class="es">Banco de investigación del Atlas. La propia vista dice que es conceptual y que no autoriza trabajo de mesa ni de campo.</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section quick" id="quick-start">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="index">04 — <span class="en">Quick start</span><span class="es">Inicio rápido</span></p>
+          <h2>
+            <span class="en">Install v1.1.0, or build the source.</span>
+            <span class="es">Instala v1.1.0 o compila el código.</span>
+          </h2>
+          <p>
+            <span class="en">The snippet is <code>examples/repressilator/repressilator.bio</code>, copied from this repository. The <code>~&gt;</code> lines are repression, not DNA order.</span>
+            <span class="es">El fragmento es <code>examples/repressilator/repressilator.bio</code>, copiado de este repositorio. Las líneas <code>~&gt;</code> son represión, no el orden del ADN.</span>
+          </p>
+        </div>
+
+        <div class="split">
+          <div>
+            <h3>
+              <span class="en">Windows installer</span>
+              <span class="es">Instalador de Windows</span>
+            </h3>
+            <ol class="steps">
+              <li>
+                <div>
+                  <span class="en">Open the <a href="https://github.com/jorgegn29/Synbio-studio/releases/latest">latest GitHub release</a>. The current asset is <code>SynBio-Studio-1.1.0-Windows-x64-Setup.exe</code> (Inno Setup 6.7.0, 289,743,361 bytes, published 17 November 2026).</span>
+                  <span class="es">Abre la <a href="https://github.com/jorgegn29/Synbio-studio/releases/latest">última versión en GitHub</a>. El archivo actual es <code>SynBio-Studio-1.1.0-Windows-x64-Setup.exe</code> (Inno Setup 6.7.0, 289.743.361 bytes, publicado el 17 de noviembre de 2026).</span>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <span class="en">Check the SHA-256 if you verify downloads: <code>b5777836a49c4860b84362fcc12f996aa2cb3221bddc31fa670a007146180ea9</code>.</span>
+                  <span class="es">Comprueba el SHA-256 si verificas las descargas: <code>b5777836a49c4860b84362fcc12f996aa2cb3221bddc31fa670a007146180ea9</code>.</span>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <span class="en">Run the installer. The packaged application is Electron 28.3.3. GitHub Actions does not build this installer.</span>
+                  <span class="es">Ejecuta el instalador. La aplicación empaquetada es Electron 28.3.3. GitHub Actions no construye este instalador.</span>
+                </div>
+              </li>
+              <li>
+                <div>
+                  <span class="en">ProteinMPNN, if you use Protein Design Studio, needs your own Python with PyTorch and NumPy. Fold Studio’s ESMFold call uses the configured external service and does not run offline.</span>
+                  <span class="es">ProteinMPNN, si usas Protein Design Studio, necesita tu propio Python con PyTorch y NumPy. La llamada ESMFold de Fold Studio usa el servicio externo configurado y no funciona sin conexión.</span>
+                </div>
+              </li>
+            </ol>
+            <p class="note">
+              <span class="en">Release v1.0.3 stays archived. Its package contains application 1.0.0, without Fold Studio, Protein Design Studio, or Construct Forensics.</span>
+              <span class="es">La versión v1.0.3 permanece archivada. Su paquete contiene la aplicación 1.0.0, sin Fold Studio, Protein Design Studio ni Construct Forensics.</span>
+            </p>
+          </div>
+
+          <div class="code-card">
+            <div class="code-bar">
+              <span>examples/repressilator/repressilator.bio</span>
+              <button type="button" class="copy" data-copy="bioscript-raw">
+                <span class="en copy-idle">Copy</span>
+                <span class="es copy-idle">Copiar</span>
+                <span class="en copy-done">Copied</span>
+                <span class="es copy-done">Copiado</span>
+              </button>
+            </div>
+            <pre id="bioscript-raw" hidden>// Elowitz &amp; Leibler (2000) repressilator: a three-repressor ring.
+// lambda PR (pLambda) drives lacI, pLac drives tetR, pTet drives cI.
+// LacI represses pLac, TetR represses pTet, and cI represses pLambda.
+// The ~&gt; lines are repression, not DNA order.
+
+circuit Repressilator {
+    pLambda -&gt; B0034 -&gt; LacI -&gt; B0015
+    pLac -&gt; B0034 -&gt; TetR -&gt; B0015
+    pTet -&gt; B0034 -&gt; cI -&gt; B0015
+    LacI ~&gt; pLac
+    TetR ~&gt; pTet
+    cI ~&gt; pLambda
+}</pre>
+            <pre><code><span class="tok-comment">// Elowitz &amp; Leibler (2000) repressilator: a three-repressor ring.</span>
+<span class="tok-comment">// lambda PR (pLambda) drives lacI, pLac drives tetR, pTet drives cI.</span>
+<span class="tok-comment">// LacI represses pLac, TetR represses pTet, and cI represses pLambda.</span>
+<span class="tok-comment">// The ~&gt; lines are repression, not DNA order.</span>
+
+<span class="tok-key">circuit</span> <span class="tok-name">Repressilator</span> {
+    <span class="tok-part">pLambda</span> <span class="tok-op">-&gt;</span> <span class="tok-part">B0034</span> <span class="tok-op">-&gt;</span> <span class="tok-part">LacI</span> <span class="tok-op">-&gt;</span> <span class="tok-part">B0015</span>
+    <span class="tok-part">pLac</span> <span class="tok-op">-&gt;</span> <span class="tok-part">B0034</span> <span class="tok-op">-&gt;</span> <span class="tok-part">TetR</span> <span class="tok-op">-&gt;</span> <span class="tok-part">B0015</span>
+    <span class="tok-part">pTet</span> <span class="tok-op">-&gt;</span> <span class="tok-part">B0034</span> <span class="tok-op">-&gt;</span> <span class="tok-part">cI</span> <span class="tok-op">-&gt;</span> <span class="tok-part">B0015</span>
+    <span class="tok-part">LacI</span> <span class="tok-op">~&gt;</span> <span class="tok-part">pLac</span>
+    <span class="tok-part">TetR</span> <span class="tok-op">~&gt;</span> <span class="tok-part">pTet</span>
+    <span class="tok-part">cI</span> <span class="tok-op">~&gt;</span> <span class="tok-part">pLambda</span>
+}</code></pre>
+          </div>
+        </div>
+
+        <div class="source-block">
+          <h3>
+            <span class="en">From source, on Linux or macOS</span>
+            <span class="es">Desde el código, en Linux o macOS</span>
+          </h3>
+          <p class="note">
+            <span class="en">These commands build the Rust compiler, the TypeScript client, and the Python engine. They do not produce the Windows installer. Prerequisites: Git, Node.js 18 or newer, Rust 1.85 or newer via rustup, and Python 3.10 or newer.</span>
+            <span class="es">Estos comandos construyen el compilador en Rust, el cliente en TypeScript y el motor en Python. No producen el instalador de Windows. Requisitos: Git, Node.js 18 o posterior, Rust 1.85 o posterior con rustup, y Python 3.10 o posterior.</span>
+          </p>
+          <pre>git clone https://github.com/jorgegn29/Synbio-studio.git
+cd Synbio-studio
+npm ci
+cargo build --release --manifest-path server/Cargo.toml
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -U pip
+python -m pip install -e "./python-engine[dev]"</pre>
+          <p class="note">
+            <span class="en">Then, from the repository root, with the virtual environment active:</span>
+            <span class="es">Después, desde la raíz del repositorio, con el entorno virtual activo:</span>
+          </p>
+          <pre>./server/target/release/synbio-lsp --compile-full &lt; examples/hello-biology.bio
+python python-engine/server.py</pre>
+          <p class="note">
+            <span class="en">The Electron window is a separate command, documented in <a href="https://github.com/jorgegn29/Synbio-studio/blob/main/desktop/README.md">desktop/README.md</a>: <code>cd desktop &amp;&amp; npm ci &amp;&amp; npm start</code>. On Windows, the same source commands work in PowerShell when <code>python</code> is on <code>PATH</code> and the virtual environment is activated with <code>.\.venv\Scripts\Activate.ps1</code>. The root package version in the repository stays at 1.0.1. <code>desktop/package.json</code> is 1.1.0 because that is the application version inside the installer.</span>
+            <span class="es">La ventana de Electron es un comando aparte, documentado en <a href="https://github.com/jorgegn29/Synbio-studio/blob/main/desktop/README.md">desktop/README.md</a>: <code>cd desktop &amp;&amp; npm ci &amp;&amp; npm start</code>. En Windows, los mismos comandos de código funcionan en PowerShell si <code>python</code> está en <code>PATH</code> y el entorno virtual se activa con <code>.\.venv\Scripts\Activate.ps1</code>. La versión del paquete raíz en el repositorio sigue en 1.0.1. <code>desktop/package.json</code> es 1.1.0 porque esa es la versión de la aplicación dentro del instalador.</span>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section creator" id="creator">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="index">05 — <span class="en">Creator</span><span class="es">Autor</span></p>
+          <h2>
+            <span class="en">The person who maintains the repository.</span>
+            <span class="es">La persona que mantiene el repositorio.</span>
+          </h2>
+        </div>
+        <div class="profile">
+          <figure class="portrait">
+            <img src="./assets/jorge-portrait.jpg" width="1500" height="1500" alt="Portrait of Jorge Guillem Najarro.">
+            <figcaption class="caption">
+              <span class="en">Photo: José Marín. Los Locos de la IA, Valencia.</span>
+              <span class="es">Foto: José Marín. Los Locos de la IA, Valencia.</span>
+            </figcaption>
+          </figure>
+          <div class="bio">
+            <h3>Jorge Guillem Najarro</h3>
+            <p class="role">
+              <span class="en">Independent researcher and software developer · Catarroja, Valencia, Spain</span>
+              <span class="es">Investigador independiente y desarrollador de software · Catarroja, Valencia, España</span>
+            </p>
+            <p>
+              <span class="en">Jorge Guillem Najarro created SynBio Studio and maintains this repository. He reviews pull requests. The project has no other committers listed here and no institutional governance board.</span>
+              <span class="es">Jorge Guillem Najarro creó SynBio Studio y mantiene este repositorio. Revisa las pull requests. El proyecto no tiene aquí otros committers y no tiene un órgano de gobierno institucional.</span>
+            </p>
+            <p>
+              <span class="en">ORCID <a href="https://orcid.org/0009-0001-7272-2817">0009-0001-7272-2817</a>. The license is <a href="https://github.com/jorgegn29/Synbio-studio/blob/main/LICENSE">AGPL-3.0</a>. Cite the version you used. For the published v1.1.0 record: Guillem Najarro, J. (2026). SynBio Studio (v1.1.0). Zenodo. <a href="https://doi.org/10.5281/zenodo.24319986">https://doi.org/10.5281/zenodo.24319986</a>.</span>
+              <span class="es">ORCID <a href="https://orcid.org/0009-0001-7272-2817">0009-0001-7272-2817</a>. La licencia es <a href="https://github.com/jorgegn29/Synbio-studio/blob/main/LICENSE">AGPL-3.0</a>. Cita la versión que hayas usado. Para el registro publicado de v1.1.0: Guillem Najarro, J. (2026). SynBio Studio (v1.1.0). Zenodo. <a href="https://doi.org/10.5281/zenodo.24319986">https://doi.org/10.5281/zenodo.24319986</a>.</span>
+            </p>
+            <p>
+              <span class="en">Issues filed on GitHub are answered on a best-effort basis. There is one maintainer, and there is no promised turnaround.</span>
+              <span class="es">Las incidencias abiertas en GitHub se responden en la medida de lo posible. Hay un solo mantenedor y no hay un plazo comprometido.</span>
+            </p>
+          </div>
+        </div>
+        <figure class="speaking">
+          <img src="./assets/jorge-speaking.jpg" width="1500" height="844" alt="Jorge Guillem Najarro speaking to an audience at Los Locos de la IA in Valencia.">
+          <figcaption class="caption">
+            <span class="en">Speaking at Los Locos de la IA, Valencia. Photo: José Marín.</span>
+            <span class="es">Intervención en Los Locos de la IA, Valencia. Foto: José Marín.</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section contact" id="contact">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="index">06 — <span class="en">Contact</span><span class="es">Contacto</span></p>
+          <h2>
+            <span class="en">Try it, file an issue, or ask for a pilot.</span>
+            <span class="es">Pruébalo, abre una incidencia o pide un piloto.</span>
+          </h2>
+          <p>
+            <span class="en">Research groups, university labs, and biotech teams can install v1.1.0, read the source, and open a GitHub issue. A free tailored pilot is available in exchange for feedback: what helped, what failed, and what the design still needs.</span>
+            <span class="es">Los grupos de investigación, los laboratorios universitarios y los equipos de biotecnología pueden instalar v1.1.0, leer el código y abrir una incidencia en GitHub. Hay un piloto a medida, gratuito, a cambio de comentarios: qué sirvió, qué falló y qué le falta todavía al diseño.</span>
+          </p>
+        </div>
+        <div class="contact-grid">
+          <div class="contact-actions">
+            <a class="btn btn-primary" href="mailto:guillemjorge94@gmail.com?subject=SynBio%20Studio%20pilot">
+              <span class="en">Request a free pilot</span>
+              <span class="es">Pedir un piloto gratuito</span>
+            </a>
+            <a class="btn btn-line" href="https://github.com/jorgegn29/Synbio-studio/issues">
+              <span class="en">Open a GitHub issue</span>
+              <span class="es">Abrir una incidencia en GitHub</span>
+            </a>
+            <a class="btn btn-line" href="https://github.com/jorgegn29/Synbio-studio">
+              <span class="en">Repository</span>
+              <span class="es">Repositorio</span>
+            </a>
+          </div>
+          <div class="contact-card">
+            <h3>
+              <span class="en">Email</span>
+              <span class="es">Correo</span>
+            </h3>
+            <p><a href="mailto:guillemjorge94@gmail.com">guillemjorge94@gmail.com</a></p>
+            <h3 style="margin-top:1rem">GitHub</h3>
+            <p><a href="https://github.com/jorgegn29/Synbio-studio">github.com/jorgegn29/Synbio-studio</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <p class="cite">Guillem Najarro, J. (2026). SynBio Studio (v1.1.0). Zenodo. <a href="https://doi.org/10.5281/zenodo.24319986">https://doi.org/10.5281/zenodo.24319986</a></p>
+      <p>
+        <span class="en">Outputs of the compiler and the engine are computational. This repository does not report a laboratory validation, a clinical use, or a certification against biosafety regulations.</span>
+        <span class="es">Las salidas del compilador y del motor son de cálculo. Este repositorio no informa de una validación de laboratorio, de un uso clínico ni de una certificación frente a la normativa de bioseguridad.</span>
+      </p>
+      <p>
+        <a href="https://github.com/jorgegn29/Synbio-studio">GitHub</a>
+        ·
+        <a href="https://github.com/jorgegn29/Synbio-studio/releases/latest">
+          <span class="en">Release v1.1.0</span>
+          <span class="es">Versión v1.1.0</span>
+        </a>
+        ·
+        <a href="https://github.com/jorgegn29/Synbio-studio/blob/main/LICENSE">AGPL-3.0</a>
+        ·
+        <a href="https://orcid.org/0009-0001-7272-2817">ORCID</a>
+      </p>
+    </div>
+  </footer>
+
+  <dialog id="lightbox" aria-labelledby="lightbox-caption">
+    <img id="lightbox-img" alt="">
+    <div class="lightbox-bar">
+      <p id="lightbox-caption"></p>
+      <button type="button" class="copy" id="lightbox-close">
+        <span class="en">Close</span>
+        <span class="es">Cerrar</span>
+      </button>
+    </div>
+  </dialog>
+
+  <script src="./site.js"></script>
+</body>
+</html>
