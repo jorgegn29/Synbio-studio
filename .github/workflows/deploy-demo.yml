@@ -1,7 +1,4 @@
-# Builds the browser preview. GitHub Pages is the official site in
-# .github/workflows/pages.yml (website/). The public preview is the
-# Hugging Face Space, not this artifact.
-name: Build web demo
+name: Deploy Web Demo to GitHub Pages
 
 on:
   push:
@@ -17,9 +14,11 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: web-demo-build
+  group: pages
   cancel-in-progress: true
 
 jobs:
@@ -46,3 +45,20 @@ jobs:
         env:
           NODE_ENV: production
           NEXT_PUBLIC_BASE_PATH: /Synbio-studio
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web-demo/out
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
