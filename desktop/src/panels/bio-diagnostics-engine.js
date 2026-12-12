@@ -70,6 +70,12 @@
       or DpnI asked to cut DNA from a host that does not methylate GATC.
       No enzyme is named → the same sites are I-METH, not a digest error.
       No host → at most one I-METH; blocking warnings are not emitted.
+   ⑱ σ70 promoter geometry (W-SIGMA-SPACER / I-SIGMA-SPACER / I-SIGMA):
+      the spacer between the -35 and -10 hexamers of a promoter sequence.
+      16–18 bp is silent. 15 or 19 bp is info. Outside 15–19 bp is a
+      warning, only in a declared E. coli host. No host, or a host that
+      is not E. coli, is at most info. A promoter with no sequence is
+      skipped. The sequence is not rewritten.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1287,6 +1293,48 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function sigmaCore() {
+    if (typeof require === 'function') {
+      try { return require('./sigma70-promoter-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof Sigma70PromoterCore !== 'undefined') return Sigma70PromoterCore;
+    if (typeof globalThis !== 'undefined' && globalThis.Sigma70PromoterCore) return globalThis.Sigma70PromoterCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 18 — σ70 promoter geometry. Spacer between the -35 and -10
+     hexamers of a sequence inside a promoter block. A missing host, or
+     a host that is not E. coli, stays informational. No sequence, no
+     marker.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagSigma(code) {
+    const core = sigmaCore();
+    if (!core) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(code);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-SIGMA: ${error.message}`,
+        source: 'Sigma70',
+        code: 'I-SIGMA',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'Sigma70',
+      code: item.code,
+    }));
+  }
+
   function plateCore() {
     if (typeof require === 'function') {
       try { return require('./plate-doe-audit-core'); } catch (_) { /* classic browser script */ }
@@ -1494,6 +1542,9 @@ const BioDiagnostics = (function () {
     // Rule 17: Dam/Dcm methylation of restriction sites.
     markers.push(...diagMethyl(code));
 
+    // Rule 18: σ70 spacer between the -35 and -10 hexamers.
+    markers.push(...diagSigma(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1555,6 +1606,7 @@ const BioDiagnostics = (function () {
     diagHarmon,
     diagTx,
     diagMethyl,
+    diagSigma,
   };
 
 })();
