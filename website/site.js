@@ -80,6 +80,58 @@
     });
   }
 
+  var exampleButtons = Array.prototype.slice.call(document.querySelectorAll("[data-example]"));
+  function selectExample(id) {
+    exampleButtons.forEach(function (btn) {
+      var on = btn.getAttribute("data-example") === id;
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+      btn.tabIndex = on ? 0 : -1;
+    });
+    document.querySelectorAll("[data-example-panel]").forEach(function (panel) {
+      panel.hidden = panel.getAttribute("data-example-panel") !== id;
+    });
+  }
+  exampleButtons.forEach(function (btn, index) {
+    btn.addEventListener("click", function () {
+      selectExample(btn.getAttribute("data-example"));
+    });
+    btn.addEventListener("keydown", function (event) {
+      var next = null;
+      if (event.key === "ArrowRight") next = exampleButtons[(index + 1) % exampleButtons.length];
+      if (event.key === "ArrowLeft") {
+        next = exampleButtons[(index - 1 + exampleButtons.length) % exampleButtons.length];
+      }
+      if (next) {
+        event.preventDefault();
+        next.focus();
+        selectExample(next.getAttribute("data-example"));
+      }
+    });
+  });
+
+  function escapeHtml(text) {
+    return text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  document.querySelectorAll("[data-highlight]").forEach(function (view) {
+    var source = document.getElementById(view.getAttribute("data-highlight"));
+    if (!source) return;
+    var text = source.textContent.replace(/^\n/, "").replace(/\s+$/, "");
+    var html = text.split("\n").map(function (line) {
+      if (/^\s*\/\//.test(line)) return '<span class="tok-comment">' + escapeHtml(line) + "</span>";
+      var rendered = escapeHtml(line).replace(
+        /\b(circuit|chassis|promoter|rbs|gene|terminator|sequence|host|organism|biosafety|let|when|import|safe)\b/g,
+        '<span class="tok-key">$1</span>'
+      );
+      rendered = rendered.replace(/(-&gt;|~&gt;)/g, '<span class="tok-op">$1</span>');
+      return rendered;
+    }).join("\n");
+    view.innerHTML = html;
+  });
+
   tabButtons.forEach(function (btn, index) {
     btn.addEventListener("click", function () {
       selectTab(btn);
