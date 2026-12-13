@@ -76,6 +76,15 @@
       warning, only in a declared E. coli host. No host, or a host that
       is not E. coli, is at most info. A promoter with no sequence is
       skipped. The sequence is not rewritten.
+   ⑲ Intrinsic terminator geometry (W-TERM-STEM / W-TERM-UTRACT / I-TERM):
+      a sequence inside a terminator block. A candidate hairpin uses the
+      Kingsford 2007 Table 1 filter. A complete 15 nt tail with 3 or fewer
+      T is W-TERM-UTRACT (Chen et al. 2013, synthetic library 1, TS ~ 1).
+      No such hairpin is W-TERM-STEM. Both are warnings, only in a declared
+      E. coli host, and neither predicts terminator strength. No host, a
+      short tail, or a literal that is not pure DNA is at most info. Yeast,
+      mammalian, and plant hosts stay silent. A terminator with no sequence
+      is skipped. The sequence is not rewritten.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1335,6 +1344,47 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function termCore() {
+    if (typeof require === 'function') {
+      try { return require('./intrinsic-terminator-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof IntrinsicTerminatorCore !== 'undefined') return IntrinsicTerminatorCore;
+    if (typeof globalThis !== 'undefined' && globalThis.IntrinsicTerminatorCore) return globalThis.IntrinsicTerminatorCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 19 — Intrinsic terminator geometry. Hairpin and U-tract of a
+     sequence inside a terminator block. A missing host, a short tail, or
+     a host that is not E. coli stays informational. No sequence, no marker.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagTerm(code) {
+    const core = termCore();
+    if (!core) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(code);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-TERM: ${error.message}`,
+        source: 'TermGeom',
+        code: 'I-TERM',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'TermGeom',
+      code: item.code,
+    }));
+  }
+
   function plateCore() {
     if (typeof require === 'function') {
       try { return require('./plate-doe-audit-core'); } catch (_) { /* classic browser script */ }
@@ -1545,6 +1595,9 @@ const BioDiagnostics = (function () {
     // Rule 18: σ70 spacer between the -35 and -10 hexamers.
     markers.push(...diagSigma(code));
 
+    // Rule 19: intrinsic terminator hairpin and U-tract.
+    markers.push(...diagTerm(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1607,6 +1660,7 @@ const BioDiagnostics = (function () {
     diagTx,
     diagMethyl,
     diagSigma,
+    diagTerm,
   };
 
 })();
