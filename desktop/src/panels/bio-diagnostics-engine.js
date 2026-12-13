@@ -85,6 +85,14 @@
       short tail, or a literal that is not pure DNA is at most info. Yeast,
       mammalian, and plant hosts stay silent. A terminator with no sequence
       is skipped. The sequence is not rewritten.
+   ⑳ Plasmid coexistence (E-COEX-INC / E-COEX-HOST / W-COEX-* / I-COEX*):
+      replicons and selection markers, not a sequence geometry scan.
+      Two plasmid blocks are a co-transformation. Origins in one plasmid
+      are one molecule, and only the origin that fits the declared host
+      is active. The same incompatibility group is an error. p15A with
+      ColE1 is not: Chang & Cohen 1978 measured compatibility. A pair of
+      different groups without that kind of experiment is info, not a
+      clearance. No loss rate is computed. The source is not rewritten.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1385,6 +1393,47 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function coexCore() {
+    if (typeof require === 'function') {
+      try { return require('./plasmid-coexistence-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof PlasmidCoexistenceCore !== 'undefined') return PlasmidCoexistenceCore;
+    if (typeof globalThis !== 'undefined' && globalThis.PlasmidCoexistenceCore) return globalThis.PlasmidCoexistenceCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 20 — Plasmid coexistence. Incompatibility group, host range,
+     and selection class of declared replicons. No origin and no marker
+     → no marker. A design with neither is left untouched.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagCoex(code) {
+    const core = coexCore();
+    if (!core) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(code);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-COEX: ${error.message}`,
+        source: 'PlasmidCoex',
+        code: 'I-COEX',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'PlasmidCoex',
+      code: item.code,
+    }));
+  }
+
   function plateCore() {
     if (typeof require === 'function') {
       try { return require('./plate-doe-audit-core'); } catch (_) { /* classic browser script */ }
@@ -1598,6 +1647,9 @@ const BioDiagnostics = (function () {
     // Rule 19: intrinsic terminator hairpin and U-tract.
     markers.push(...diagTerm(code));
 
+    // Rule 20: plasmid coexistence. Silent unless a replicon or marker is declared.
+    markers.push(...diagCoex(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1661,6 +1713,7 @@ const BioDiagnostics = (function () {
     diagMethyl,
     diagSigma,
     diagTerm,
+    diagCoex,
   };
 
 })();
