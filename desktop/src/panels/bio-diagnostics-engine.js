@@ -93,6 +93,12 @@
       ColE1 is not: Chang & Cohen 1978 measured compatibility. A pair of
       different groups without that kind of experiment is info, not a
       clearance. No loss rate is computed. The source is not rewritten.
+   ㉑ Library sampling budget (E-LIB-DEPTH / W-LIB-RARE / W-LIB-PLATE /
+      W-LIB-APPROX / I-LIB-STOP / I-LIB): expected coverage of a library
+      block versus the probability that every variant is present. Silent
+      unless a library block is opened. Not a sequence geometry scan.
+      Degenerate bases are an explicit equiprobable assumption. The
+      sequence is not rewritten.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1434,6 +1440,48 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function libCore() {
+    if (typeof require === 'function') {
+      try { return require('./library-sampling-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof LibrarySamplingCore !== 'undefined') return LibrarySamplingCore;
+    if (typeof globalThis !== 'undefined' && globalThis.LibrarySamplingCore) return globalThis.LibrarySamplingCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 21 — Library sampling budget. Expected coverage versus the
+     probability that every variant is present. Silent unless a library
+     block is opened. No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagLib(code) {
+    const core = libCore();
+    const text = String(code || '');
+    if (!core || !/^\s*library\b/m.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-LIB: ${error.message}`,
+        source: 'LibrarySample',
+        code: 'I-LIB',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'LibrarySample',
+      code: item.code,
+    }));
+  }
+
   function plateCore() {
     if (typeof require === 'function') {
       try { return require('./plate-doe-audit-core'); } catch (_) { /* classic browser script */ }
@@ -1650,6 +1698,9 @@ const BioDiagnostics = (function () {
     // Rule 20: plasmid coexistence. Silent unless a replicon or marker is declared.
     markers.push(...diagCoex(code));
 
+    // Rule 21: library sampling budget. Silent unless a library block is opened.
+    markers.push(...diagLib(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1714,6 +1765,7 @@ const BioDiagnostics = (function () {
     diagSigma,
     diagTerm,
     diagCoex,
+    diagLib,
   };
 
 })();
