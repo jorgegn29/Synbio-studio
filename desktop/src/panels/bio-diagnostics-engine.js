@@ -99,6 +99,13 @@
       unless a library block is opened. Not a sequence geometry scan.
       Degenerate bases are an explicit equiprobable assumption. The
       sequence is not rewritten.
+   ㉒ Induction state (E-IND-T7 / E-IND-SIGNAL / W-IND-* / I-IND-*):
+      promoters against the host genotype, the carbon source, and the
+      inducer. Not a sequence geometry scan. Silent unless a strain,
+      genotype, medium, inducer, dose, induction block, or a T7 promoter
+      with a declared host is present. A written dose is not compared
+      with a threshold. The sequence is not rewritten. Promoter token
+      pT7 in a rule-5 organism that is not BL21 stays on rule 5.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1482,6 +1489,48 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function inductCore() {
+    if (typeof require === 'function') {
+      try { return require('./induction-logic-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof InductionLogicCore !== 'undefined') return InductionLogicCore;
+    if (typeof globalThis !== 'undefined' && globalThis.InductionLogicCore) return globalThis.InductionLogicCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 22 — Induction state. Host genotype, carbon source, and inducer
+     against the declared promoters. Silent unless that context is written
+     or a T7 promoter has a declared host. No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagInduct(code) {
+    const core = inductCore();
+    const text = String(code || '');
+    if (!core || !/promoter|\binduction\b|\binducer\b|\bstrain\b|growth_medium|\bgenotype\b|\bpT7\b|\bpLac\b|\bpBAD\b|\bpTet\b|\bpGAL/i.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-IND: ${error.message}`,
+        source: 'InductionLogic',
+        code: 'I-IND',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'InductionLogic',
+      code: item.code,
+    }));
+  }
+
   function plateCore() {
     if (typeof require === 'function') {
       try { return require('./plate-doe-audit-core'); } catch (_) { /* classic browser script */ }
@@ -1701,6 +1750,9 @@ const BioDiagnostics = (function () {
     // Rule 21: library sampling budget. Silent unless a library block is opened.
     markers.push(...diagLib(code));
 
+    // Rule 22: induction state. Silent unless strain, medium, inducer, or T7 context is declared.
+    markers.push(...diagInduct(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1766,6 +1818,7 @@ const BioDiagnostics = (function () {
     diagTerm,
     diagCoex,
     diagLib,
+    diagInduct,
   };
 
 })();
