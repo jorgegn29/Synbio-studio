@@ -1,0 +1,219 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const core = require('../src/panels/diagnostic-coverage-core.js');
+
+const CDS = 'ATGAAACGTAAACGTAAACGTAAACGTAAACGTAAATGATAA';
+
+function executedIds(report) {
+  return report.inventory.filter((row) => row.status === core.EXECUTED).map((row) => row.source).sort();
+}
+
+function row(report, source) {
+  return report.inventory.find((item) => item.source === source);
+}
+
+test('empty design is low coverage, warns, and names declarations', () => {
+  const report = core.evaluate('');
+  assert.ok(report.applicable > 0);
+  assert.ok(report.index < core.INDEX_MIN);
+  assert.equal(report.warn, true);
+  assert.match(report.warning, /W-COV/);
+  assert.match(report.summary, /Sin problemas en las \d+ comprobaciones ejecutadas; \d+ calladas\./);
+  assert.ok(report.declarations.length > 0);
+  report.declarations.forEach((item) => {
+    assert.equal(typeof item.field, 'string');
+    assert.equal(typeof item.literal, 'string');
+    assert.equal(typeof item.where, 'string');
+    assert.ok(item.literal.includes(item.field) || item.field === 'sequence' || item.field === 'synbio.lock');
+    assert.ok(Array.isArray(item.unlocks));
+    assert.ok(item.unlocks.length > 0);
+  });
+  assert.equal(report.inventory.some((item) => item.status === core.MISSING && item.missingField), true);
+});
+
+test('yeast design marks bacterial rules not applicable and does not charge them', () => {
+  const report = core.evaluate([
+    'circuit Yeast {',
+    '  organism: S_cerevisiae',
+    '  promoter: pGAL1',
+    '  gene: ADE2',
+    '}',
+  ].join('\n'));
+  ['Sigma70', 'TermGeom', 'MethylSens'].forEach((source) => {
+    const item = row(report, source);
+    assert.equal(item.status, core.NOT_HOST);
+    assert.equal(item.risk, 0);
+    assert.match(item.reason, /S_cerevisiae/);
+    assert.match(item.reason, /levadura/);
+  });
+  const charged = report.inventory.filter((item) => item.source === 'Sigma70' || item.source === 'TermGeom' || item.source === 'MethylSens');
+  assert.equal(charged.every((item) => item.status === core.NOT_HOST), true);
+  assert.equal(report.applicable, report.inventory.length - charged.length);
+  assert.equal(report.notApplicable, charged.length);
+  const riskWithout = report.inventory
+    .filter((item) => !charged.some((skip) => skip.source === item.source))
+    .reduce((sum, item) => sum + item.risk, 0);
+  assert.equal(report.risk, riskWithout);
+});
+
+test('a declared field raises coverage exactly for the rules it promises', () => {
+  const source = [
+    'circuit Gap {',
+    '  organism: E_coli',
+    '  promoter: pTet',
+    '  gene: gfp',
+    '  sequence gfp = "' + CDS + '"',
+    '  enzyme: EcoRI',
+    '}',
+  ].join('\n');
+  const report = core.evaluate(source);
+  const pick = report.declarations.find((item) => item.unlocks.length);
+  assert.ok(pick);
+  const next = core.evaluate(core.insertDeclaration(source, pick));
+  const before = new Set(executedIds(report));
+  const gained = executedIds(next).filter((id) => !before.has(id)).sort();
+  assert.deepEqual(gained, pick.unlocks.slice().sort());
+  assert.equal(next.executed, report.executed + pick.unlocks.length);
+  assert.ok(next.index > report.index);
+});
+
+test('a complete declared design stays under the warning and covers every applicable rule', () => {
+  const source = [
+    'circuit Complete {',
+    '  organism: E_coli',
+    '  origin_organism: B_subtilis',
+    '  inducer: IPTG',
+    '  strain: BL21',
+    '  copy_number: 20',
+    '  promoter: pTet',
+    '  rbs: B0034',
+    '  gene: gfp',
+    '  terminator: B0015',
+    '  sequence gfp = "' + CDS + '"',
+    '  overlap: "ATGCATGCATGCATGCATGCATGC"',
+    '  origin: pUC',
+    '  marker: AmpR',
+    '  promoter pTet {',
+    '    sequence: "TTGACATTTTATATTTTTACATATAAT"',
+    '  }',
+    '  terminator tCov {',
+    '    sequence: "AAAAACCCCCGGGGGTTTTTT"',
+    '  }',
+    '  assembly { enzyme: EcoRI }',
+    '  synthesis { }',
+    '  doe { }',
+    '  evo { }',
+    '  library { scheme: NNK }',
+    '  readout { reporter: sfGFP }',
+    '  passport gfp { host: E_coli }',
+    '  bench { }',
+    '  synbio.lock',
+    '}',
+  ].join('\n');
+  const report = core.evaluate(source);
+  const quiet = report.inventory.filter((item) => item.status !== core.EXECUTED);
+  assert.deepEqual(quiet, []);
+  assert.equal(report.executed, report.applicable);
+  assert.equal(report.index, 1);
+  assert.equal(report.warn, false);
+  assert.equal(report.warning, '');
+  assert.match(report.info, /I-COV/);
+  assert.doesNotMatch(report.info, /W-COV/);
+});
+
+test('the coverage seal is deterministic', () => {
+  const source = 'circuit Seal {\n  organism: E_coli\n  promoter: pTet\n}\n';
+  const first = core.evaluate(source);
+  const second = core.evaluate(source);
+  assert.equal(first.seal, second.seal);
+  assert.equal(first.seal, core.evaluate(source, { suggest: false }).seal);
+  assert.equal(core.seal(first), first.seal);
+  assert.match(first.seal, /^coverage@1:/);
+  assert.equal(first.seal, core.seal(core.evaluate(source)));
+});
+
+test('missing or odd input degrades to a report', () => {
+  [null, undefined, 0, 4.2, {}, [], true].forEach((input) => {
+    const box = Object.freeze({ nested: Object.freeze({ lock: 'synbio.lock' }) });
+    const report = input === null ? core.evaluate(input) : core.evaluate(input);
+    assert.equal(typeof report.index, 'number');
+    assert.ok(report.inventory.length >= 20);
+    assert.equal(Number.isFinite(report.index), true);
+    assert.doesNotThrow(() => core.evaluate(box));
+    assert.deepEqual(box, { nested: { lock: 'synbio.lock' } });
+  });
+});
+
+test('the module does not fetch, does not mark examples or parts, and does not write a lock', () => {
+  const file = fs.readFileSync(path.join(__dirname, '../src/panels/diagnostic-coverage-core.js'), 'utf8');
+  assert.equal(/fetch\s*\(/.test(file), false);
+  assert.equal(file.includes('parts.json'), false);
+  assert.equal(file.includes('examples/'), false);
+  assert.equal(/writeFile|appendFile|createWriteStream|fs\./.test(file), false);
+});
+
+test('diagnostics rule emits W-COV and I-COV without replacing other sources', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const empty = 'circuit Empty {\n  gene: gfp\n}\n';
+  const markers = diag.runDiagnostics(empty);
+  assert.equal(markers.some((item) => item.source === 'DiagCoverage' && item.code === 'W-COV'), true);
+  assert.equal(markers.some((item) => item.source === 'DiagCoverage' && item.code === 'I-COV'), true);
+  const covered = [
+    'circuit Complete {',
+    '  organism: E_coli',
+    '  origin_organism: B_subtilis',
+    '  inducer: IPTG',
+    '  copy_number: 20',
+    '  promoter: pTet',
+    '  rbs: B0034',
+    '  gene: gfp',
+    '  terminator: B0015',
+    '  sequence gfp = "' + CDS + '"',
+    '  overlap: "ATGCATGCATGCATGCATGCATGC"',
+    '  origin: pUC',
+    '  marker: AmpR',
+    '  promoter pTet { sequence: "TTGACATTTTATATTTTTACATATAAT" }',
+    '  terminator tCov { sequence: "AAAAACCCCCGGGGGTTTTTT" }',
+    '  assembly { enzyme: EcoRI }',
+    '  synthesis { }',
+    '  doe { }',
+    '  evo { }',
+    '  library { scheme: NNK }',
+    '  readout { reporter: sfGFP }',
+    '  passport gfp { host: E_coli }',
+    '  bench { }',
+    '  synbio.lock',
+    '}',
+  ].join('\n');
+  const full = diag.runDiagnostics(covered);
+  assert.equal(full.some((item) => item.code === 'W-COV'), false);
+  assert.equal(full.some((item) => item.source === 'DiagCoverage' && item.code === 'I-COV'), true);
+  assert.equal(full.some((item) => item.source === 'CompatDiag' || item.source === 'SynthDiag' || item.source === 'SizeDiag'), true);
+});
+
+test('DBTL trailer and lock signature take the seal only when the caller passes it', () => {
+  const dbtl = require('../src/panels/dbtl-git-core.js');
+  const repro = require('../src/panels/repro-lockfile-core.js');
+  const report = core.evaluate('circuit Seal {\n  organism: E_coli\n  promoter: pTet\n}\n');
+  const withSeal = dbtl.buildCommitMessage({ phase: 'design', context: { circuit: 'demo', coverage: report.seal } });
+  assert.match(withSeal.full, new RegExp('DBTL-Coverage: ' + report.seal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.equal(dbtl.parseDbtlTrailers(withSeal.full).coverage, report.seal);
+  const plain = dbtl.buildCommitMessage({ phase: 'design', context: { circuit: 'demo' } });
+  assert.equal(plain.full.includes('DBTL-Coverage'), false);
+
+  const base = { design: { name: 'demo', parts: [{ id: 'gfp', role: 'cds', sequence: 'ATGAAA' }] } };
+  const locked = repro.createLock(base);
+  const again = repro.createLock(base);
+  assert.equal(locked.signature, again.signature);
+  assert.equal(locked.payload.coverage, undefined);
+  const sealed = repro.createLock(Object.assign({}, base, { coverage: report.seal }));
+  assert.equal(sealed.payload.coverage, report.seal);
+  assert.notEqual(sealed.signature, locked.signature);
+  const fromLine = repro.environmentFromSource('coverage ' + report.seal + '\n');
+  assert.equal(fromLine.coverage, report.seal);
+});

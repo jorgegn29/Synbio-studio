@@ -729,7 +729,9 @@
           ${statHTML('Warnings', ctx.problemCounts.warnings)}
           ${statHTML('Info', ctx.problemCounts.info)}
           ${statHTML('Estado', ctx.problemCounts.errors ? 'stop' : ctx.problemCounts.warnings ? 'review' : ctx.snapshot ? 'go' : 'setup')}
+          ${ctx.snapshot?.coverage ? statHTML('Cobertura', `${ctx.snapshot.coverage.executed}/${ctx.snapshot.coverage.applicable}`) : ''}
         </div>
+        ${ctx.snapshot?.coverage?.summary ? `<p style="margin:8px 0 0;font-size:12px;color:#8b949e;">${esc(ctx.snapshot.coverage.summary)}</p>` : ''}
         <div class="bpw-status-line">GC, repeticiones, host, BSL, semantica y diagnosticos LSP se tratan aqui como criterio go/no-go.</div>
         <div class="bpw-card-actions">
           <button class="bpw-btn primary" data-bpw-action="first-problem">Primer hallazgo</button>

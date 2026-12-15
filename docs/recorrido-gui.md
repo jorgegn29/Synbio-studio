@@ -65,11 +65,13 @@ El mismo icono de la barra de actividad vuelve al editor. Alterna la vista.
 
 La pestaña inferior **PROBLEMS** es `data-tab="problems"`. El panel es `pane-problems`.
 
-Para este archivo, `BioDiagnostics.runDiagnostics` no emite ningún marcador. pLac y pTet están en la tabla de promotores como promotores de gramnegativos, y `organism: E_coli` es esa clase. pLambda no está en la tabla, así que la regla no lo puntúa. No hay ADN entre comillas de 40 bp o más, así que la regla de GC de síntesis no corre.
+Para este archivo, toda source distinta de la cobertura sigue sin marcador. pLac y pTet están en la tabla de promotores como promotores de gramnegativos, y `organism: E_coli` es esa clase. pLambda no está en la tabla, así que la regla 5 no lo puntúa. No hay ADN entre comillas de 40 bp o más, así que la regla de GC de síntesis no corre. El tamaño del plásmido, la compatibilidad del promotor y la interferencia transcripcional sí corren. El resto queda callado.
 
-El panel muestra entonces el nombre del archivo, `0 hallazgos`, `0 errores`, `0 warnings`, y esta línea:
+`BioDiagnostics.runDiagnostics` devuelve entonces dos marcadores de cobertura, `W-COV` e `I-COV`, source `DiagCoverage`. La cabecera no es un pase en blanco. Lee:
 
-`✓ No se detectan problemas en el borrador actual. Sigue escribiendo para mantener los paneles sincronizados.`
+`Sin problemas en las 3 comprobaciones ejecutadas; 19 calladas.`
+
+La lista muestra ese aviso y esa nota. Un buffer vacío, sin ningún marcador, usa la misma frase y después `Sigue escribiendo para mantener los paneles sincronizados.`
 
 Mientras responde un servidor de lenguaje, la misma cabecera puede leer `Validacion LSP en curso` y luego `Diagnosticos sincronizados`. Un mensaje de compilador en esa lista viene de `synbio-lsp`. Las reglas biológicas de arriba son aparte. **Simulación → Compilar Circuito** (Ctrl+Shift+B o Cmd+Shift+B) ejecuta el pipeline de Rust cuando el puente Electron está conectado, y la vista previa interna cuando no lo está.
 

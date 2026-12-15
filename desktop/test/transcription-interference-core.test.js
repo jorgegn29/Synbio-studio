@@ -346,7 +346,7 @@ test('repo examples that already terminate with B0015 do not raise a false warni
   assert.deepEqual(core.evaluateSource(guide).diagnostics, []);
 
   const diag = require('../src/panels/bio-diagnostics-engine.js');
-  assert.deepEqual(diag.runDiagnostics(canvas), []);
+  assert.deepEqual(diag.runDiagnostics(canvas).filter((item) => item.source !== 'DiagCoverage'), []);
   const weak = src([
     'circuit Weak {',
     '  promoter: pA',

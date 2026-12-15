@@ -391,7 +391,7 @@ test('diagnostics rule 22 publishes BL21 without DE3 and stays silent on the can
   assert.equal(ownedMarkers.some((item) => item.code === 'E-IND-T7'), false);
 
   const canvas = fs.readFileSync(path.join(__dirname, '../../examples/gui-repressilator/repressilator-canvas.bio'), 'utf8');
-  assert.deepEqual(diag.runDiagnostics(canvas), []);
+  assert.deepEqual(diag.runDiagnostics(canvas).filter((item) => item.source !== 'DiagCoverage'), []);
 
   const html = fs.readFileSync(path.join(__dirname, '../src/index.html'), 'utf8');
   const coreAt = html.indexOf('panels/induction-logic-core.js');

@@ -203,6 +203,8 @@
     if (fragScreen) payload.fragScreen = fragScreen;
     const evoBudget = evoBudgetToken(source);
     if (evoBudget) payload.evoBudget = evoBudget;
+    const coverage = coverageToken(source);
+    if (coverage) payload.coverage = coverage;
     const calibration = calibrationOf(source);
     if (calibration) payload.calibration = calibration;
     return payload;
@@ -292,6 +294,15 @@
     const mod = loadModule('evo-stability-core.js', 'EvoStabilityCore');
     if (mod && typeof mod.versionToken === 'function') return mod.versionToken(source.evoBudget);
     if (source.evoBudget.versionToken) return text(source.evoBudget.versionToken);
+    return null;
+  }
+
+  function coverageToken(source) {
+    if (!source || source.coverage == null || source.coverage === '') return null;
+    if (typeof source.coverage === 'string') return text(source.coverage);
+    if (source.coverage.seal) return text(source.coverage.seal);
+    const mod = loadModule('diagnostic-coverage-core.js', 'DiagnosticCoverageCore');
+    if (mod && typeof mod.seal === 'function') return mod.seal(source.coverage);
     return null;
   }
 
@@ -445,6 +456,13 @@
         `Evolutionary budget changed from ${locked.evoBudget} to ${nowEvoBudget}.`,
       ));
     }
+    const nowCoverage = coverageToken(now);
+    if (locked.coverage && nowCoverage && locked.coverage !== nowCoverage) {
+      diagnostics.push(diagnostic(
+        'W-REPRO', 'warning', 'coverage', now.coverageLine,
+        `Diagnostic coverage changed from ${locked.coverage} to ${nowCoverage}.`,
+      ));
+    }
     if (now.calibration) {
       const currentCal = calibrationOf(now);
       if (!locked.calibration) {
@@ -582,6 +600,7 @@
       const plateAudit = line.match(/^\s*plate_audit\s+(plate-audit@\S+)\s*$/i);
       const fragScreen = line.match(/^\s*frag_screen\s+(fragment-screen@\S+)\s*$/i);
       const evoBudget = line.match(/^\s*evo_budget\s+(evo-budget@\S+)\s*$/i);
+      const coverageLine = line.match(/^\s*coverage\s+(coverage@\S+)\s*$/i);
       const calibrationLine = line.match(/^\s*calibration\s+(\S+)\s+(\S+)\s*$/i);
       if (sequence) {
         sawSequence = true;
@@ -616,6 +635,9 @@
       } else if (evoBudget) {
         out.evoBudget = evoBudget[1];
         out.evoBudgetLine = i + 1;
+      } else if (coverageLine) {
+        out.coverage = coverageLine[1];
+        out.coverageLine = i + 1;
       } else if (calibrationLine) {
         out.calibration = out.calibration || {};
         const field = calibrationLine[1];
@@ -789,6 +811,11 @@
     const currentEvoBudget = evoBudgetToken(now);
     if (lockedEvoBudget && currentEvoBudget && lockedEvoBudget !== currentEvoBudget) {
       lines.push(diffLine('input', 'evo-budget', `Evolutionary budget: ${lockedEvoBudget} -> ${currentEvoBudget}.`));
+    }
+    const lockedCoverage = locked.coverage || null;
+    const currentCoverage = coverageToken(now);
+    if (lockedCoverage && currentCoverage && lockedCoverage !== currentCoverage) {
+      lines.push(diffLine('input', 'coverage', `Diagnostic coverage: ${lockedCoverage} -> ${currentCoverage}.`));
     }
     if (now.calibration && locked.calibration) {
       const currentCal = calibrationOf(now);

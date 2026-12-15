@@ -1,0 +1,796 @@
+/* Diagnostic coverage.
+   Silence in the diagnostics engine is not a pass. This module inventories
+   each existing source and says whether it ran, stayed quiet because a
+   field was never declared, does not apply to the declared host, or had
+   nothing it could score. It does not re-run those rules, does not rewrite
+   a sequence, and does not write synbio.lock. It is not a lab validation. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.DiagnosticCoverageCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const VERSION = 1;
+  const INDEX_MIN = 0.8;
+  const EXECUTED = 'EJECUTADA';
+  const MISSING = 'SILENCIADA POR FALTA DE DECLARACIÓN';
+  const NOT_HOST = 'NO APLICABLE AL HUÉSPED';
+  const NO_DATA = 'SIN DATO EVALUABLE';
+  const HIGH = 3;
+  const MED = 2;
+  const LOW = 1;
+
+  const FALLBACK_ORGANISM_CLASS = {
+    E_coli: 'gram_neg',
+    'E. coli': 'gram_neg',
+    P_putida: 'gram_neg',
+    V_natriegens: 'gram_neg',
+    S_typhimurium: 'gram_neg',
+    B_subtilis: 'gram_pos',
+    C_glutamicum: 'gram_pos',
+    L_lactis: 'gram_pos',
+    S_cerevisiae: 'yeast',
+    P_pastoris: 'yeast',
+    CHO: 'mammalian',
+    HEK293: 'mammalian',
+    A_thaliana: 'plant',
+    N_benthamiana: 'plant',
+  };
+
+  const ENZYME_NAMES = ['EcoRI', 'EcoRV', 'BamHI', 'HindIII', 'XbaI', 'XhoI', 'SpeI', 'PstI', 'NdeI', 'NcoI', 'NotI', 'SalI', 'SacI', 'KpnI', 'BglII', 'BclI', 'MboI', 'DpnI', 'EcoRII', 'PspGI', 'ClaI', 'BsaI', 'BsmBI', 'BbsI', 'AarI'];
+  const INDUCIBLE = /^(pLac|lacUV5|pTac|pTrc|tac|trc|pT7|T7lac|pBAD|pBad|PBAD|pTet|pGAL\d*|GAL\d*|BBa_R0010|BBa_R0040)$/i;
+
+  function visibleSource(text) {
+    const src = String(text || '');
+    let out = '';
+    let i = 0;
+    let quote = null;
+    while (i < src.length) {
+      const ch = src[i];
+      const next = src[i + 1];
+      if (quote) {
+        out += ch;
+        if (ch === quote) quote = null;
+        i += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        out += ch;
+        i += 1;
+        continue;
+      }
+      if (ch === '/' && next === '/') {
+        while (i < src.length && src[i] !== '\n') {
+          out += ' ';
+          i += 1;
+        }
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        out += '  ';
+        i += 2;
+        while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) {
+          out += src[i] === '\n' ? '\n' : ' ';
+          i += 1;
+        }
+        if (i < src.length) {
+          out += '  ';
+          i += 2;
+        }
+        continue;
+      }
+      out += ch;
+      i += 1;
+    }
+    return out;
+  }
+
+  function organismTable(options) {
+    if (options && options.organismClass) return options.organismClass;
+    const globalEngine = typeof globalThis !== 'undefined' ? globalThis.BioDiagnostics : null;
+    if (globalEngine && globalEngine.ORGANISM_CLASS) return globalEngine.ORGANISM_CLASS;
+    try {
+      const engine = require('./bio-diagnostics-engine');
+      if (engine && engine.ORGANISM_CLASS) return engine.ORGANISM_CLASS;
+    } catch (_) { /* classic browser script, or the engine is still loading */ }
+    return FALLBACK_ORGANISM_CLASS;
+  }
+
+  function promoterTable(options) {
+    if (options && options.promoterCompat) return options.promoterCompat;
+    const globalEngine = typeof globalThis !== 'undefined' ? globalThis.BioDiagnostics : null;
+    if (globalEngine && globalEngine.PROMOTER_COMPAT) return globalEngine.PROMOTER_COMPAT;
+    try {
+      const engine = require('./bio-diagnostics-engine');
+      if (engine && engine.PROMOTER_COMPAT) return engine.PROMOTER_COMPAT;
+    } catch (_) { /* classic browser script */ }
+    return {};
+  }
+
+  function hostProfileFn() {
+    if (typeof HostCircuitCore !== 'undefined' && HostCircuitCore.profile) return HostCircuitCore.profile;
+    if (typeof globalThis !== 'undefined' && globalThis.HostCircuitCore && globalThis.HostCircuitCore.profile) {
+      return globalThis.HostCircuitCore.profile;
+    }
+    try {
+      const mod = require('./host-circuit-core');
+      if (mod && mod.profile) return mod.profile;
+    } catch (_) { /* classic browser script */ }
+    return null;
+  }
+
+  function foldToken(token) {
+    return String(token || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  }
+
+  function isEcoliToken(token, profile) {
+    if (profile && profile.ecoli) return true;
+    const folded = foldToken(token).toLowerCase().replace(/[._]+/g, ' ');
+    return /e\s*\.?\s*coli/.test(folded) || folded.includes('escherichia');
+  }
+
+  function classOf(token, table) {
+    const raw = String(token || '').trim();
+    if (!raw) return null;
+    if (table[raw]) return table[raw];
+    const key = raw.replace(/[." ]/g, '_');
+    return table[key] || null;
+  }
+
+  function hostKind(token, table, profileFn) {
+    const raw = String(token || '').trim();
+    let profile = null;
+    if (profileFn) {
+      try { profile = profileFn({ name: raw, category: '' }); } catch (_) { profile = null; }
+    }
+    const cls = classOf(raw, table);
+    const family = profile && profile.family;
+    if (cls === 'yeast' || family === 'yeast') return 'yeast';
+    if (cls === 'mammalian' || family === 'mammalian') return 'mammalian';
+    if (cls === 'plant' || family === 'plant') return 'plant';
+    if (isEcoliToken(raw, profile)) return 'ecoli';
+    if (cls === 'gram_neg' || cls === 'gram_pos' || family === 'bacteria') return 'bacteria';
+    return 'unknown';
+  }
+
+  function blockBodies(text, keyword) {
+    const lines = String(text || '').split('\n');
+    const bodies = [];
+    const head = new RegExp('^\\s*' + keyword + '\\b', 'i');
+    for (let i = 0; i < lines.length; i += 1) {
+      if (!head.test(lines[i])) continue;
+      let j = i;
+      let opened = lines[i].includes('{');
+      if (!opened && i + 1 < lines.length && lines[i + 1].includes('{')) {
+        j = i + 1;
+        opened = true;
+      }
+      if (!opened) continue;
+      let depth = 0;
+      let body = '';
+      for (; j < lines.length; j += 1) {
+        const line = lines[j];
+        body += line + '\n';
+        for (let c = 0; c < line.length; c += 1) {
+          if (line[c] === '{') depth += 1;
+          else if (line[c] === '}') depth -= 1;
+        }
+        if (depth <= 0) break;
+      }
+      bodies.push(body);
+      i = j;
+    }
+    return bodies;
+  }
+
+  function quotedDna(text) {
+    const found = [];
+    const re = /"([ACGTUacgtu]+)"/g;
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      found.push(match[1].toUpperCase().replace(/U/g, 'T'));
+    }
+    return found;
+  }
+
+  function hasKey(text, name) {
+    return new RegExp('^\\s*' + name + '\\s*:', 'im').test(text);
+  }
+
+  function fieldValue(text, name) {
+    const match = String(text || '').match(new RegExp('^\\s*' + name + '\\s*[:=]\\s*["\']?([^"\'\\n,}]+)', 'im'));
+    return match ? match[1].trim() : '';
+  }
+
+  function namesOf(text, keyword) {
+    const names = [];
+    const lineRe = new RegExp('^\\s*' + keyword + '\\s*:\\s*["\']?([A-Za-z0-9_.:-]+)', 'gim');
+    let match;
+    while ((match = lineRe.exec(text))) names.push(match[1]);
+    return names;
+  }
+
+  function parseFacts(raw, options) {
+    const text = visibleSource(typeof raw === 'string' ? raw : '');
+    const table = organismTable(options);
+    const promotersKnown = promoterTable(options);
+    const profile = hostProfileFn();
+    const hostTokens = [];
+    const hostRe = /^\s*(organism|host|codon_host)\s*[:=]\s*["']?([^"'\n,}]+)/gim;
+    let hostMatch;
+    while ((hostMatch = hostRe.exec(text))) {
+      hostTokens.push({ key: hostMatch[1].toLowerCase(), token: hostMatch[2].trim() });
+    }
+    const primary = hostTokens.find((item) => item.key === 'organism')
+      || hostTokens.find((item) => item.key === 'host')
+      || hostTokens[0]
+      || null;
+    const kind = primary ? hostKind(primary.token, table, profile) : 'unknown';
+    const dna = quotedDna(text);
+    const promoterBlocks = blockBodies(text, 'promoter');
+    const terminatorBlocks = blockBodies(text, 'terminator');
+    const promoterSeq = promoterBlocks.some((body) => quotedDna(body).length > 0);
+    const terminatorSeq = terminatorBlocks.some((body) => quotedDna(body).length > 0);
+    const promoters = namesOf(text, 'promoter');
+    promoterBlocks.forEach((body) => {
+      const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
+      if (named) promoters.push(named[1]);
+    });
+    const genes = namesOf(text, 'gene').concat(namesOf(text, 'cds'));
+    const rbs = namesOf(text, 'rbs');
+    const terminators = namesOf(text, 'terminator');
+    const copyRaw = fieldValue(text, 'copy_number');
+    const copyNumber = /^\d+$/.test(copyRaw) ? Number(copyRaw) : null;
+    const originName = fieldValue(text, 'origin_organism')
+      || fieldValue(text, 'source_organism')
+      || fieldValue(text, 'native_organism')
+      || fieldValue(text, 'codon_origin');
+    const sequenceBases = dna.reduce((sum, seq) => sum + seq.length, 0);
+    let estimated = 0;
+    if (copyNumber != null) {
+      if (copyNumber >= 300) estimated = 2700;
+      else if (copyNumber >= 15) estimated = 4400;
+      else if (copyNumber >= 3) estimated = 5500;
+      else estimated = 7500;
+    }
+    estimated += promoters.length * 100 + rbs.length * 30 + genes.length * 900 + terminators.length * 60 + sequenceBases;
+    const enzymeHit = ENZYME_NAMES.some((name) => new RegExp('\\b' + name + '\\b').test(text))
+      || /^\s*enzyme\s*:/im.test(text)
+      || /^\s*digest\b/im.test(text);
+    const siteHit = dna.some((seq) => /GAATTC|GGATCC|AAGCTT|TCTAGA|CTCGAG|GCGGCCGC|GATC|CC[AT]GG/.test(seq));
+    const knownPromoter = promoters.some((name) => Object.prototype.hasOwnProperty.call(promotersKnown, name));
+    const inducible = promoters.some((name) => INDUCIBLE.test(name)) || /\bpT7\b|\bpBAD\b|\bpLac\b|\bpTet\b|\bpGAL/i.test(text);
+    const t7 = promoters.some((name) => /^pT7$/i.test(name)) || /\bpT7\b/.test(text);
+    const inductionContext = /^\s*strain\s*:/im.test(text)
+      || /^\s*genotype\s*:/im.test(text)
+      || /^\s*(medium|growth_medium|carbon)\s*:/im.test(text)
+      || /^\s*inducer\s*:/im.test(text)
+      || /^\s*dose\s*:/im.test(text)
+      || /^\s*induction\b/im.test(text)
+      || (t7 && kind !== 'unknown');
+    return {
+      text,
+      kind,
+      hostToken: primary ? primary.token : '',
+      dna,
+      dnaLong: dna.some((seq) => seq.length >= 20),
+      dnaAny: dna.length > 0,
+      promoterSeq,
+      terminatorSeq,
+      promoters,
+      genes,
+      rbs,
+      terminators,
+      copyNumber,
+      estimated,
+      originName,
+      knownPromoter,
+      enzymeHit,
+      siteHit,
+      restriction: enzymeHit || siteHit,
+      cds: genes.length > 0 || dna.some((seq) => seq.length >= 30 && seq.length % 3 === 0 && seq.startsWith('ATG')),
+      inducible,
+      inductionContext,
+      overlap: /overlap\s*:\s*"([ACGTUacgtu]{6,})"/i.test(text),
+      passport: /^\s*(passport|context)\b/im.test(text),
+      bench: /^\s*(bench|plan)\s*\{/im.test(text),
+      lock: /(?:^|\n)[ \t]*synbio\.lock[ \t]*(?:\r?\n|$)/.test(text) || (text.trim().startsWith('{') && text.includes('"synbio.lock"')),
+      assembly: /^\s*assembly\s*\{/im.test(text),
+      synthesis: /^\s*synthesis\s*\{/im.test(text),
+      doe: /^\s*doe\s*\{/im.test(text),
+      evo: /^\s*evo\s*\{/im.test(text),
+      library: /^\s*library\b/im.test(text),
+      readout: /^\s*readout\b/im.test(text),
+      plasmid: /^\s*(origin|ori|replicon|rep_origin|marker|resistance|selection_marker|antibiotic)\s*:/im.test(text),
+      parts: promoters.length + genes.length + rbs.length + terminators.length,
+      arrow: /->/.test(text),
+    };
+  }
+
+  function eukaryotic(facts) {
+    return facts.kind === 'yeast' || facts.kind === 'mammalian' || facts.kind === 'plant';
+  }
+
+  function hostPhrase(facts) {
+    const label = facts.kind === 'yeast' ? 'levadura' : facts.kind === 'mammalian' ? 'mamífero' : 'planta';
+    return (facts.hostToken || label) + ' (' + label + ')';
+  }
+
+  function entry(source, rule, status, risk, extra) {
+    const info = extra || {};
+    return {
+      source,
+      rule,
+      status,
+      missingField: info.missingField || null,
+      where: info.where || null,
+      reason: info.reason || null,
+      risk: status === EXECUTED || status === NOT_HOST ? 0 : risk,
+    };
+  }
+
+  function bacterialGeometry(facts, source, rule, present, missingField, where, reasonNa) {
+    if (eukaryotic(facts)) {
+      return entry(source, rule, NOT_HOST, 0, { reason: reasonNa + ' no aplica a ' + hostPhrase(facts) + '.' });
+    }
+    if (present) return entry(source, rule, EXECUTED, 0, { reason: 'La secuencia declarada entra en la comprobación.' });
+    return entry(source, rule, MISSING, facts.promoters.length || facts.terminators.length ? MED : LOW, {
+      missingField,
+      where,
+      reason: 'Sin esa secuencia la regla no puntúa.',
+    });
+  }
+
+  function inventoryOf(facts) {
+    const heterologous = facts.cds && (!facts.originName || (facts.hostToken && facts.originName.toLowerCase() !== facts.hostToken.toLowerCase()));
+    const rows = [];
+
+    if (facts.dnaLong) rows.push(entry('SynthDiag', 1, EXECUTED, 0, { reason: 'Hay un literal de ADN de al menos 20 bp.' }));
+    else if (facts.dnaAny) rows.push(entry('SynthDiag', 1, NO_DATA, LOW, { reason: 'El literal de ADN tiene menos de 20 bp.' }));
+    else rows.push(entry('SynthDiag', 1, MISSING, facts.cds ? MED : LOW, {
+      missingField: 'sequence',
+      where: 'en el circuito, como `sequence: "..."` o `sequence nombre = "..."`.',
+      reason: 'GC y repeticiones solo corren sobre un literal de secuencia.',
+    }));
+
+    if (facts.overlap) rows.push(entry('GibsonDiag', 3, EXECUTED, 0, { reason: 'Hay un overlap entre comillas.' }));
+    else rows.push(entry('GibsonDiag', 3, MISSING, facts.assembly ? HIGH : LOW, {
+      missingField: 'overlap',
+      where: 'en el circuito, `overlap: "ATGC..."` de al menos 15 bp.',
+      reason: 'El Tm de Gibson solo corre si el overlap está escrito.',
+    }));
+
+    if (facts.estimated >= 500) rows.push(entry('SizeDiag', 4, EXECUTED, 0, { reason: 'El tamaño estimado llega al mínimo que la regla juzga.' }));
+    else if (facts.parts || facts.dnaAny || facts.copyNumber != null) {
+      rows.push(entry('SizeDiag', 4, NO_DATA, LOW, { reason: 'Hay partes o secuencia, y el estimado queda por debajo de 500 bp.' }));
+    } else {
+      rows.push(entry('SizeDiag', 4, MISSING, LOW, {
+        missingField: 'copy_number',
+        where: 'en el circuito, `copy_number: N`, o suficientes partes para estimar el plásmido.',
+        reason: 'Sin partes, sin secuencia y sin copy_number no hay tamaño que juzgar.',
+      }));
+    }
+
+    if (!facts.hostToken) {
+      rows.push(entry('CompatDiag', 5, MISSING, facts.promoters.length ? HIGH : LOW, {
+        missingField: 'organism',
+        where: 'en el circuito, `organism:`, `host:` o `codon_host:`.',
+        reason: 'La compatibilidad promotor–huésped no corre sin huésped.',
+      }));
+    } else if (facts.kind === 'unknown') {
+      rows.push(entry('CompatDiag', 5, NO_DATA, MED, { reason: 'El huésped no está en ORGANISM_CLASS ni en el perfil de host-circuit-core.' }));
+    } else if (!facts.promoters.length) {
+      rows.push(entry('CompatDiag', 5, MISSING, LOW, {
+        missingField: 'promoter',
+        where: 'en el circuito, `promoter: nombre`.',
+        reason: 'No hay un promotor que comparar con el huésped.',
+      }));
+    } else if (!facts.knownPromoter) {
+      rows.push(entry('CompatDiag', 5, NO_DATA, LOW, { reason: 'Ningún promotor declarado está en la tabla de la regla 5.' }));
+    } else {
+      rows.push(entry('CompatDiag', 5, EXECUTED, 0, { reason: 'Huésped clasificado y promotor de la tabla.' }));
+    }
+
+    rows.push(facts.passport
+      ? entry('ContextPassport', 6, EXECUTED, 0, { reason: 'Hay un bloque passport o context.' })
+      : entry('ContextPassport', 6, MISSING, LOW, {
+        missingField: 'passport',
+        where: 'un bloque `passport nombre { ... }` o `context { ... }`.',
+        reason: 'La regla 6 no abre sin ese bloque.',
+      }));
+
+    rows.push(facts.bench
+      ? entry('BenchLint', 7, EXECUTED, 0, { reason: 'Hay un bloque bench o plan.' })
+      : entry('BenchLint', 7, MISSING, LOW, {
+        missingField: 'bench',
+        where: 'un bloque `bench { ... }` o `plan { ... }`.',
+        reason: 'La factibilidad de banco no corre sin el banco declarado.',
+      }));
+
+    rows.push(facts.lock
+      ? entry('ReproLock', 8, EXECUTED, 0, { reason: 'El archivo lleva synbio.lock.' })
+      : entry('ReproLock', 8, MISSING, LOW, {
+        missingField: 'synbio.lock',
+        where: 'una línea `synbio.lock` seguida del JSON del candado.',
+        reason: 'La regla 8 no compara un candado que no está.',
+      }));
+
+    rows.push(facts.assembly
+      ? entry('AssemblyScreen', 9, EXECUTED, 0, { reason: 'Hay un bloque assembly.' })
+      : entry('AssemblyScreen', 9, MISSING, facts.restriction ? HIGH : LOW, {
+        missingField: 'assembly',
+        where: 'un bloque `assembly { ... }` con las enzimas o el plan de verificación.',
+        reason: 'El cribado de ensamblaje no corre sin ese bloque.',
+      }));
+
+    ['SynthPartition', 'FragmentOrder', 'FragScreen'].forEach((source, index) => {
+      const rule = index === 0 ? 10 : index === 1 ? 11 : 13;
+      rows.push(facts.synthesis
+        ? entry(source, rule, EXECUTED, 0, { reason: 'Hay un bloque synthesis.' })
+        : entry(source, rule, MISSING, facts.dnaLong || facts.cds ? MED : LOW, {
+          missingField: 'synthesis',
+          where: 'un bloque `synthesis { ... }`.',
+          reason: 'Partición, hoja de pedido y cribado de fragmento comparten ese bloque.',
+        }));
+    });
+
+    rows.push(facts.doe
+      ? entry('PlateDOE', 12, EXECUTED, 0, { reason: 'Hay un bloque doe.' })
+      : entry('PlateDOE', 12, MISSING, LOW, {
+        missingField: 'doe',
+        where: 'un bloque `doe { ... }` con el diseño de placa.',
+        reason: 'La auditoría de placa no corre sin ese bloque.',
+      }));
+
+    rows.push(facts.evo
+      ? entry('EvoStability', 14, EXECUTED, 0, { reason: 'Hay un bloque evo.' })
+      : entry('EvoStability', 14, MISSING, facts.dnaLong ? MED : LOW, {
+        missingField: 'evo',
+        where: 'un bloque `evo { ... }` con el protocolo de generaciones.',
+        reason: 'El presupuesto evolutivo no corre sin ese bloque.',
+      }));
+
+    if (facts.originName) rows.push(entry('CodonHarmon', 15, EXECUTED, 0, { reason: 'Hay un organismo de origen.' }));
+    else {
+      rows.push(entry('CodonHarmon', 15, MISSING, heterologous || facts.cds ? HIGH : LOW, {
+        missingField: 'origin_organism',
+        where: 'junto a organism o host, `origin_organism:`, `source_organism:`, `native_organism:` o `codon_origin:`.',
+        reason: 'Sin organismo de origen no hay codón raro que comparar.',
+      }));
+    }
+
+    if (facts.promoters.length || facts.genes.length || facts.terminators.length || facts.arrow) {
+      rows.push(entry('TxInterference', 16, EXECUTED, 0, { reason: 'Hay partes con las que reconstruir unidades.' }));
+    } else {
+      rows.push(entry('TxInterference', 16, MISSING, LOW, {
+        missingField: 'promoter',
+        where: 'líneas `promoter:`, `gene:` y `terminator:`, o una cadena `->`.',
+        reason: 'Sin unidades no hay interferencia que mirar.',
+      }));
+    }
+
+    if (eukaryotic(facts) && !/\bDpnI\b/.test(facts.text)) {
+      rows.push(entry('MethylSens', 17, NOT_HOST, 0, {
+        reason: 'Dam/Dcm no aplica a ' + hostPhrase(facts) + '.',
+      }));
+    } else if (facts.dnaAny) {
+      rows.push(entry('MethylSens', 17, EXECUTED, 0, { reason: 'Hay secuencia y el huésped no descarta Dam/Dcm.' }));
+    } else {
+      rows.push(entry('MethylSens', 17, MISSING, facts.restriction ? HIGH : LOW, {
+        missingField: 'sequence',
+        where: 'un literal `sequence: "..."`, `sequence nombre = "..."` o `data: "..."`.',
+        reason: 'Sin secuencia no hay sitio Dam/Dcm que buscar.',
+      }));
+    }
+
+    rows.push(bacterialGeometry(
+      facts,
+      'Sigma70',
+      18,
+      facts.promoterSeq && !eukaryotic(facts),
+      'sequence',
+      'dentro de un bloque `promoter nombre { sequence: "..." }`.',
+      'La geometría σ70 citada para E. coli',
+    ));
+    rows.push(bacterialGeometry(
+      facts,
+      'TermGeom',
+      19,
+      facts.terminatorSeq && !eukaryotic(facts),
+      'sequence',
+      'dentro de un bloque `terminator nombre { sequence: "..." }`.',
+      'La geometría del terminador intrínseco citada para E. coli',
+    ));
+
+    rows.push(facts.plasmid
+      ? entry('PlasmidCoex', 20, EXECUTED, 0, { reason: 'Hay un origen o un marcador.' })
+      : entry('PlasmidCoex', 20, MISSING, LOW, {
+        missingField: 'origin',
+        where: 'en el plásmido, `origin:` y `marker:` (o `resistance:` / `antibiotic:`).',
+        reason: 'Sin replicón ni marcador la coexistencia no corre.',
+      }));
+
+    rows.push(facts.library
+      ? entry('LibrarySample', 21, EXECUTED, 0, { reason: 'Hay un bloque library.' })
+      : entry('LibrarySample', 21, MISSING, LOW, {
+        missingField: 'library',
+        where: 'un bloque `library { scheme: NNK }` o factores.',
+        reason: 'El presupuesto de muestreo no corre sin ese bloque.',
+      }));
+
+    if (facts.inductionContext) rows.push(entry('InductionLogic', 22, EXECUTED, 0, { reason: 'Hay cepa, medio, inductor o un T7 con huésped.' }));
+    else {
+      rows.push(entry('InductionLogic', 22, MISSING, facts.inducible ? HIGH : LOW, {
+        missingField: 'inducer',
+        where: 'junto al promotor, `strain:`, `genotype:`, `medium:`, `inducer:` o un bloque `induction`.',
+        reason: 'El estado de inducción no se juzga sin ese contexto.',
+      }));
+    }
+
+    rows.push(facts.readout
+      ? entry('ReporterReadout', 23, EXECUTED, 0, { reason: 'Hay un bloque readout.' })
+      : entry('ReporterReadout', 23, MISSING, facts.cds ? LOW : LOW, {
+        missingField: 'readout',
+        where: 'un bloque `readout { reporter: ... temperature: ... doubling: ... }`.',
+        reason: 'El reloj del reportero no corre sin ese bloque.',
+      }));
+
+    return rows;
+  }
+
+  function roundIndex(executed, applicable) {
+    if (!applicable) return 1;
+    return executed / applicable;
+  }
+
+  function sealOf(report) {
+    const rows = report.inventory.map((row) => {
+      const code = row.status === EXECUTED ? 'E' : row.status === MISSING ? 'S' : row.status === NOT_HOST ? 'N' : 'D';
+      return row.source + '=' + code;
+    }).join(',');
+    return 'coverage@' + VERSION + ':' + report.executed + '/' + report.applicable + ':'
+      + report.index.toFixed(3) + ':r' + report.risk + ':' + rows;
+  }
+
+  function summaryOf(executed, silent) {
+    return 'Sin problemas en las ' + executed + ' comprobaciones ejecutadas; ' + silent + ' calladas.';
+  }
+
+  function buildReport(facts) {
+    const inventory = inventoryOf(facts);
+    const applicableRows = inventory.filter((row) => row.status !== NOT_HOST);
+    const executed = applicableRows.filter((row) => row.status === EXECUTED).length;
+    const applicable = applicableRows.length;
+    const silent = applicable - executed;
+    const notApplicable = inventory.length - applicable;
+    const index = roundIndex(executed, applicable);
+    const risk = applicableRows.reduce((sum, row) => sum + row.risk, 0);
+    const highRisk = applicableRows.some((row) => row.status !== EXECUTED && row.risk >= HIGH);
+    const warn = applicable > 0 && (index < INDEX_MIN || highRisk);
+    const summary = summaryOf(executed, silent);
+    return {
+      version: VERSION,
+      indexMin: INDEX_MIN,
+      inventory,
+      executed,
+      applicable,
+      silent,
+      notApplicable,
+      index,
+      risk,
+      warn,
+      summary,
+      host: { token: facts.hostToken, kind: facts.kind },
+    };
+  }
+
+  const DECLARATIONS = [
+    {
+      field: 'sequence',
+      where: 'en el circuito, `sequence nombre = "ATGC..."` o `sequence: "..."`.',
+      literal: 'sequence gfp = "ATGAAACGTAAACGTAAACGTAAACGTAAACGTAAATGATAA"',
+      skip: (facts) => facts.dnaLong,
+    },
+    {
+      field: 'overlap',
+      where: 'en el circuito, `overlap: "ATGC..."`.',
+      literal: 'overlap: "ATGCATGCATGCATGCATGCATGC"',
+      skip: (facts) => facts.overlap,
+    },
+    {
+      field: 'organism',
+      where: 'en el circuito, `organism:` (o `host:` / `codon_host:`).',
+      literal: 'organism: E_coli',
+      skip: (facts) => !!facts.hostToken,
+    },
+    {
+      field: 'sequence',
+      where: 'dentro de un bloque `promoter nombre { sequence: "..." }`.',
+      literal: 'promoter pCov {\n  sequence: "TTGACATTTTATATTTTTACATATAAT"\n}',
+      skip: (facts) => facts.promoterSeq || eukaryotic(facts),
+    },
+    {
+      field: 'sequence',
+      where: 'dentro de un bloque `terminator nombre { sequence: "..." }`.',
+      literal: 'terminator tCov {\n  sequence: "AAAAACCCCCGGGGGTTTTTT"\n}',
+      skip: (facts) => facts.terminatorSeq || eukaryotic(facts),
+    },
+    {
+      field: 'origin_organism',
+      where: 'junto a organism o host.',
+      literal: 'origin_organism: B_subtilis',
+      skip: (facts) => !!facts.originName,
+    },
+    {
+      field: 'assembly',
+      where: 'un bloque `assembly { ... }`.',
+      literal: 'assembly {\n  enzyme: EcoRI\n}',
+      skip: (facts) => facts.assembly,
+    },
+    {
+      field: 'synthesis',
+      where: 'un bloque `synthesis { ... }`.',
+      literal: 'synthesis {\n}',
+      skip: (facts) => facts.synthesis,
+    },
+    {
+      field: 'doe',
+      where: 'un bloque `doe { ... }`.',
+      literal: 'doe {\n}',
+      skip: (facts) => facts.doe,
+    },
+    {
+      field: 'evo',
+      where: 'un bloque `evo { ... }`.',
+      literal: 'evo {\n}',
+      skip: (facts) => facts.evo,
+    },
+    {
+      field: 'passport',
+      where: 'un bloque `passport nombre { ... }`.',
+      literal: 'passport parte {\n  host: E_coli\n}',
+      skip: (facts) => facts.passport,
+    },
+    {
+      field: 'bench',
+      where: 'un bloque `bench { ... }`.',
+      literal: 'bench {\n}',
+      skip: (facts) => facts.bench,
+    },
+    {
+      field: 'synbio.lock',
+      where: 'una línea `synbio.lock` antes del JSON del candado.',
+      literal: 'synbio.lock',
+      skip: (facts) => facts.lock,
+    },
+    {
+      field: 'library',
+      where: 'un bloque `library { ... }`.',
+      literal: 'library {\n  scheme: NNK\n}',
+      skip: (facts) => facts.library,
+    },
+    {
+      field: 'readout',
+      where: 'un bloque `readout { ... }`.',
+      literal: 'readout {\n  reporter: sfGFP\n}',
+      skip: (facts) => facts.readout,
+    },
+    {
+      field: 'inducer',
+      where: 'junto al promotor, `inducer:` o `strain:`.',
+      literal: 'inducer: IPTG',
+      skip: (facts) => facts.inductionContext,
+    },
+    {
+      field: 'origin',
+      where: 'en el plásmido, `origin:` y `marker:`.',
+      literal: 'origin: pUC\nmarker: AmpR',
+      skip: (facts) => facts.plasmid,
+    },
+    {
+      field: 'copy_number',
+      where: 'en el circuito, `copy_number: N`.',
+      literal: 'copy_number: 20',
+      skip: (facts) => facts.estimated >= 500,
+    },
+    {
+      field: 'promoter',
+      where: 'en el circuito, `promoter: nombre`.',
+      literal: 'promoter: pTet',
+      skip: (facts) => facts.promoters.length > 0 || facts.arrow,
+    },
+  ];
+
+  function insertDeclaration(source, declaration) {
+    const literal = String(declaration && (declaration.literal || declaration) || '').replace(/^\n+/, '');
+    const base = typeof source === 'string' ? source : '';
+    if (!base.trim()) return literal.endsWith('\n') ? literal : literal + '\n';
+    return base.replace(/\s*$/, '') + '\n' + literal + (literal.endsWith('\n') ? '' : '\n');
+  }
+
+  function executedSet(report) {
+    return new Set(report.inventory.filter((row) => row.status === EXECUTED).map((row) => row.source));
+  }
+
+  function declarationsFor(source, options, report) {
+    const riskOf = new Map(report.inventory.map((row) => [row.source, row.risk]));
+    let current = typeof source === 'string' ? source : '';
+    let facts = parseFacts(current, options);
+    const remaining = new Set(report.inventory.filter((row) => row.status !== EXECUTED && row.status !== NOT_HOST).map((row) => row.source));
+    const chosen = [];
+    for (let round = 0; round < 8 && remaining.size; round += 1) {
+      let best = null;
+      DECLARATIONS.forEach((candidate, index) => {
+        if (candidate.skip(facts)) return;
+        const nextText = insertDeclaration(current, candidate);
+        const next = buildReport(parseFacts(nextText, options));
+        const gained = [];
+        next.inventory.forEach((row) => {
+          if (row.status === EXECUTED && remaining.has(row.source) && !executedSet(report).has(row.source) && !executedSet(buildReport(parseFacts(current, options))).has(row.source)) {
+            gained.push(row.source);
+          }
+        });
+        if (!gained.length) return;
+        const score = gained.reduce((sum, id) => sum + (riskOf.get(id) || 0), 0);
+        if (!best || score > best.score || (score === best.score && gained.length > best.gained.length) || (score === best.score && gained.length === best.gained.length && index < best.index)) {
+          best = { candidate, gained, score, index };
+        }
+      });
+      if (!best || best.score <= 0) break;
+      chosen.push({
+        field: best.candidate.field,
+        literal: best.candidate.literal,
+        where: best.candidate.where,
+        unlocks: best.gained.slice(),
+      });
+      best.gained.forEach((id) => remaining.delete(id));
+      current = insertDeclaration(current, best.candidate);
+      facts = parseFacts(current, options);
+    }
+    return chosen;
+  }
+
+  function messages(report) {
+    const fields = (report.declarations || []).slice(0, 4).map((item) => item.field).join(', ');
+    const warning = 'W-COV: índice ' + report.index.toFixed(3) + ' (' + report.executed + '/' + report.applicable
+      + '). ' + report.summary + ' El silencio no es un pase.'
+      + (fields ? ' Declarar: ' + fields + '.' : '')
+      + ' No es una validación de laboratorio.';
+    const info = 'I-COV: ' + report.summary + ' ' + report.notApplicable + ' no aplicables al huésped.';
+    return { warning, info };
+  }
+
+  function evaluate(input, options) {
+    const facts = parseFacts(input, options || null);
+    const report = buildReport(facts);
+    const opt = options || null;
+    report.declarations = opt && opt.suggest === false ? [] : declarationsFor(typeof input === 'string' ? input : '', opt, report);
+    const text = messages(report);
+    report.warning = report.warn ? text.warning : '';
+    report.info = text.info;
+    report.seal = sealOf(report);
+    return report;
+  }
+
+  function seal(report) {
+    if (report && typeof report.seal === 'string' && report.inventory) return report.seal;
+    if (report && Array.isArray(report.inventory)) return sealOf(report);
+    return sealOf(evaluate(report));
+  }
+
+  return {
+    VERSION,
+    INDEX_MIN,
+    EXECUTED,
+    MISSING,
+    NOT_HOST,
+    NO_DATA,
+    evaluate,
+    seal,
+    insertDeclaration,
+    parseFacts,
+  };
+});

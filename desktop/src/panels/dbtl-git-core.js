@@ -143,6 +143,7 @@
     plateAudit: 'DBTL-PlateAudit',
     fragScreen: 'DBTL-FragScreen',
     evoBudget: 'DBTL-EvoBudget',
+    coverage: 'DBTL-Coverage',
   };
 
   function getPhase(phaseId) {
@@ -295,6 +296,18 @@
     const biosafetyRaw = biosafetyMatch?.[1] ?? manifest?.biosafety;
     const biosafety = Number.isFinite(Number(biosafetyRaw)) ? Number(biosafetyRaw) : null;
 
+    let coverage = '';
+    if (text.trim()) {
+      try {
+        const coverageCore = typeof DiagnosticCoverageCore !== 'undefined'
+          ? DiagnosticCoverageCore
+          : require('./diagnostic-coverage-core');
+        if (coverageCore && typeof coverageCore.evaluate === 'function') {
+          coverage = coverageCore.evaluate(text, { suggest: false }).seal || '';
+        }
+      } catch (_) { /* coverage is optional context */ }
+    }
+
     return {
       circuit: String(circuit || '').trim(),
       organism,
@@ -304,6 +317,7 @@
       project: manifest?.name || '',
       mapNode: mapNode?.id || '',
       mapNodeTitle: mapNode?.title || '',
+      coverage,
     };
   }
 
@@ -387,6 +401,7 @@
     push(TRAILER_KEYS.plateAudit, context.plateAudit);
     push(TRAILER_KEYS.fragScreen, context.fragScreen);
     push(TRAILER_KEYS.evoBudget, context.evoBudget);
+    push(TRAILER_KEYS.coverage, context.coverage);
     push(TRAILER_KEYS.organism, context.organism);
     if (Number.isFinite(Number(context.biosafety))) {
       push(TRAILER_KEYS.biosafety, `BSL-${Number(context.biosafety)}`);

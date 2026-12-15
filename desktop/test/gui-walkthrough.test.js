@@ -146,15 +146,20 @@ test('the compiler repressilator file does not become canvas parts', () => {
   )));
 });
 
-test('biological diagnostics stay empty for the canvas file', () => {
+test('canvas diagnostics are coverage only', () => {
   const blocks = diagnostics.parseBlocks(canvasFile);
   assert.equal(blocks.length, 1);
   assert.equal(blocks[0].name, 'Repressilator');
   assert.equal(blocks[0].organism, 'E_coli');
   assert.deepEqual(blocks[0].promoters.map((item) => item.name), ['pLambda', 'pLac', 'pTet']);
   assert.deepEqual(blocks[0].genes.map((item) => item.name), ['LacI', 'TetR', 'cI']);
-  assert.deepEqual(diagnostics.runDiagnostics(canvasFile), []);
-  assert.match(appJs, /✓ No se detectan problemas en el borrador actual\. Sigue escribiendo para mantener los paneles sincronizados\./);
+  const coverage = require('../src/panels/diagnostic-coverage-core.js').evaluate(canvasFile);
+  const markers = diagnostics.runDiagnostics(canvasFile);
+  assert.deepEqual(markers.filter((item) => item.source !== 'DiagCoverage'), []);
+  assert.equal(markers.some((item) => item.code === 'W-COV'), true);
+  assert.equal(markers.some((item) => item.code === 'I-COV'), true);
+  assert.match(appJs, /Sin problemas en las \$\{executedChecks\} comprobaciones ejecutadas; \$\{silentChecks\} calladas\./);
+  assert.equal(coverage.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 19 calladas.');
 });
 
 test('Export Manager writes the canvas repressilator as twelve parts and three inhibitions', () => {
@@ -322,7 +327,7 @@ test('both walkthroughs cite labels that still exist in the window', () => {
     }
     assert.match(doc, /12 partes/);
     assert.match(doc, /Importadas 12 partes \(SBOL Visual 3\.0 parser\) ✓/);
-    assert.match(doc, /✓ No se detectan problemas en el borrador actual\. Sigue escribiendo para mantener los paneles sincronizados\./);
+    assert.match(doc, /Sin problemas en las 3 comprobaciones ejecutadas; 19 calladas\./);
     assert.match(doc, /Diseño detectado: 12 componentes/);
     assert.match(doc, /synbio-export\.sbol\.xml/);
     assert.match(doc, /B0034_2/);
