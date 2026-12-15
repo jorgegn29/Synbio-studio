@@ -1545,6 +1545,49 @@ const BioDiagnostics = (function () {
     return markers;
   }
 
+  function nutritionCore() {
+    if (typeof require === 'function') {
+      try { return require('./chassis-nutrition-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof ChassisNutritionCore !== 'undefined') return ChassisNutritionCore;
+    if (typeof globalThis !== 'undefined' && globalThis.ChassisNutritionCore) return globalThis.ChassisNutritionCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 25 — Chassis nutrition. Cited auxotrophies against the medium,
+     the supplements, and a complementing marker. Not sequence geometry
+     and not a coverage score. Silent unless strain, genotype, medium,
+     supplement, or selection is written. No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagNutrition(code) {
+    const core = nutritionCore();
+    const text = String(code || '');
+    if (!core || !/^\s*(strain|genotype|medium|growth_medium|supplements?|nutrition|select|selection)\b/im.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-NUT: ${error.message}`,
+        source: 'ChassisNutrition',
+        code: 'I-NUT',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'ChassisNutrition',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -1854,6 +1897,9 @@ const BioDiagnostics = (function () {
     // Rule 23: reporter readout clock. Silent unless a readout block is opened.
     markers.push(...diagReadout(code));
 
+    // Rule 25: chassis nutrition. Silent unless strain, genotype, medium, or selection is written.
+    markers.push(...diagNutrition(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -1924,6 +1970,7 @@ const BioDiagnostics = (function () {
     diagLib,
     diagInduct,
     diagReadout,
+    diagNutrition,
     diagCoverage,
   };
 

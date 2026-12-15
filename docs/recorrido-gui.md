@@ -65,11 +65,11 @@ El mismo icono de la barra de actividad vuelve al editor. Alterna la vista.
 
 La pestaña inferior **PROBLEMS** es `data-tab="problems"`. El panel es `pane-problems`.
 
-Para este archivo, toda source distinta de la cobertura sigue sin marcador. pLac y pTet están en la tabla de promotores como promotores de gramnegativos, y `organism: E_coli` es esa clase. pLambda no está en la tabla, así que la regla 5 no lo puntúa. No hay ADN entre comillas de 40 bp o más, así que la regla de GC de síntesis no corre. El tamaño del plásmido, la compatibilidad del promotor y la interferencia transcripcional sí corren. El resto queda callado.
+Para este archivo, toda source distinta de la cobertura sigue sin marcador. pLac y pTet están en la tabla de promotores como promotores de gramnegativos, y `organism: E_coli` es esa clase. pLambda no está en la tabla, así que la regla 5 no lo puntúa. No hay ADN entre comillas de 40 bp o más, así que la regla de GC de síntesis no corre. El tamaño del plásmido, la compatibilidad del promotor y la interferencia transcripcional sí corren. El presupuesto nutricional del chasis queda callado porque este archivo no declara cepa ni medio. El resto queda callado.
 
 `BioDiagnostics.runDiagnostics` devuelve entonces dos marcadores de cobertura, `W-COV` e `I-COV`, source `DiagCoverage`. La cabecera no es un pase en blanco. Lee:
 
-`Sin problemas en las 3 comprobaciones ejecutadas; 19 calladas.`
+`Sin problemas en las 3 comprobaciones ejecutadas; 20 calladas.`
 
 La lista muestra ese aviso y esa nota. Un buffer vacío, sin ningún marcador, usa la misma frase y después `Sigue escribiendo para mantener los paneles sincronizados.`
 
