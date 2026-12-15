@@ -304,6 +304,12 @@
       evo: /^\s*evo\s*\{/im.test(text),
       library: /^\s*library\b/im.test(text),
       readout: /^\s*readout\b/im.test(text),
+      nutrition: /^\s*strain\s*:/im.test(text)
+        || /^\s*genotype\s*:/im.test(text)
+        || /^\s*(medium|growth_medium)\s*:/im.test(text)
+        || /^\s*supplements?\s*:/im.test(text)
+        || /^\s*nutrition\b/im.test(text)
+        || /^\s*select(?:ion)?\s*:/im.test(text),
       plasmid: /^\s*(origin|ori|replicon|rep_origin|marker|resistance|selection_marker|antibiotic)\s*:/im.test(text),
       parts: promoters.length + genes.length + rbs.length + terminators.length,
       arrow: /->/.test(text),
@@ -538,6 +544,14 @@
         reason: 'El reloj del reportero no corre sin ese bloque.',
       }));
 
+    rows.push(facts.nutrition
+      ? entry('ChassisNutrition', 25, EXECUTED, 0, { reason: 'Hay cepa, genotipo, medio o suplemento.' })
+      : entry('ChassisNutrition', 25, MISSING, LOW, {
+        missingField: 'medium',
+        where: 'junto a la cepa, `strain:`, `genotype:` y `medium:`.',
+        reason: 'El presupuesto nutricional no corre sin cepa o medio.',
+      }));
+
     return rows;
   }
 
@@ -677,6 +691,12 @@
       where: 'un bloque `readout { ... }`.',
       literal: 'readout {\n  reporter: sfGFP\n}',
       skip: (facts) => facts.readout,
+    },
+    {
+      field: 'medium',
+      where: 'junto a la cepa, `medium:` o `growth_medium:`.',
+      literal: 'medium: M9',
+      skip: (facts) => facts.nutrition,
     },
     {
       field: 'inducer',
