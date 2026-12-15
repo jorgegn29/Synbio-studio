@@ -170,9 +170,15 @@
     });
   }
 
+  function quietProblemsLine() {
+    const pane = document.getElementById('pane-problems');
+    const line = pane && pane.dataset.coverageSummary;
+    return line || 'Sin problemas en las 0 comprobaciones ejecutadas; 0 calladas.';
+  }
+
   async function copyProblems() {
     const items = collectProblems();
-    if (!items.length) { logSafe('✓ Sin problemas que copiar', 'success'); return; }
+    if (!items.length) { logSafe(`✓ ${quietProblemsLine()}`, 'success'); return; }
     const txt = items.map(p =>
       `[${p.severity.toUpperCase()}] Ln ${p.line}, Col ${p.col} · ${p.message} (${p.source})`
     ).join('\n');
@@ -182,7 +188,7 @@
 
   async function exportProblemsJson() {
     const items = collectProblems();
-    if (!items.length) { logSafe('✓ Sin problemas que exportar', 'success'); return; }
+    if (!items.length) { logSafe(`✓ ${quietProblemsLine()}`, 'success'); return; }
     await saveViaDialog(
       'diagnostics.json',
       JSON.stringify({ generated: new Date().toISOString(), count: items.length, diagnostics: items }, null, 2),
@@ -193,7 +199,7 @@
   function jumpToFirstProblem() {
     const pane = document.getElementById('pane-problems');
     const row = pane?.querySelector('[data-problem-line]');
-    if (!row) { logSafe('✓ Sin problemas — nada a lo que saltar', 'success'); return; }
+    if (!row) { logSafe(`✓ ${quietProblemsLine()}`, 'success'); return; }
     // Trigger the existing delegated click handler in app.js that reveals the editor line
     row.click();
   }
@@ -286,7 +292,7 @@
   function cycleProblem(direction) {
     const pane = document.getElementById('pane-problems');
     const rows = pane ? Array.from(pane.querySelectorAll('[data-problem-line]')) : [];
-    if (!rows.length) { logSafe('✓ Sin problemas', 'success'); return; }
+    if (!rows.length) { logSafe(`✓ ${quietProblemsLine()}`, 'success'); return; }
     // Make sure the problems tab is visible so the click handler can reveal lines
     document.querySelector('.bottom-tab[data-tab="problems"]')?.click();
     const cur = parseInt(pane.dataset.problemCursor || '-1', 10);

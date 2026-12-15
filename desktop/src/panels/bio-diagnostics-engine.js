@@ -112,6 +112,11 @@
       time. Not a sequence geometry scan. An ssrA half-life stays the
       Andersen Gfpmut3* downshift and is not copied onto another protein.
       The sequence is not rewritten.
+   ㉔ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
+      above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
+      AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
+      W-COV is below 0.8, or when a silence still has high false-green
+      risk. It does not change any earlier rule. It is not a lab validation.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1495,6 +1500,51 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function coverageCore() {
+    if (typeof require === 'function') {
+      try { return require('./diagnostic-coverage-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof DiagnosticCoverageCore !== 'undefined') return DiagnosticCoverageCore;
+    if (typeof globalThis !== 'undefined' && globalThis.DiagnosticCoverageCore) return globalThis.DiagnosticCoverageCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 24 — Coverage of the other sources. Reports what was not
+     checked. It does not rewrite those rules and it is not a clearance.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagCoverage(code) {
+    const core = coverageCore();
+    if (!core || typeof core.evaluate !== 'function') return [];
+    let report = null;
+    try {
+      report = core.evaluate(code, { organismClass: ORGANISM_CLASS, promoterCompat: PROMOTER_COMPAT });
+    } catch (_) {
+      return [];
+    }
+    if (!report) return [];
+    const markers = [];
+    if (report.warn) {
+      markers.push({
+        severity: 'warning',
+        startLine: 1,
+        endLine: 1,
+        message: report.warning,
+        source: 'DiagCoverage',
+        code: 'W-COV',
+      });
+    }
+    markers.push({
+      severity: 'info',
+      startLine: 1,
+      endLine: 1,
+      message: report.info,
+      source: 'DiagCoverage',
+      code: 'I-COV',
+    });
+    return markers;
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -1804,6 +1854,9 @@ const BioDiagnostics = (function () {
     // Rule 23: reporter readout clock. Silent unless a readout block is opened.
     markers.push(...diagReadout(code));
 
+    // Rule 24: coverage of the rules above. Does not change their markers.
+    markers.push(...diagCoverage(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1871,6 +1924,7 @@ const BioDiagnostics = (function () {
     diagLib,
     diagInduct,
     diagReadout,
+    diagCoverage,
   };
 
 })();

@@ -65,11 +65,13 @@ The same activity-bar icon returns to the editor. It toggles.
 
 The bottom tab **PROBLEMS** is `data-tab="problems"`. The pane is `pane-problems`.
 
-For this file, `BioDiagnostics.runDiagnostics` reports no marker. pLac and pTet are in the promoter table as gram-negative promoters, and `organism: E_coli` is that class. pLambda is not in the table, so the rule does not score it. There is no quoted DNA of 40 bp or more, so the synthesis GC rule does not run.
+For this file, every source other than coverage still reports no marker. pLac and pTet are in the promoter table as gram-negative promoters, and `organism: E_coli` is that class. pLambda is not in the table, so rule 5 does not score it. There is no quoted DNA of 40 bp or more, so the synthesis GC rule does not run. Plasmid size, promoter compatibility, and transcription interference do run. The other sources stay silent.
 
-The pane then shows the file name, `0 hallazgos`, `0 errores`, `0 warnings`, and this line:
+`BioDiagnostics.runDiagnostics` therefore returns two coverage markers, `W-COV` and `I-COV`, source `DiagCoverage`. The header is not a bare clearance. It reads:
 
-`✓ No se detectan problemas en el borrador actual. Sigue escribiendo para mantener los paneles sincronizados.`
+`Sin problemas en las 3 comprobaciones ejecutadas; 19 calladas.`
+
+The list shows that warning and that note. An empty buffer, with no markers at all, uses the same sentence and then `Sigue escribiendo para mantener los paneles sincronizados.`
 
 While a language server is answering, the same header can read `Validacion LSP en curso` and then `Diagnosticos sincronizados`. A compiler message in that list comes from `synbio-lsp`. The biological rules above are separate. **Simulación → Compilar Circuito** (Ctrl+Shift+B or Cmd+Shift+B) runs the Rust pipeline when the Electron bridge is connected, and the in-window preview when it is not.
 

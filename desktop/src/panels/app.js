@@ -2935,6 +2935,7 @@ plasmid ${plasmidName} {
     const errors = diagnostics.filter(item => item.severity === 'error').length;
     const warnings = diagnostics.filter(item => item.severity === 'warning').length;
     const infos = diagnostics.filter(item => item.severity === 'info').length;
+    const coverage = window.DiagnosticCoverageCore?.evaluate ? window.DiagnosticCoverageCore.evaluate(text, { suggest: false }) : null;
 
     return {
       source: text,
@@ -2950,6 +2951,7 @@ plasmid ${plasmidName} {
       estimatedBp,
       diagnostics,
       diagnosticSummary: { errors, warnings, infos },
+      coverage,
       staleCompilation: !!state.lastCompilation && state.lastCompilationSource !== text,
     };
   }
@@ -3034,6 +3036,14 @@ plasmid ${plasmidName} {
 
     const diagnostics = mergeLiveDiagnostics(snapshot.diagnostics, externalDiagnostics);
     updateProblemCounters(diagnostics);
+    const scientific = diagnostics.filter(item => item.source !== 'DiagCoverage');
+    const scientificClean = !scientific.some(item => item.severity === 'error' || item.severity === 'warning');
+    const executedChecks = snapshot.coverage ? snapshot.coverage.executed : 0;
+    const silentChecks = snapshot.coverage ? snapshot.coverage.silent : 0;
+    const coverageSentence = scientificClean
+      ? `Sin problemas en las ${executedChecks} comprobaciones ejecutadas; ${silentChecks} calladas.`
+      : `${executedChecks} comprobaciones ejecutadas; ${silentChecks} calladas.`;
+    pane.dataset.coverageSummary = coverageSentence;
 
     const header = `
       <div style="padding:12px 12px 10px;border-bottom:1px solid #30363d;background:#0f141b;position:sticky;top:0;z-index:2;">
@@ -3045,10 +3055,11 @@ plasmid ${plasmidName} {
           <span style="font-size:11px;color:#79c0ff;">${options.validating ? 'Validacion LSP en curso' : 'Diagnosticos sincronizados'}</span>
         </div>
         <div style="font-size:11px;color:#8b949e;">GC, repeticiones, compatibilidad promotor-host, tamano plasmidico y chequeo semantico del buffer activo.</div>
+        <div style="margin-top:6px;font-size:12px;color:${scientificClean ? '#3fb950' : '#c9d1d9'};">${escapePanelHTML(coverageSentence)}</div>
       </div>`;
 
     if (!diagnostics.length) {
-      pane.innerHTML = `${header}<div style="padding:14px 12px;color:#3fb950;font-size:13px;">✓ No se detectan problemas en el borrador actual. Sigue escribiendo para mantener los paneles sincronizados.</div>`;
+      pane.innerHTML = `${header}<div style="padding:14px 12px;color:#3fb950;font-size:13px;">✓ ${escapePanelHTML(coverageSentence)} Sigue escribiendo para mantener los paneles sincronizados.</div>`;
       return;
     }
 

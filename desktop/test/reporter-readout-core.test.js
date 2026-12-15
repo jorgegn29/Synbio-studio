@@ -363,7 +363,7 @@ test('diagnostics rule 23 stays silent without a readout block', () => {
   assert.equal(diag.runDiagnostics(plain).some((item) => item.source === 'ReporterReadout'), false);
 
   const canvas = fs.readFileSync(path.join(__dirname, '../../examples/gui-repressilator/repressilator-canvas.bio'), 'utf8');
-  assert.deepEqual(diag.runDiagnostics(canvas), []);
+  assert.deepEqual(diag.runDiagnostics(canvas).filter((item) => item.source !== 'DiagCoverage'), []);
 
   const html = fs.readFileSync(path.join(__dirname, '../src/index.html'), 'utf8');
   const coreAt = html.indexOf('panels/reporter-readout-core.js');
