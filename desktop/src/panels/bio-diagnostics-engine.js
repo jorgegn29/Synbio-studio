@@ -106,6 +106,12 @@
       with a declared host is present. A written dose is not compared
       with a threshold. The sequence is not rewritten. Promoter token
       pT7 in a rule-5 organism that is not BL21 stays on rule 5.
+   ㉓ Reporter readout clock (W-READ-EARLY / W-READ-FRACTION /
+      W-READ-CLAIM / W-READ-TAG / I-READ-*): a readout block only.
+      Cohort t50/t90 and Balleza's F_mat against the declared division
+      time. Not a sequence geometry scan. An ssrA half-life stays the
+      Andersen Gfpmut3* downshift and is not copied onto another protein.
+      The sequence is not rewritten.
 
    All thresholds from real vendor specs & published literature.
    ============================================================================ */
@@ -1489,6 +1495,48 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function readoutCore() {
+    if (typeof require === 'function') {
+      try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof ReporterReadoutCore !== 'undefined') return ReporterReadoutCore;
+    if (typeof globalThis !== 'undefined' && globalThis.ReporterReadoutCore) return globalThis.ReporterReadoutCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 23 — Reporter readout clock. Maturation cohort versus the assay
+     minute, and the steady-state fluorescent fraction under dilution.
+     Silent unless a readout block is opened. No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagReadout(code) {
+    const core = readoutCore();
+    const text = String(code || '');
+    if (!core || !/^\s*readout\b/m.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-READ: ${error.message}`,
+        source: 'ReporterReadout',
+        code: 'I-READ',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'ReporterReadout',
+      code: item.code,
+    }));
+  }
+
   function inductCore() {
     if (typeof require === 'function') {
       try { return require('./induction-logic-core'); } catch (_) { /* classic browser script */ }
@@ -1753,6 +1801,9 @@ const BioDiagnostics = (function () {
     // Rule 22: induction state. Silent unless strain, medium, inducer, or T7 context is declared.
     markers.push(...diagInduct(code));
 
+    // Rule 23: reporter readout clock. Silent unless a readout block is opened.
+    markers.push(...diagReadout(code));
+
     // Bonus: scan global inline sequences
     markers.push(...diagGlobalSequences(code));
 
@@ -1819,6 +1870,7 @@ const BioDiagnostics = (function () {
     diagCoex,
     diagLib,
     diagInduct,
+    diagReadout,
   };
 
 })();
