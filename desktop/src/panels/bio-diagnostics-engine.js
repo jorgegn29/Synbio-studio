@@ -119,6 +119,12 @@
       unless that block is opened. Not sequence geometry, not a bench
       stock quantity, and not calibration expiry. The sequence is not
       rewritten.
+   ㉗ Protocol clock (E-CLOCK-* / W-CLOCK-* / I-CLOCK-*): a protocol
+      block only. Critical windows, safe stops, the overnight growth
+      window, a cleanup the protocol itself declared, and the critical
+      path. Silent unless that block is opened. Not a calendar, not a
+      LIMS, not bench stock, not tube custody, and not reporter
+      maturation. The sequence is not rewritten.
    ㉔ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
@@ -1638,6 +1644,50 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function clockCore() {
+    if (typeof require === 'function') {
+      try { return require('./protocol-clock-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof ProtocolClockCore !== 'undefined') return ProtocolClockCore;
+    if (typeof globalThis !== 'undefined' && globalThis.ProtocolClockCore) return globalThis.ProtocolClockCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 27 — Protocol clock. Critical windows, safe stops, the
+     overnight growth window, a cleanup the protocol itself declared,
+     and the critical path. Silent unless a protocol block is opened.
+     Not a bench quantity check and not tube custody. No sequence is
+     rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagClock(code) {
+    const core = clockCore();
+    const text = String(code || '');
+    if (!core || !/^\s*protocol(?:\s+[A-Za-z_][\w]*)?\s*\{/m.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-CLOCK-ENGINE: ${error.message}`,
+        source: 'ProtocolClock',
+        code: 'I-CLOCK-ENGINE',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'ProtocolClock',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -1953,6 +2003,9 @@ const BioDiagnostics = (function () {
     // Rule 26: reagent stability. Silent unless a reagents block is opened.
     markers.push(...diagReagent(code));
 
+    // Rule 27: protocol clock. Silent unless a protocol block is opened.
+    markers.push(...diagClock(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2024,6 +2077,7 @@ const BioDiagnostics = (function () {
     diagInduct,
     diagReadout,
     diagNutrition,
+    diagClock,
     diagCoverage,
   };
 
