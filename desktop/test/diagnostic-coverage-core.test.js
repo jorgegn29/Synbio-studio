@@ -112,6 +112,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  readout { reporter: sfGFP }',
     '  passport gfp { host: E_coli }',
     '  bench { }',
+    '  reagents { }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -187,6 +188,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  readout { reporter: sfGFP }',
     '  passport gfp { host: E_coli }',
     '  bench { }',
+    '  reagents { }',
     '  synbio.lock',
     '}',
   ].join('\n');

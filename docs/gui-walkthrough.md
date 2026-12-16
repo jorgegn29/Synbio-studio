@@ -65,11 +65,11 @@ The same activity-bar icon returns to the editor. It toggles.
 
 The bottom tab **PROBLEMS** is `data-tab="problems"`. The pane is `pane-problems`.
 
-For this file, every source other than coverage still reports no marker. pLac and pTet are in the promoter table as gram-negative promoters, and `organism: E_coli` is that class. pLambda is not in the table, so rule 5 does not score it. There is no quoted DNA of 40 bp or more, so the synthesis GC rule does not run. Plasmid size, promoter compatibility, and transcription interference do run. The chassis nutrition budget stays silent because this file does not declare strain or medium. The other sources stay silent.
+For this file, every source other than coverage still reports no marker. pLac and pTet are in the promoter table as gram-negative promoters, and `organism: E_coli` is that class. pLambda is not in the table, so rule 5 does not score it. There is no quoted DNA of 40 bp or more, so the synthesis GC rule does not run. Plasmid size, promoter compatibility, and transcription interference do run. The chassis nutrition budget stays silent because this file does not declare strain or medium. The reagent stability budget stays silent because this file does not open a `reagents` block. The other sources stay silent.
 
 `BioDiagnostics.runDiagnostics` therefore returns two coverage markers, `W-COV` and `I-COV`, source `DiagCoverage`. The header is not a bare clearance. It reads:
 
-`Sin problemas en las 3 comprobaciones ejecutadas; 20 calladas.`
+`Sin problemas en las 3 comprobaciones ejecutadas; 21 calladas.`
 
 The list shows that warning and that note. An empty buffer, with no markers at all, uses the same sentence and then `Sigue escribiendo para mantener los paneles sincronizados.`
 
