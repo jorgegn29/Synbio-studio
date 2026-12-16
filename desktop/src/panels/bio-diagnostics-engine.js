@@ -112,6 +112,13 @@
       time. Not a sequence geometry scan. An ssrA half-life stays the
       Andersen Gfpmut3* downshift and is not copied onto another protein.
       The sequence is not rewritten.
+   ㉖ Reagent stability and custody (E-STAB-EXPIRED / W-STAB-* / I-STAB-*):
+      a reagents block only. Lot expiry against the protocol date, storage
+      temperature, freeze-thaw count, solvent, sterilisation, working
+      concentration, and how long a β-lactam stays in the culture. Silent
+      unless that block is opened. Not sequence geometry, not a bench
+      stock quantity, and not calibration expiry. The sequence is not
+      rewritten.
    ㉔ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
@@ -1588,6 +1595,49 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function reagentCore() {
+    if (typeof require === 'function') {
+      try { return require('./reagent-stability-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof ReagentStabilityCore !== 'undefined') return ReagentStabilityCore;
+    if (typeof globalThis !== 'undefined' && globalThis.ReagentStabilityCore) return globalThis.ReagentStabilityCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 26 — Reagent stability and custody. Lot, storage, freeze-thaw,
+     solvent, and the working concentration. Silent unless a reagents
+     block is opened. Not a bench quantity check and not sequence geometry.
+     No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagReagent(code) {
+    const core = reagentCore();
+    const text = String(code || '');
+    if (!core || !/^\s*reagents\s*\{/m.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-STAB: ${error.message}`,
+        source: 'ReagentStability',
+        code: 'I-STAB',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'ReagentStability',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -1899,6 +1949,9 @@ const BioDiagnostics = (function () {
 
     // Rule 25: chassis nutrition. Silent unless strain, genotype, medium, or selection is written.
     markers.push(...diagNutrition(code));
+
+    // Rule 26: reagent stability. Silent unless a reagents block is opened.
+    markers.push(...diagReagent(code));
 
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));

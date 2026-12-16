@@ -310,6 +310,7 @@
         || /^\s*supplements?\s*:/im.test(text)
         || /^\s*nutrition\b/im.test(text)
         || /^\s*select(?:ion)?\s*:/im.test(text),
+      reagents: /^\s*reagents\s*\{/im.test(text),
       plasmid: /^\s*(origin|ori|replicon|rep_origin|marker|resistance|selection_marker|antibiotic)\s*:/im.test(text),
       parts: promoters.length + genes.length + rbs.length + terminators.length,
       arrow: /->/.test(text),
@@ -552,6 +553,14 @@
         reason: 'El presupuesto nutricional no corre sin cepa o medio.',
       }));
 
+    rows.push(facts.reagents
+      ? entry('ReagentStability', 26, EXECUTED, 0, { reason: 'Hay un bloque reagents.' })
+      : entry('ReagentStability', 26, MISSING, LOW, {
+        missingField: 'reagents',
+        where: 'un bloque `reagents { reagent nombre { ... } }`.',
+        reason: 'El presupuesto de estabilidad no corre sin ese bloque.',
+      }));
+
     return rows;
   }
 
@@ -697,6 +706,12 @@
       where: 'junto a la cepa, `medium:` o `growth_medium:`.',
       literal: 'medium: M9',
       skip: (facts) => facts.nutrition,
+    },
+    {
+      field: 'reagents',
+      where: 'un bloque `reagents { ... }`.',
+      literal: 'reagents {\n}',
+      skip: (facts) => facts.reagents,
     },
     {
       field: 'inducer',
