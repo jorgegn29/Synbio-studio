@@ -311,6 +311,7 @@
         || /^\s*nutrition\b/im.test(text)
         || /^\s*select(?:ion)?\s*:/im.test(text),
       reagents: /^\s*reagents\s*\{/im.test(text),
+      protocol: /^\s*protocol(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text),
       plasmid: /^\s*(origin|ori|replicon|rep_origin|marker|resistance|selection_marker|antibiotic)\s*:/im.test(text),
       parts: promoters.length + genes.length + rbs.length + terminators.length,
       arrow: /->/.test(text),
@@ -561,6 +562,14 @@
         reason: 'El presupuesto de estabilidad no corre sin ese bloque.',
       }));
 
+    rows.push(facts.protocol
+      ? entry('ProtocolClock', 27, EXECUTED, 0, { reason: 'Hay un bloque protocol.' })
+      : entry('ProtocolClock', 27, MISSING, LOW, {
+        missingField: 'protocol',
+        where: 'un bloque `protocol { step nombre { duration: ... temperature: ... pause: ... } }`.',
+        reason: 'El reloj del banco no corre sin ese bloque.',
+      }));
+
     return rows;
   }
 
@@ -712,6 +721,12 @@
       where: 'un bloque `reagents { ... }`.',
       literal: 'reagents {\n}',
       skip: (facts) => facts.reagents,
+    },
+    {
+      field: 'protocol',
+      where: 'un bloque `protocol { ... }`.',
+      literal: 'protocol {\n}',
+      skip: (facts) => facts.protocol,
     },
     {
       field: 'inducer',

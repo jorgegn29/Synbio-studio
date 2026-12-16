@@ -113,6 +113,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  passport gfp { host: E_coli }',
     '  bench { }',
     '  reagents { }',
+    '  protocol { }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -189,6 +190,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  passport gfp { host: E_coli }',
     '  bench { }',
     '  reagents { }',
+    '  protocol { }',
     '  synbio.lock',
     '}',
   ].join('\n');
