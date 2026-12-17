@@ -506,3 +506,154 @@ test('diagnostics rule 27 publishes the shock and stays silent without a protoco
     assert.deepEqual(markers, [], file);
   });
 });
+
+test('an opening brace on the next line is the same protocol block', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+  const body = [
+    '  step shock {',
+    '    type: heat_shock',
+    '    duration: 35 s',
+    '    temperature: 42 C',
+    '  }',
+  ];
+  const same = ['protocol t {'].concat(body, ['}']).join('\n');
+  const next = ['protocol t', '{'].concat(body, ['}']).join('\n');
+  const indented = ['protocol t', '  {'].concat(body, ['}']).join('\n');
+  const blank = ['protocol t', '', '{'].concat(body, ['}']).join('\n');
+  const named = ['protocol', 't', '{'].concat(body, ['}']).join('\n');
+  const inner = [
+    'protocol t {',
+    '  step shock',
+    '  {',
+    '    type: heat_shock',
+    '    duration: 35 s',
+    '    temperature: 42 C',
+    '  }',
+    '}',
+  ].join('\n');
+  const both = [
+    'protocol t',
+    '{',
+    '  step shock',
+    '  {',
+    '    type: heat_shock',
+    '    duration: 35 s',
+    '    temperature: 42 C',
+    '  }',
+    '}',
+  ].join('\n');
+
+  function marks(text) {
+    return diag.runDiagnostics(text)
+      .filter((item) => item.source === 'ProtocolClock')
+      .map((item) => item.code);
+  }
+
+  const expected = ['W-CLOCK-SHOCK', 'E-CLOCK-ICE', 'I-CLOCK-PATH', 'I-CLOCK-HANDS'];
+  assert.deepEqual(marks(same), expected);
+  [next, indented, blank, named, inner, both].forEach((text) => {
+    assert.deepEqual(marks(text), expected);
+  });
+
+  const sameReport = core.evaluateSource(same);
+  const nextReport = core.evaluateSource(next);
+  assert.equal(sameReport.applicable, true);
+  assert.equal(nextReport.applicable, true);
+  assert.equal(sameReport.diagnostics.find((item) => item.code === 'W-CLOCK-SHOCK').line, 2);
+  assert.equal(nextReport.diagnostics.find((item) => item.code === 'W-CLOCK-SHOCK').line, 3);
+  assert.equal(core.evaluateSource(inner).diagnostics.find((item) => item.code === 'W-CLOCK-SHOCK').line, 2);
+  assert.deepEqual(
+    sameReport.diagnostics.map((item) => item.message),
+    nextReport.diagnostics.map((item) => item.message),
+  );
+
+  const emptySame = core.evaluateSource('protocol {\n}\n');
+  const emptyNext = core.evaluateSource('protocol t\n{\n}\n');
+  assert.equal(emptySame.applicable, true);
+  assert.equal(emptyNext.applicable, true);
+  assert.deepEqual(emptySame.diagnostics, []);
+  assert.deepEqual(emptyNext.diagnostics, []);
+
+  const absent = 'circuit Plain {\n  organism: E_coli\n}\n';
+  assert.deepEqual(marks(absent), []);
+  assert.equal(core.evaluateSource(absent).applicable, false);
+  assert.equal(coverage.evaluate(absent).inventory.find((item) => item.source === 'ProtocolClock').status, coverage.MISSING);
+  assert.deepEqual(marks('protocol t\n'), []);
+  assert.equal(coverage.evaluate('protocol t\n').inventory.find((item) => item.source === 'ProtocolClock').status, coverage.MISSING);
+
+  const otherBlock = [
+    'protocol',
+    'circuit c {',
+    '  step shock {',
+    '    type: heat_shock',
+    '    duration: 35 s',
+    '    temperature: 42 C',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(marks(otherBlock), []);
+  assert.equal(core.evaluateSource(otherBlock).applicable, false);
+
+  assert.equal(coverage.evaluate(next).inventory.find((item) => item.source === 'ProtocolClock').status, coverage.EXECUTED);
+  assert.equal(coverage.evaluate(same).inventory.find((item) => item.source === 'ProtocolClock').status, coverage.EXECUTED);
+});
+
+test('a comment between the protocol header and the brace still runs the clock', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+  const tail = [
+    '{',
+    '  step shock {',
+    '    type: heat_shock',
+    '    duration: 35 s',
+    '    temperature: 42 C',
+    '  }',
+    '}',
+  ];
+  const lineComment = ['protocol t', '// nota de banco'].concat(tail).join('\n');
+  const blockComment = ['protocol t', '/* nota de banco */'].concat(tail).join('\n');
+  const blockSpan = ['protocol t', '/* nota', '   de banco */'].concat(tail).join('\n');
+  const expected = ['W-CLOCK-SHOCK', 'E-CLOCK-ICE', 'I-CLOCK-PATH', 'I-CLOCK-HANDS'];
+
+  function marks(text) {
+    return diag.runDiagnostics(text)
+      .filter((item) => item.source === 'ProtocolClock')
+      .map((item) => item.code);
+  }
+
+  [lineComment, blockComment, blockSpan].forEach((text) => {
+    assert.deepEqual(marks(text), expected);
+    assert.equal(coverage.evaluate(text).inventory.find((item) => item.source === 'ProtocolClock').status, coverage.EXECUTED);
+  });
+
+  const hidden = [
+    '// protocol t',
+    '// {',
+    '//   step shock { type: heat_shock duration: 35 s temperature: 42 C }',
+  ].join('\n');
+  assert.deepEqual(marks(hidden), []);
+  assert.equal(coverage.evaluate(hidden).inventory.find((item) => item.source === 'ProtocolClock').status, coverage.MISSING);
+});
+
+test('a step written on the protocol opening-brace line is read', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const tucked = [
+    'protocol t',
+    '{ step shock {',
+    '    type: heat_shock',
+    '    duration: 35 s',
+    '    temperature: 42 C',
+    '  }',
+    '}',
+  ].join('\n');
+  const marks = diag.runDiagnostics(tucked)
+    .filter((item) => item.source === 'ProtocolClock')
+    .map((item) => item.code);
+  assert.deepEqual(marks, ['W-CLOCK-SHOCK', 'E-CLOCK-ICE', 'I-CLOCK-PATH', 'I-CLOCK-HANDS']);
+  const report = core.evaluateSource(tucked);
+  assert.equal(report.applicable, true);
+  assert.equal(report.steps.length, 1);
+  assert.equal(report.steps[0].id, 'shock');
+  assert.equal(report.diagnostics.find((item) => item.code === 'W-CLOCK-SHOCK').line, 2);
+});

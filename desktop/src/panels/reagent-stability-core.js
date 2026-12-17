@@ -11,7 +11,14 @@
 
    A biological figure below is copied from the citation next to it.
    A cutoff this module chose is named in HEURISTICS and the diagnostic
-   says so. No figure is invented to fill a gap. */
+   says so. No figure is invented to fill a gap.
+
+   The `{` that opens the reagents block may be on a later line. Blank
+   lines between `reagents` and that brace are skipped. A comment
+   between them is already whitespace before this scan. Text after
+   that `{` on the same line is inside the block (`{ reagent amp {`).
+   A `{` that shares its line with another block is not this brace.
+   The brace that opens a reagent may already sit on the next line. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -228,6 +235,16 @@
     let implicit = null;
     let blockHadItem = false;
     let defaults = blankReagent(1, '');
+    let pending = '';
+    let pendingLine = 1;
+    function openReagents(at) {
+      inBlock = true;
+      pending = '';
+      rel = 1;
+      blockHadItem = false;
+      implicit = null;
+      defaults = blankReagent(at, '');
+    }
     function finishItem() {
       if (!item) return;
       reagents.push(mergeReagent(defaults, item));
@@ -246,19 +263,24 @@
       rel = 0;
       blockHadItem = false;
     }
-    lines.forEach(function (line, index) {
-      const lineNo = index + 1;
-      const trimmed = line.trim();
-      if (!inBlock) {
-        if (/^reagents\s*\{/.test(trimmed)) {
-          inBlock = true;
-          rel = 1;
-          blockHadItem = false;
-          implicit = null;
-          defaults = blankReagent(lineNo, '');
+    function afterOpeningBrace(text) {
+      let quote = null;
+      for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+          continue;
         }
-        return;
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          continue;
+        }
+        if (ch === '{') return text.slice(i + 1);
       }
+      return '';
+    }
+    function readInside(text, lineNo) {
+      const trimmed = text.trim();
       const header = trimmed.match(/^reagent\b(?:\s+([^{]+?))?\s*\{?\s*$/i);
       const keyed = trimmed.match(/^([A-Za-z_][\w]*)\s*:\s*(.*)$/);
       const openingNested = header && rel === 1;
@@ -278,11 +300,41 @@
           implicit.line = implicit.line || lineNo;
         }
       }
-      const delta = braceDelta(line);
+      const delta = braceDelta(text);
       const next = rel + delta;
       if (item && delta < 0 && next <= 1) finishItem();
       rel = next;
       if (rel <= 0) finishBlock();
+    }
+    function resumeAfterBrace(rawLine, lineNo) {
+      const rest = afterOpeningBrace(rawLine);
+      if (rest.trim()) readInside(rest, lineNo);
+    }
+    lines.forEach(function (line, index) {
+      const lineNo = index + 1;
+      const trimmed = line.trim();
+      if (!inBlock) {
+        if (pending) {
+          if (!trimmed) return;
+          if (trimmed.charAt(0) === '{') {
+            openReagents(pendingLine);
+            resumeAfterBrace(line, lineNo);
+            return;
+          }
+          pending = '';
+        }
+        if (/^reagents\s*\{/.test(trimmed)) {
+          openReagents(lineNo);
+          resumeAfterBrace(line, lineNo);
+          return;
+        }
+        if (/^reagents\s*$/.test(trimmed)) {
+          pending = trimmed;
+          pendingLine = lineNo;
+        }
+        return;
+      }
+      readInside(line, lineNo);
     });
     if (inBlock) finishBlock();
     return { reagents: reagents };
