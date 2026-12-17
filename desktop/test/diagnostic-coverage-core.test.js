@@ -114,6 +114,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  bench { }',
     '  reagents { }',
     '  protocol { }',
+    '  golden_gate { junction entry: TGCC }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -191,6 +192,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  bench { }',
     '  reagents { }',
     '  protocol { }',
+    '  golden_gate { junction entry: TGCC }',
     '  synbio.lock',
     '}',
   ].join('\n');

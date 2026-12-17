@@ -312,6 +312,7 @@
         || /^\s*select(?:ion)?\s*:/im.test(text),
       reagents: /^\s*reagents\s*\{/im.test(text),
       protocol: /^\s*protocol(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text),
+      goldenGate: /^\s*golden_gate(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text),
       plasmid: /^\s*(origin|ori|replicon|rep_origin|marker|resistance|selection_marker|antibiotic)\s*:/im.test(text),
       parts: promoters.length + genes.length + rbs.length + terminators.length,
       arrow: /->/.test(text),
@@ -570,6 +571,14 @@
         reason: 'El reloj del banco no corre sin ese bloque.',
       }));
 
+    rows.push(facts.goldenGate
+      ? entry('OverhangFidelity', 28, EXECUTED, 0, { reason: 'Hay un bloque golden_gate.' })
+      : entry('OverhangFidelity', 28, MISSING, LOW, {
+        missingField: 'golden_gate',
+        where: 'un bloque `golden_gate { junction nombre: ACGT }`, un overhang de 4 nt por unión.',
+        reason: 'La fidelidad de los overhangs no corre sin ese bloque.',
+      }));
+
     return rows;
   }
 
@@ -727,6 +736,12 @@
       where: 'un bloque `protocol { ... }`.',
       literal: 'protocol {\n}',
       skip: (facts) => facts.protocol,
+    },
+    {
+      field: 'golden_gate',
+      where: 'un bloque `golden_gate { junction nombre: ACGT }`.',
+      literal: 'golden_gate {\n  junction entry: TGCC\n}',
+      skip: (facts) => facts.goldenGate,
     },
     {
       field: 'inducer',
