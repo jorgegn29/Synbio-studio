@@ -79,8 +79,10 @@
 
    Host lines are `organism:`, `host:`, and `codon_host:`. Warnings are
    only for E. coli names the repo already uses. Yeast, mammalian, and
-   plant names stay silent. Another declared host gets at most an info
-   marker. No host → one info marker, never a spacing warning. */
+   plant names stay silent, including the Spanish names the coverage
+   profile already treats as those hosts (levadura, mamífero, planta).
+   Another declared host gets at most an info marker. No host → one
+   info marker, never a spacing warning. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -159,7 +161,7 @@
   }
 
   function foldHost(token) {
-    return String(token || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    return String(token || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
   }
 
   function classifyHost(token) {
@@ -169,7 +171,7 @@
     const stems = ['escherichia', 'ecoli', 'k12', 'mg1655', 'bl21', 'top10', 'dh10b', 'jm109', 'nissle', 'w3110'];
     const ecoli = stems.some(function (stem) { return folded.includes(stem); }) || folded.startsWith('dh5');
     if (ecoli) return { token: raw, kind: 'ecoli', folded: folded };
-    const notRbs = ['cerevisiae', 'yeast', 's288c', 'pastoris', 'cho', 'hek293', 'hek', 'human', 'sapiens', 'thaliana', 'benthamiana', 'griseus', 'mammal', 'plant'];
+    const notRbs = ['cerevisiae', 'yeast', 's288c', 'pastoris', 'komagataella', 'lipolytica', 'marxianus', 'pombe', 'levadura', 'cho', 'hek293', 'hek', 'hela', 'jurkat', 'ipsc', 'human', 'sapiens', 'mamifer', 'mammal', 'thaliana', 'arabidopsis', 'benthamiana', 'nicotiana', 'chlamydomonas', 'physcomitrella', 'griseus', 'plant'];
     if (notRbs.some(function (stem) { return folded.includes(stem); })) {
       return { token: raw, kind: 'not-rbs', folded: folded };
     }

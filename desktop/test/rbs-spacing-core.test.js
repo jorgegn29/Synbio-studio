@@ -194,6 +194,22 @@ test('host gate matches the bacterial geometry rules', () => {
   assert.deepEqual(codes(two), ['I-RBS']);
 });
 
+test('organism levadura stays silent and coverage marks the rule not applicable', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+  const text = rbs('GAGGTATG', '  organism: levadura');
+  const markers = diag.runDiagnostics(text).filter((item) => item.source === 'RbsSpacing');
+  assert.deepEqual(markers, []);
+  assert.equal(markers.some((item) => item.code === 'I-RBS' || String(item.code || '').startsWith('W-RBS') || item.code === 'I-RBS-SPACE'), false);
+  const row = coverage.evaluate(text).inventory.find((item) => item.source === 'RbsSpacing');
+  assert.equal(row.status, coverage.NOT_HOST);
+  assert.equal(row.status, 'NO APLICABLE AL HUÉSPED');
+  assert.equal(core.classifyHost('levadura').kind, 'not-rbs');
+  ['komagataella', 'lipolytica', 'marxianus', 'pombe', 'mamífero', 'hela', 'jurkat', 'ipsc', 'arabidopsis', 'nicotiana', 'chlamydomonas', 'physcomitrella', 'planta'].forEach((name) => {
+    assert.equal(core.classifyHost(name).kind, 'not-rbs', name);
+  });
+});
+
 test('only an rbs block sequence is read, and comments and impure literals stay quiet or informational', () => {
   assert.deepEqual(codes(core.evaluateSource(src([
     'circuit Other {',
