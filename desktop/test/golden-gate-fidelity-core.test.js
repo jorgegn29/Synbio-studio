@@ -182,6 +182,76 @@ test('the rule stays shut without its block and does not read an assembly part l
   assert.equal(oneLine.blocks[0].junctions[0].seq, 'TGCC');
 });
 
+test('a brace on a later line scores the same overhangs and does not take another block', () => {
+  function marks(report) {
+    return report.diagnostics.map((item) => ({
+      severity: item.severity,
+      code: item.code,
+      message: item.message,
+    }));
+  }
+
+  const body = ['  junction a: GGCG', '  junction b: TTAA'];
+  const same = core.evaluateSource(['golden_gate {', ...body, '}'].join('\n'));
+  const next = core.evaluateSource(['golden_gate', '{', ...body, '}'].join('\n'));
+  const named = core.evaluateSource(['golden_gate lac', '{', ...body, '}'].join('\n'));
+  const blanks = core.evaluateSource(['golden_gate lac', '', '  ', '{', ...body, '}'].join('\n'));
+
+  assert.ok(same.diagnostics.length > 1);
+  assert.deepEqual(marks(next), marks(same));
+  assert.deepEqual(marks(named), marks(same));
+  assert.deepEqual(marks(blanks), marks(same));
+  assert.equal(same.diagnostics[0].line, 2);
+  assert.equal(next.diagnostics[0].line, 3);
+  assert.equal(named.blocks[0].name, 'lac');
+  assert.equal(blanks.blocks[0].name, 'lac');
+
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const published = diag.runDiagnostics(['golden_gate', '{', ...body, '}'].join('\n'))
+    .filter((item) => item.source === 'OverhangFidelity');
+  assert.deepEqual(published.map((item) => item.code), next.diagnostics.map((item) => item.code));
+  assert.deepEqual(published.map((item) => item.message), next.diagnostics.map((item) => item.message));
+
+  const silent = core.evaluateSource([
+    'circuit Plain {',
+    '  organism: E_coli',
+    '  sequence gfp = "ATGAAACGTAAACGTAAACGTAAACGTAAACGTAAATGATAA"',
+    '}',
+  ].join('\n'));
+  assert.equal(silent.applicable, false);
+  assert.deepEqual(silent.diagnostics, []);
+  assert.equal(diag.runDiagnostics(silent && [
+    'circuit Plain {',
+    '  organism: E_coli',
+    '  sequence gfp = "ATGAAACGTAAACGTAAACGTAAACGTAAACGTAAATGATAA"',
+    '}',
+  ].join('\n')).some((item) => item.source === 'OverhangFidelity'), false);
+
+  const otherBlock = [
+    'golden_gate',
+    'circuit Later {',
+    '  junction a: GGCG',
+    '  junction b: TTAA',
+    '}',
+  ].join('\n');
+  assert.equal(core.evaluateSource(otherBlock).applicable, false);
+  assert.deepEqual(core.evaluateSource(otherBlock).diagnostics, []);
+
+  const kept = core.evaluateSource([
+    'golden_gate',
+    'circuit Later {',
+    '  junction a: AATT',
+    '}',
+    'golden_gate real',
+    '{',
+    ...body,
+    '}',
+  ].join('\n'));
+  assert.equal(kept.blocks.length, 1);
+  assert.equal(kept.blocks[0].name, 'real');
+  assert.deepEqual(marks(kept), marks(same));
+});
+
 test('diagnostics rule 28 publishes the duplicate and stays silent on examples and parts', () => {
   const diag = require('../src/panels/bio-diagnostics-engine.js');
   const hit = diag.runDiagnostics(junctions(['TGCC', 'TGCC'])).filter((item) => item.source === 'OverhangFidelity');

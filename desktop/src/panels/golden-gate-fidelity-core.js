@@ -35,9 +35,10 @@
    - Different palindromes are not marked as cross-talk. They predict
      only trace cross-talk among palindromic overhangs (Figure S10).
 
-   Grammar, one key per line, comments with // or slash-star. The brace
-   of this block may sit on the same line. This file does not change the
-   protocol or reagents parsers.
+   Grammar, one key per line, comments with // or slash-star. The opening
+   brace may sit on the golden_gate line or on a later line, with blank
+   lines in between. A `{` that belongs to a different block is not taken.
+   This file does not change the protocol or reagents parsers.
 
      golden_gate lac {
        enzyme: BsaI
@@ -230,20 +231,41 @@
     });
   }
 
+  const BARE = /^\s*golden_gate(?:\s+([A-Za-z_][\w]*))?\s*$/;
+
+  function braceAfter(lines, from) {
+    let j = from;
+    while (j < lines.length && lines[j].trim() === '') j += 1;
+    if (j < lines.length && /^\s*\{/.test(lines[j])) return j;
+    return -1;
+  }
+
   function parseSource(text) {
     const lines = uncomment(text).split('\n');
     const blocks = [];
     let i = 0;
     while (i < lines.length) {
-      if (!OPEN.test(lines[i])) {
+      const same = lines[i].match(OPEN);
+      const bare = same ? null : lines[i].match(BARE);
+      if (!same && !bare) {
         i += 1;
         continue;
       }
-      const nameMatch = lines[i].match(OPEN);
-      const block = { name: (nameMatch && nameMatch[1]) || '', line: i + 1, junctions: [] };
+      const declaredAt = i;
+      let start = i;
+      if (!same) {
+        const brace = braceAfter(lines, i + 1);
+        if (brace < 0) {
+          i += 1;
+          continue;
+        }
+        start = brace;
+      }
+      const block = { name: ((same || bare)[1]) || '', line: declaredAt + 1, junctions: [] };
       let depth = 0;
       let closed = false;
       let first = true;
+      i = start;
       while (i < lines.length && !closed) {
         const walked = walkLine(lines[i], depth, first);
         depth = walked.depth;
