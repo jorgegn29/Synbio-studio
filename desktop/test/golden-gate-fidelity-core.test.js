@@ -315,3 +315,84 @@ test('diagnostics rule 28 publishes the duplicate and stays silent on examples a
   assert.equal(file.includes('Humanidad'), false);
   assert.equal(core.CITE.potapov.includes('doi:10.1021/acssynbio.8b00333'), true);
 });
+
+test('a comment between the golden_gate header and the brace still scores the overhang', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+  const tail = [
+    '{',
+    '  junction a: GGCG',
+    '}',
+  ];
+  const lineComment = ['golden_gate', '// nota de unión'].concat(tail).join('\n');
+  const namedComment = ['golden_gate lac', '// nota de unión'].concat(tail).join('\n');
+  const blockComment = ['golden_gate', '/* nota de unión */'].concat(tail).join('\n');
+  const blockSpan = ['golden_gate', '/* nota', '   de unión */'].concat(tail).join('\n');
+
+  function published(text) {
+    return diag.runDiagnostics(text).filter((item) => item.source === 'OverhangFidelity');
+  }
+
+  [lineComment, namedComment, blockComment, blockSpan].forEach((text) => {
+    const report = core.evaluateSource(text);
+    const marks = published(text);
+    assert.deepEqual(marks.map((item) => item.code), ['W-OH-GC', 'W-OH-LOWFID']);
+    assert.deepEqual(marks.map((item) => item.code), report.diagnostics.map((item) => item.code));
+    assert.deepEqual(marks.map((item) => item.message), report.diagnostics.map((item) => item.message));
+    assert.deepEqual(marks.map((item) => item.startLine), report.diagnostics.map((item) => item.line));
+    assert.equal(report.blocks[0].junctions[0].seq, 'GGCG');
+    assert.equal(coverage.evaluate(text).inventory.find((item) => item.source === 'OverhangFidelity').status, coverage.EXECUTED);
+  });
+  assert.equal(core.evaluateSource(namedComment).blocks[0].name, 'lac');
+
+  const hidden = [
+    '// golden_gate',
+    '// {',
+    '//   junction a: GGCG',
+  ].join('\n');
+  const hiddenBlock = [
+    '/*',
+    'golden_gate',
+    '{',
+    '  junction a: GGCG',
+    '}',
+    '*/',
+  ].join('\n');
+  [hidden, hiddenBlock].forEach((text) => {
+    assert.deepEqual(published(text), []);
+    assert.equal(core.evaluateSource(text).applicable, false);
+    assert.equal(coverage.evaluate(text).inventory.find((item) => item.source === 'OverhangFidelity').status, coverage.MISSING);
+  });
+});
+
+test('a junction written on the golden_gate opening-brace line is read', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+  const tucked = [
+    'golden_gate',
+    '{ junction a: GGCG }',
+  ].join('\n');
+  const named = [
+    'golden_gate lac',
+    '// nota de unión',
+    '{ junction a: GGCG }',
+  ].join('\n');
+
+  function published(text) {
+    return diag.runDiagnostics(text).filter((item) => item.source === 'OverhangFidelity');
+  }
+
+  [tucked, named].forEach((text) => {
+    const report = core.evaluateSource(text);
+    const marks = published(text);
+    assert.deepEqual(marks.map((item) => item.code), ['W-OH-GC', 'W-OH-LOWFID']);
+    assert.deepEqual(marks.map((item) => item.startLine), report.diagnostics.map((item) => item.line));
+    assert.equal(report.blocks[0].junctions.length, 1);
+    assert.equal(report.blocks[0].junctions[0].id, 'a');
+    assert.equal(report.blocks[0].junctions[0].seq, 'GGCG');
+    assert.equal(coverage.evaluate(text).inventory.find((item) => item.source === 'OverhangFidelity').status, coverage.EXECUTED);
+  });
+  assert.equal(core.evaluateSource(tucked).diagnostics.find((item) => item.code === 'W-OH-GC').line, 2);
+  assert.equal(core.evaluateSource(named).blocks[0].name, 'lac');
+  assert.equal(core.evaluateSource(named).diagnostics.find((item) => item.code === 'W-OH-GC').line, 3);
+});
