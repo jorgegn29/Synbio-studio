@@ -1713,7 +1713,10 @@ const BioDiagnostics = (function () {
   function diagOverhang(code) {
     const core = overhangCore();
     const text = String(code || '');
-    if (!core || !/^\s*golden_gate(?:\s+[A-Za-z_][\w]*)?\s*\{/m.test(text)) return [];
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `golden_gate` and `{` is whitespace there; the raw
+    // text would hide the brace and the rule would stay silent.
+    if (!core || !/^\s*golden_gate(?:\s+[A-Za-z_][\w]*)?\s*\{/m.test(visibleSource(text))) return [];
     let result = null;
     try {
       result = core.evaluateSource(text);
