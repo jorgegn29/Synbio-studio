@@ -155,6 +155,31 @@
     return 'unknown';
   }
 
+  function rbsBodies(text) {
+    const re = /^\s*rbs(?:\s+[A-Za-z_][\w]*)?(?:\s*\([^)]*\))?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      for (let i = braceAt; i < src.length; i += 1) {
+        if (src[i] === '{') depth += 1;
+        else if (src[i] === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
   function blockBodies(text, keyword) {
     const lines = String(text || '').split('\n');
     const bodies = [];
@@ -234,6 +259,7 @@
     const terminatorBlocks = blockBodies(text, 'terminator');
     const promoterSeq = promoterBlocks.some((body) => quotedDna(body).length > 0);
     const terminatorSeq = terminatorBlocks.some((body) => quotedDna(body).length > 0);
+    const rbsSeq = rbsBodies(text).some((body) => /(?:sequence|data)(?:\s+[A-Za-z_][\w]*)?\s*[:=]\s*["'][^"']+["']/i.test(body));
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -280,6 +306,7 @@
       dnaAny: dna.length > 0,
       promoterSeq,
       terminatorSeq,
+      rbsSeq,
       promoters,
       genes,
       rbs,
@@ -513,6 +540,15 @@
       'dentro de un bloque `terminator nombre { sequence: "..." }`.',
       'La geometría del terminador intrínseco citada para E. coli',
     ));
+    rows.push(bacterialGeometry(
+      facts,
+      'RbsSpacing',
+      29,
+      facts.rbsSeq && !eukaryotic(facts),
+      'sequence',
+      'dentro de un bloque `rbs nombre { sequence: "..." }` con la región líder y el codón de inicio.',
+      'La geometría Shine-Dalgarno citada para E. coli',
+    ));
 
     rows.push(facts.plasmid
       ? entry('PlasmidCoex', 20, EXECUTED, 0, { reason: 'Hay un origen o un marcador.' })
@@ -658,6 +694,12 @@
       where: 'dentro de un bloque `terminator nombre { sequence: "..." }`.',
       literal: 'terminator tCov {\n  sequence: "AAAAACCCCCGGGGGTTTTTT"\n}',
       skip: (facts) => facts.terminatorSeq || eukaryotic(facts),
+    },
+    {
+      field: 'sequence',
+      where: 'dentro de un bloque `rbs nombre { sequence: "..." }` con la región líder y el codón de inicio.',
+      literal: 'rbs rCov {\n  sequence: "GAGGTAAAAAATG"\n}',
+      skip: (facts) => facts.rbsSeq || eukaryotic(facts),
     },
     {
       field: 'origin_organism',
