@@ -11,7 +11,12 @@
 
    A biological figure below is copied from the citation next to it.
    A cutoff this module chose is named in HEURISTICS and the diagnostic
-   says so. No figure is invented to fill a gap. */
+   says so. No figure is invented to fill a gap.
+
+   The `{` that opens the reagents block may be on a later line. Blank
+   lines between `reagents` and that brace are skipped. A `{` that
+   shares its line with another block is not this brace. The brace
+   that opens a reagent may already sit on the next line. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -228,6 +233,16 @@
     let implicit = null;
     let blockHadItem = false;
     let defaults = blankReagent(1, '');
+    let pending = '';
+    let pendingLine = 1;
+    function openReagents(at) {
+      inBlock = true;
+      pending = '';
+      rel = 1;
+      blockHadItem = false;
+      implicit = null;
+      defaults = blankReagent(at, '');
+    }
     function finishItem() {
       if (!item) return;
       reagents.push(mergeReagent(defaults, item));
@@ -250,12 +265,21 @@
       const lineNo = index + 1;
       const trimmed = line.trim();
       if (!inBlock) {
+        if (pending) {
+          if (!trimmed) return;
+          if (trimmed.charAt(0) === '{') {
+            openReagents(pendingLine);
+            return;
+          }
+          pending = '';
+        }
         if (/^reagents\s*\{/.test(trimmed)) {
-          inBlock = true;
-          rel = 1;
-          blockHadItem = false;
-          implicit = null;
-          defaults = blankReagent(lineNo, '');
+          openReagents(lineNo);
+          return;
+        }
+        if (/^reagents\s*$/.test(trimmed)) {
+          pending = trimmed;
+          pendingLine = lineNo;
         }
         return;
       }

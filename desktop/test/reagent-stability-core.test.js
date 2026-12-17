@@ -816,3 +816,89 @@ test('diagnostics rule 26 publishes the expiry and stays silent without a reagen
     assert.deepEqual(markers, [], file);
   });
 });
+
+test('an opening brace on the next line is the same reagents block', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+  const body = [
+    '  reagent amp {',
+    '    kind: ampicillin',
+    '    expires: 2020-01-01',
+    '  }',
+  ];
+  const same = ['reagents {'].concat(body, ['}']).join('\n');
+  const next = ['reagents', '{'].concat(body, ['}']).join('\n');
+  const indented = ['reagents', '  {'].concat(body, ['}']).join('\n');
+  const blank = ['reagents', '', '{'].concat(body, ['}']).join('\n');
+  const inner = [
+    'reagents {',
+    '  reagent amp',
+    '  {',
+    '    kind: ampicillin',
+    '    expires: 2020-01-01',
+    '  }',
+    '}',
+  ].join('\n');
+  const both = [
+    'reagents',
+    '{',
+    '  reagent amp',
+    '  {',
+    '    kind: ampicillin',
+    '    expires: 2020-01-01',
+    '  }',
+    '}',
+  ].join('\n');
+
+  function marks(text) {
+    return diag.runDiagnostics(text)
+      .filter((item) => item.source === 'ReagentStability')
+      .map((item) => item.code);
+  }
+
+  const expected = ['W-STAB-TRACE', 'I-STAB-DATE', 'W-STAB-SOLVENT', 'I-STAB-HEAT'];
+  assert.deepEqual(marks(same), expected);
+  [next, indented, blank, inner, both].forEach((text) => {
+    assert.deepEqual(marks(text), expected);
+  });
+
+  const sameReport = core.evaluateSource(same);
+  const nextReport = core.evaluateSource(next);
+  assert.equal(sameReport.applicable, true);
+  assert.equal(nextReport.applicable, true);
+  assert.equal(sameReport.diagnostics.find((item) => item.code === 'W-STAB-TRACE').line, 2);
+  assert.equal(nextReport.diagnostics.find((item) => item.code === 'W-STAB-TRACE').line, 3);
+  assert.equal(core.evaluateSource(inner).diagnostics.find((item) => item.code === 'W-STAB-TRACE').line, 2);
+  assert.deepEqual(
+    sameReport.diagnostics.map((item) => item.message),
+    nextReport.diagnostics.map((item) => item.message),
+  );
+
+  const emptySame = core.evaluateSource('reagents {\n}\n');
+  const emptyNext = core.evaluateSource('reagents\n{\n}\n');
+  assert.equal(emptySame.applicable, false);
+  assert.equal(emptyNext.applicable, false);
+  assert.deepEqual(emptySame.diagnostics, []);
+  assert.deepEqual(emptyNext.diagnostics, []);
+
+  const absent = 'circuit Plain {\n  organism: E_coli\n}\n';
+  assert.deepEqual(marks(absent), []);
+  assert.equal(coverage.evaluate(absent).inventory.find((item) => item.source === 'ReagentStability').status, coverage.MISSING);
+  assert.deepEqual(marks('reagents\n'), []);
+  assert.equal(coverage.evaluate('reagents\n').inventory.find((item) => item.source === 'ReagentStability').status, coverage.MISSING);
+
+  const otherBlock = [
+    'reagents',
+    'circuit c {',
+    '  reagent amp {',
+    '    kind: ampicillin',
+    '    expires: 2020-01-01',
+    '  }',
+    '}',
+  ].join('\n');
+  assert.deepEqual(marks(otherBlock), []);
+  assert.equal(core.evaluateSource(otherBlock).applicable, false);
+
+  assert.equal(coverage.evaluate(next).inventory.find((item) => item.source === 'ReagentStability').status, coverage.EXECUTED);
+  assert.equal(coverage.evaluate(same).inventory.find((item) => item.source === 'ReagentStability').status, coverage.EXECUTED);
+});

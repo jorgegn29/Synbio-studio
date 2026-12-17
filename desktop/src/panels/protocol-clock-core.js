@@ -45,7 +45,12 @@
 
    Without after, a step depends on the previous step in source order.
    Without pause: yes, the step does not admit a pause. A bare number
-   is not read as seconds or as hours. */
+   is not read as seconds or as hours.
+
+   The `{` that opens the protocol may be on a later line. Blank lines,
+   and one name on its own line, may sit between `protocol` and that
+   brace. A `{` that shares its line with another block is not this
+   brace. The brace that opens a step may already sit on the next line. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -495,6 +500,18 @@
     let tube = '';
     let start = '';
     let protocolLine = 1;
+    let pending = '';
+    let pendingLine = 1;
+    function openProtocol(at) {
+      inBlock = true;
+      opened = true;
+      pending = '';
+      rel = 1;
+      protocolLine = at;
+      strain = '';
+      tube = '';
+      start = '';
+    }
     function closeItem() {
       if (!item) return;
       steps.push(finishStep(item, strain, tube));
@@ -504,14 +521,26 @@
       const lineNo = index + 1;
       const trimmed = line.trim();
       if (!inBlock) {
+        if (pending) {
+          if (!trimmed) return;
+          if (trimmed.charAt(0) === '{') {
+            openProtocol(pendingLine);
+            return;
+          }
+          const extended = pending + '\n' + trimmed;
+          if (/^protocol(?:\s+[A-Za-z_][\w]*)?\s*$/.test(extended)) {
+            pending = extended;
+            return;
+          }
+          pending = '';
+        }
         if (/^protocol(?:\s+[A-Za-z_][\w]*)?\s*\{/.test(trimmed)) {
-          inBlock = true;
-          opened = true;
-          rel = 1;
-          protocolLine = lineNo;
-          strain = '';
-          tube = '';
-          start = '';
+          openProtocol(lineNo);
+          return;
+        }
+        if (/^protocol(?:\s+[A-Za-z_][\w]*)?\s*$/.test(trimmed)) {
+          pending = trimmed;
+          pendingLine = lineNo;
         }
         return;
       }
