@@ -49,8 +49,10 @@
 
    The `{` that opens the protocol may be on a later line. Blank lines,
    and one name on its own line, may sit between `protocol` and that
-   brace. A `{` that shares its line with another block is not this
-   brace. The brace that opens a step may already sit on the next line. */
+   brace. A comment between them is already whitespace before this scan.
+   Text after that `{` on the same line is inside the block (`{ step shock {`).
+   A `{` that shares its line with another block is not this brace.
+   The brace that opens a step may already sit on the next line. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -517,33 +519,24 @@
       steps.push(finishStep(item, strain, tube));
       item = null;
     }
-    lines.forEach(function (line, index) {
-      const lineNo = index + 1;
-      const trimmed = line.trim();
-      if (!inBlock) {
-        if (pending) {
-          if (!trimmed) return;
-          if (trimmed.charAt(0) === '{') {
-            openProtocol(pendingLine);
-            return;
-          }
-          const extended = pending + '\n' + trimmed;
-          if (/^protocol(?:\s+[A-Za-z_][\w]*)?\s*$/.test(extended)) {
-            pending = extended;
-            return;
-          }
-          pending = '';
+    function afterOpeningBrace(text) {
+      let quote = null;
+      for (let i = 0; i < text.length; i += 1) {
+        const ch = text[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+          continue;
         }
-        if (/^protocol(?:\s+[A-Za-z_][\w]*)?\s*\{/.test(trimmed)) {
-          openProtocol(lineNo);
-          return;
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          continue;
         }
-        if (/^protocol(?:\s+[A-Za-z_][\w]*)?\s*$/.test(trimmed)) {
-          pending = trimmed;
-          pendingLine = lineNo;
-        }
-        return;
+        if (ch === '{') return text.slice(i + 1);
       }
+      return '';
+    }
+    function readInside(text, lineNo) {
+      const trimmed = text.trim();
       const header = trimmed.match(/^step\b(?:\s+([^{]+?))?\s*\{?\s*$/i);
       const keyed = trimmed.match(/^([A-Za-z_][\w]*)\s*:\s*(.*)$/);
       if (header && rel === 1) {
@@ -558,7 +551,7 @@
         else if (key === 'tube' || key === 'tubo') tube = value;
         else if (key === 'start' || key === 'inicio' || key === 'at') start = value;
       }
-      const delta = braceDelta(line);
+      const delta = braceDelta(text);
       const next = rel + delta;
       if (item && delta < 0 && next <= 1) closeItem();
       rel = next;
@@ -567,6 +560,41 @@
         inBlock = false;
         rel = 0;
       }
+    }
+    function resumeAfterBrace(rawLine, lineNo) {
+      const rest = afterOpeningBrace(rawLine);
+      if (rest.trim()) readInside(rest, lineNo);
+    }
+    lines.forEach(function (line, index) {
+      const lineNo = index + 1;
+      const trimmed = line.trim();
+      if (!inBlock) {
+        if (pending) {
+          if (!trimmed) return;
+          if (trimmed.charAt(0) === '{') {
+            openProtocol(pendingLine);
+            resumeAfterBrace(line, lineNo);
+            return;
+          }
+          const extended = pending + '\n' + trimmed;
+          if (/^protocol(?:\s+[A-Za-z_][\w]*)?\s*$/.test(extended)) {
+            pending = extended;
+            return;
+          }
+          pending = '';
+        }
+        if (/^protocol(?:\s+[A-Za-z_][\w]*)?\s*\{/.test(trimmed)) {
+          openProtocol(lineNo);
+          resumeAfterBrace(line, lineNo);
+          return;
+        }
+        if (/^protocol(?:\s+[A-Za-z_][\w]*)?\s*$/.test(trimmed)) {
+          pending = trimmed;
+          pendingLine = lineNo;
+        }
+        return;
+      }
+      readInside(line, lineNo);
     });
     if (inBlock) closeItem();
     return { opened: opened, start: start, strain: strain, tube: tube, line: protocolLine, steps: steps };

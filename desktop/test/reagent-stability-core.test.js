@@ -902,3 +902,60 @@ test('an opening brace on the next line is the same reagents block', () => {
   assert.equal(coverage.evaluate(next).inventory.find((item) => item.source === 'ReagentStability').status, coverage.EXECUTED);
   assert.equal(coverage.evaluate(same).inventory.find((item) => item.source === 'ReagentStability').status, coverage.EXECUTED);
 });
+
+test('a comment between the reagents header and the brace still runs stability', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+  const tail = [
+    '{',
+    '  reagent amp {',
+    '    kind: ampicillin',
+    '    expires: 2020-01-01',
+    '  }',
+    '}',
+  ];
+  const lineComment = ['reagents', '// nota de lote'].concat(tail).join('\n');
+  const blockComment = ['reagents', '/* nota de lote */'].concat(tail).join('\n');
+  const blockSpan = ['reagents', '/* nota', '   de lote */'].concat(tail).join('\n');
+  const expected = ['W-STAB-TRACE', 'I-STAB-DATE', 'W-STAB-SOLVENT', 'I-STAB-HEAT'];
+
+  function marks(text) {
+    return diag.runDiagnostics(text)
+      .filter((item) => item.source === 'ReagentStability')
+      .map((item) => item.code);
+  }
+
+  [lineComment, blockComment, blockSpan].forEach((text) => {
+    assert.deepEqual(marks(text), expected);
+    assert.equal(coverage.evaluate(text).inventory.find((item) => item.source === 'ReagentStability').status, coverage.EXECUTED);
+  });
+
+  const hidden = [
+    '// reagents',
+    '// {',
+    '//   reagent amp { kind: ampicillin expires: 2020-01-01 }',
+  ].join('\n');
+  assert.deepEqual(marks(hidden), []);
+  assert.equal(coverage.evaluate(hidden).inventory.find((item) => item.source === 'ReagentStability').status, coverage.MISSING);
+});
+
+test('a reagent written on the reagents opening-brace line is read', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const tucked = [
+    'reagents',
+    '{ reagent amp {',
+    '    kind: ampicillin',
+    '    expires: 2020-01-01',
+    '  }',
+    '}',
+  ].join('\n');
+  const marks = diag.runDiagnostics(tucked)
+    .filter((item) => item.source === 'ReagentStability')
+    .map((item) => item.code);
+  assert.deepEqual(marks, ['W-STAB-TRACE', 'I-STAB-DATE', 'W-STAB-SOLVENT', 'I-STAB-HEAT']);
+  const report = core.evaluateSource(tucked);
+  assert.equal(report.applicable, true);
+  assert.equal(report.reagents.length, 1);
+  assert.equal(report.reagents[0].name, 'amp');
+  assert.equal(report.diagnostics.find((item) => item.code === 'W-STAB-TRACE').line, 2);
+});

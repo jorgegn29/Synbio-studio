@@ -1619,7 +1619,10 @@ const BioDiagnostics = (function () {
   function diagReagent(code) {
     const core = reagentCore();
     const text = String(code || '');
-    if (!core || !/^\s*reagents\s*\{/m.test(text)) return [];
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `reagents` and `{` is whitespace there; the raw
+    // text would hide the brace and the rule would stay silent.
+    if (!core || !/^\s*reagents\s*\{/m.test(visibleSource(text))) return [];
     let result = null;
     try {
       result = core.evaluateSource(text);
@@ -1663,7 +1666,10 @@ const BioDiagnostics = (function () {
   function diagClock(code) {
     const core = clockCore();
     const text = String(code || '');
-    if (!core || !/^\s*protocol(?:\s+[A-Za-z_][\w]*)?\s*\{/m.test(text)) return [];
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `protocol` and `{` is whitespace there; the raw
+    // text would hide the brace and the rule would stay silent.
+    if (!core || !/^\s*protocol(?:\s+[A-Za-z_][\w]*)?\s*\{/m.test(visibleSource(text))) return [];
     let result = null;
     try {
       result = core.evaluateSource(text);
