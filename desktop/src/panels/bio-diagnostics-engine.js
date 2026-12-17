@@ -1688,6 +1688,50 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function overhangCore() {
+    if (typeof require === 'function') {
+      try { return require('./golden-gate-fidelity-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof GoldenGateFidelityCore !== 'undefined') return GoldenGateFidelityCore;
+    if (typeof globalThis !== 'undefined' && globalThis.GoldenGateFidelityCore) return globalThis.GoldenGateFidelityCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 28 — Golden Gate / Type IIS 4 nt overhang ligation fidelity.
+     Repeated overhangs, a self-complementary palindrome, and overhangs
+     Potapov et al. 2018 name as mismatch-prone or slow. Silent unless a
+     golden_gate block is opened. Not assembly-screening and not Gibson Tm.
+     No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagOverhang(code) {
+    const core = overhangCore();
+    const text = String(code || '');
+    if (!core || !/^\s*golden_gate(?:\s+[A-Za-z_][\w]*)?\s*\{/m.test(text)) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-OH-ENGINE: ${error.message}`,
+        source: 'OverhangFidelity',
+        code: 'I-OH-ENGINE',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'OverhangFidelity',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2006,6 +2050,9 @@ const BioDiagnostics = (function () {
     // Rule 27: protocol clock. Silent unless a protocol block is opened.
     markers.push(...diagClock(code));
 
+    // Rule 28: Golden Gate overhang fidelity. Silent unless a golden_gate block is opened.
+    markers.push(...diagOverhang(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2078,6 +2125,7 @@ const BioDiagnostics = (function () {
     diagReadout,
     diagNutrition,
     diagClock,
+    diagOverhang,
     diagCoverage,
   };
 

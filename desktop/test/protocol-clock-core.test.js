@@ -479,7 +479,7 @@ test('diagnostics rule 27 publishes the shock and stays silent without a protoco
   const row = quiet.inventory.find((item) => item.source === 'ProtocolClock');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 27);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 22 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 23 calladas.');
   const declared = coverage.evaluate('circuit Named {\n  protocol {\n  }\n}');
   assert.equal(declared.inventory.find((item) => item.source === 'ProtocolClock').status, coverage.EXECUTED);
 
