@@ -44,14 +44,14 @@ test('yeast design marks bacterial rules not applicable and does not charge them
     '  gene: ADE2',
     '}',
   ].join('\n'));
-  ['Sigma70', 'TermGeom', 'MethylSens'].forEach((source) => {
+  ['Sigma70', 'TermGeom', 'MethylSens', 'RbsSpacing'].forEach((source) => {
     const item = row(report, source);
     assert.equal(item.status, core.NOT_HOST);
     assert.equal(item.risk, 0);
     assert.match(item.reason, /S_cerevisiae/);
     assert.match(item.reason, /levadura/);
   });
-  const charged = report.inventory.filter((item) => item.source === 'Sigma70' || item.source === 'TermGeom' || item.source === 'MethylSens');
+  const charged = report.inventory.filter((item) => item.source === 'Sigma70' || item.source === 'TermGeom' || item.source === 'MethylSens' || item.source === 'RbsSpacing');
   assert.equal(charged.every((item) => item.status === core.NOT_HOST), true);
   assert.equal(report.applicable, report.inventory.length - charged.length);
   assert.equal(report.notApplicable, charged.length);
@@ -103,6 +103,9 @@ test('a complete declared design stays under the warning and covers every applic
     '  }',
     '  terminator tCov {',
     '    sequence: "AAAAACCCCCGGGGGTTTTTT"',
+    '  }',
+    '  rbs rCov {',
+    '    sequence: "GAGGTAAAAAATG"',
     '  }',
     '  assembly { enzyme: EcoRI }',
     '  synthesis { }',
@@ -182,6 +185,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  marker: AmpR',
     '  promoter pTet { sequence: "TTGACATTTTATATTTTTACATATAAT" }',
     '  terminator tCov { sequence: "AAAAACCCCCGGGGGTTTTTT" }',
+    '  rbs rCov { sequence: "GAGGTAAAAAATG" }',
     '  assembly { enzyme: EcoRI }',
     '  synthesis { }',
     '  doe { }',

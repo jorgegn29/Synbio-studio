@@ -125,6 +125,16 @@
       path. Silent unless that block is opened. Not a calendar, not a
       LIMS, not bench stock, not tube custody, and not reporter
       maturation. The sequence is not rewritten.
+   ㉙ RBS / Shine-Dalgarno geometry (W-RBS-* / I-RBS-SPACE / I-RBS):
+      aligned spacing from a Shine-Dalgarno core to the start codon of
+      a sequence inside an rbs block. 5 nt with ATG is silent. 2–15 nt
+      except 5 is info. Below 2 or above 15 is a warning, only in a
+      declared E. coli host. A missing core, a backwards core, GTG/TTG,
+      a non-canonical start, a stop in the next codon, or another
+      canonical codon in the spacer is a warning in that host. No host,
+      or a host that is not E. coli, is at most info. Yeast, mammalian,
+      and plant hosts stay silent. An rbs with no sequence is skipped.
+      The sequence is not rewritten and no initiation rate is predicted.
    ㉔ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
@@ -1741,6 +1751,52 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function rbsCore() {
+    if (typeof require === 'function') {
+      try { return require('./rbs-spacing-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof RbsSpacingCore !== 'undefined') return RbsSpacingCore;
+    if (typeof globalThis !== 'undefined' && globalThis.RbsSpacingCore) return globalThis.RbsSpacingCore;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 29 — RBS / Shine-Dalgarno geometry. Aligned spacing from the
+     core to the start codon of a sequence inside an rbs block. A missing
+     host, or a host that is not E. coli, stays informational. Yeast,
+     mammalian, and plant hosts stay silent. No sequence, no marker.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagRbs(code) {
+    const core = rbsCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `rbs` and `{` is whitespace there; the raw
+    // text would hide the brace and the rule would stay silent.
+    if (!core || !/^\s*rbs(?:\s+[A-Za-z_][\w]*)?(?:\s*\([^)]*\))?\s*\{/im.test(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-RBS: ${error.message}`,
+        source: 'RbsSpacing',
+        code: 'I-RBS',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'RbsSpacing',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2062,6 +2118,9 @@ const BioDiagnostics = (function () {
     // Rule 28: Golden Gate overhang fidelity. Silent unless a golden_gate block is opened.
     markers.push(...diagOverhang(code));
 
+    // Rule 29: Shine-Dalgarno aligned spacing. Silent unless an rbs block is opened.
+    markers.push(...diagRbs(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2135,6 +2194,7 @@ const BioDiagnostics = (function () {
     diagNutrition,
     diagClock,
     diagOverhang,
+    diagRbs,
     diagCoverage,
   };
 
