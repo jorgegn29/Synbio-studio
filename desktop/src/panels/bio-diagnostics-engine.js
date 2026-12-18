@@ -1855,6 +1855,53 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function fusionCore() {
+    if (typeof require === 'function') {
+      try { return require('./fusion-frame-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioFusionFrame !== 'undefined') return SynBioFusionFrame;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioFusionFrame) return globalThis.SynBioFusionFrame;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 31 — Fusion-protein frame. Reading frame between segments,
+     internal stops, linker length, composition and exact DNA repeats,
+     and 2A peptides in an explicit bacterial host. Inside a fusion
+     block only. It does not predict folding, solubility, or activity.
+     No segment, no marker.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagFusion(code) {
+    const core = fusionCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `fusion` and `{` is whitespace there; the raw
+    // text would hide the brace and the rule would stay silent.
+    if (!core || !/^\s*fusion(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-FUS: ${error.message}`,
+        source: 'FusionFrame',
+        code: 'I-FUS',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'FusionFrame',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2182,6 +2229,9 @@ const BioDiagnostics = (function () {
     // Rule 30: CRISPR guide geometry. Silent unless an sgrna, grna, or crispr block is opened.
     markers.push(...diagCrispr(code));
 
+    // Rule 31: fusion-protein frame. Silent unless a fusion block is opened.
+    markers.push(...diagFusion(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2257,6 +2307,7 @@ const BioDiagnostics = (function () {
     diagOverhang,
     diagRbs,
     diagCrispr,
+    diagFusion,
     diagCoverage,
   };
 
