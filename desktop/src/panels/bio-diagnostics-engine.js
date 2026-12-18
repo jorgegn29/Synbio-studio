@@ -135,6 +135,17 @@
       or a host that is not E. coli, is at most info. Yeast, mammalian,
       and plant hosts stay silent. An rbs with no sequence is skipped.
       The sequence is not rewritten and no initiation rate is predicted.
+   ㉚ CRISPR guide geometry (W-CRISPR-CHARS / W-CRISPR-PAM-IN-SPACER /
+      W-CRISPR-LEN / W-CRISPR-POLY-T / W-CRISPR-GC / W-CRISPR-HAIRPIN /
+      W-CRISPR-NO-TARGET / W-CRISPR-BAD-PAM / W-CRISPR-MULTI-TARGET /
+      I-CRISPR-TARGET / I-CRISPR-5G / I-CRISPR): local spacer geometry
+      inside an sgrna, grna, or crispr block. SpCas9 is 17–20 nt, SaCas9
+      21–22 nt with NNGRRT, Cas12a 20–23 nt with a 5' TTTV. A glued PAM,
+      four T under Pol III, GC under 25% or over 75%, an internal stem,
+      or SpCas9 scaffold complementarity are warnings. A declared target
+      is searched only inside that sequence. Genomic off-targets and ML
+      scores are not computed. No spacer, no marker. The sequence is not
+      rewritten.
    ㉔ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
@@ -1797,6 +1808,53 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function crisprCore() {
+    if (typeof require === 'function') {
+      try { return require('./crispr-guide-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioCrisprGuide !== 'undefined') return SynBioCrisprGuide;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioCrisprGuide) return globalThis.SynBioCrisprGuide;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 30 — CRISPR guide geometry. Spacer length, a PAM glued to the
+     spacer, Pol III TTTT, GC, an internal stem, and SpCas9 scaffold
+     complementarity inside an sgrna, grna, or crispr block. A declared
+     target is checked only against DNA in the same file. Genomic
+     off-targets and ML scores are not computed. No spacer, no marker.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagCrispr(code) {
+    const core = crisprCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `sgrna` / `grna` / `crispr` and `{` is whitespace
+    // there; the raw text would hide the brace and the rule would stay silent.
+    if (!core || !/^\s*(?:sgrna|grna|crispr)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-CRISPR: ${error.message}`,
+        source: 'CrisprGuide',
+        code: 'I-CRISPR',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'CrisprGuide',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2121,6 +2179,9 @@ const BioDiagnostics = (function () {
     // Rule 29: Shine-Dalgarno aligned spacing. Silent unless an rbs block is opened.
     markers.push(...diagRbs(code));
 
+    // Rule 30: CRISPR guide geometry. Silent unless an sgrna, grna, or crispr block is opened.
+    markers.push(...diagCrispr(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2195,6 +2256,7 @@ const BioDiagnostics = (function () {
     diagClock,
     diagOverhang,
     diagRbs,
+    diagCrispr,
     diagCoverage,
   };
 

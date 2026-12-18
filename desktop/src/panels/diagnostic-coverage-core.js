@@ -180,6 +180,44 @@
     return bodies;
   }
 
+  function crisprBodies(text) {
+    const re = /^\s*(?:sgrna|grna|crispr)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      for (let i = braceAt; i < src.length; i += 1) {
+        if (src[i] === '{') depth += 1;
+        else if (src[i] === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function crisprHasSpacer(body) {
+    const quoted = /(?:^|[\n{;])\s*(?:spacer|guide|data|sequence(?:\s+[A-Za-z_][\w]*)?)\s*[:=]\s*(["'])([^"']*)\1/gi;
+    let match;
+    while ((match = quoted.exec(body))) {
+      if (String(match[2] || '').replace(/\s+/g, '')) return true;
+    }
+    const bare = /(?:^|[\n{;])\s*(?:spacer|guide|data|sequence(?:\s+[A-Za-z_][\w]*)?)\s*[:=]\s*([^\s"'}\n]+)/gi;
+    while ((match = bare.exec(body))) {
+      if (String(match[1] || '').trim()) return true;
+    }
+    return false;
+  }
+
   function blockBodies(text, keyword) {
     const lines = String(text || '').split('\n');
     const bodies = [];
@@ -260,6 +298,7 @@
     const promoterSeq = promoterBlocks.some((body) => quotedDna(body).length > 0);
     const terminatorSeq = terminatorBlocks.some((body) => quotedDna(body).length > 0);
     const rbsSeq = rbsBodies(text).some((body) => /(?:sequence|data)(?:\s+[A-Za-z_][\w]*)?\s*[:=]\s*["'][^"']+["']/i.test(body));
+    const crisprSeq = crisprBodies(text).some(crisprHasSpacer);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -307,6 +346,7 @@
       promoterSeq,
       terminatorSeq,
       rbsSeq,
+      crisprSeq,
       promoters,
       genes,
       rbs,
@@ -615,6 +655,14 @@
         reason: 'La fidelidad de los overhangs no corre sin ese bloque.',
       }));
 
+    rows.push(facts.crisprSeq
+      ? entry('CrisprGuide', 30, EXECUTED, 0, { reason: 'Hay un bloque sgrna, grna o crispr con espaciador.' })
+      : entry('CrisprGuide', 30, MISSING, LOW, {
+        missingField: 'spacer',
+        where: 'dentro de un bloque `sgrna`, `grna` o `crispr` con `spacer:`, `guide:`, `sequence:` o `data:`.',
+        reason: 'La auditoría del guía no corre sin ese bloque.',
+      }));
+
     return rows;
   }
 
@@ -784,6 +832,12 @@
       where: 'un bloque `golden_gate { junction nombre: ACGT }`.',
       literal: 'golden_gate {\n  junction entry: TGCC\n}',
       skip: (facts) => facts.goldenGate,
+    },
+    {
+      field: 'spacer',
+      where: 'dentro de un bloque `sgrna`, `grna` o `crispr` con `spacer:`, `guide:`, `sequence:` o `data:`.',
+      literal: 'sgrna gCov {\n  spacer: "GGGCGAGGAGCTGTTCACCG"\n}',
+      skip: (facts) => facts.crisprSeq,
     },
     {
       field: 'inducer',

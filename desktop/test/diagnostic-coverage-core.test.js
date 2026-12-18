@@ -118,6 +118,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  reagents { }',
     '  protocol { }',
     '  golden_gate { junction entry: TGCC }',
+    '  sgrna gCov { spacer: "GGGCGAGGAGCTGTTCACCG" }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -197,6 +198,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  reagents { }',
     '  protocol { }',
     '  golden_gate { junction entry: TGCC }',
+    '  sgrna gCov { spacer: "GGGCGAGGAGCTGTTCACCG" }',
     '  synbio.lock',
     '}',
   ].join('\n');
