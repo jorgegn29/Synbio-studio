@@ -205,6 +205,47 @@
     return bodies;
   }
 
+  function fusionBodies(text) {
+    const re = /^\s*fusion(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      for (let i = braceAt; i < src.length; i += 1) {
+        if (src[i] === '{') depth += 1;
+        else if (src[i] === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function fusionHasSegment(body) {
+    const re = /(?:^|[\n{;,])\s*(?:part|domain|segment|cds|linker|tag|peptide2a|2a)\s*:\s*/gi;
+    let match;
+    while ((match = re.exec(body))) {
+      const rest = body.slice(match.index + match[0].length);
+      const quoted = rest.match(/^(["'])([^"']*)\1/);
+      if (quoted) {
+        if (String(quoted[2] || '').trim()) return true;
+        continue;
+      }
+      const bare = rest.match(/^[^\s,;}\n]+/);
+      if (bare && String(bare[0]).trim()) return true;
+    }
+    return false;
+  }
+
   function crisprHasSpacer(body) {
     const quoted = /(?:^|[\n{;])\s*(?:spacer|guide|data|sequence(?:\s+[A-Za-z_][\w]*)?)\s*[:=]\s*(["'])([^"']*)\1/gi;
     let match;
@@ -299,6 +340,7 @@
     const terminatorSeq = terminatorBlocks.some((body) => quotedDna(body).length > 0);
     const rbsSeq = rbsBodies(text).some((body) => /(?:sequence|data)(?:\s+[A-Za-z_][\w]*)?\s*[:=]\s*["'][^"']+["']/i.test(body));
     const crisprSeq = crisprBodies(text).some(crisprHasSpacer);
+    const fusionSeq = fusionBodies(text).some(fusionHasSegment);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -347,6 +389,7 @@
       terminatorSeq,
       rbsSeq,
       crisprSeq,
+      fusionSeq,
       promoters,
       genes,
       rbs,
@@ -663,6 +706,14 @@
         reason: 'La auditoría del guía no corre sin ese bloque.',
       }));
 
+    rows.push(facts.fusionSeq
+      ? entry('FusionFrame', 31, EXECUTED, 0, { reason: 'Hay un bloque fusion con al menos un segmento.' })
+      : entry('FusionFrame', 31, MISSING, LOW, {
+        missingField: 'fusion',
+        where: 'un bloque `fusion` con `cds:`, `linker:`, `tag:`, `part:`, `domain:`, `segment:`, `peptide2a:` o `2a:`.',
+        reason: 'La auditoría de la proteína de fusión no corre sin ese bloque.',
+      }));
+
     return rows;
   }
 
@@ -838,6 +889,12 @@
       where: 'dentro de un bloque `sgrna`, `grna` o `crispr` con `spacer:`, `guide:`, `sequence:` o `data:`.',
       literal: 'sgrna gCov {\n  spacer: "GGGCGAGGAGCTGTTCACCG"\n}',
       skip: (facts) => facts.crisprSeq,
+    },
+    {
+      field: 'fusion',
+      where: 'un bloque `fusion` con `cds:`, `linker:`, `tag:`, `part:`, `domain:`, `segment:`, `peptide2a:` o `2a:`.',
+      literal: 'fusion fCov {\n  domain: aa:MKTLLL\n  linker: aa:GGGGS\n}',
+      skip: (facts) => facts.fusionSeq,
     },
     {
       field: 'inducer',
