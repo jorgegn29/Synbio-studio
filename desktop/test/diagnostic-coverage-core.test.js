@@ -121,6 +121,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  sgrna gCov { spacer: "GGGCGAGGAGCTGTTCACCG" }',
     '  fusion fCov { domain: aa:MKTLLL linker: aa:GGGGS }',
     '  pcr pCov { forward: "ATGGTGAGCAAGGGCGAGGA" }',
+    '  mutagenesis mCov { site: "NDT" }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -203,6 +204,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  sgrna gCov { spacer: "GGGCGAGGAGCTGTTCACCG" }',
     '  fusion fCov { domain: aa:MKTLLL linker: aa:GGGGS }',
     '  pcr pCov { forward: "ATGGTGAGCAAGGGCGAGGA" }',
+    '  mutagenesis mCov { site: "NDT" }',
     '  synbio.lock',
     '}',
   ].join('\n');
