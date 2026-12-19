@@ -255,6 +255,47 @@
     return bodies;
   }
 
+  function degenerateBodies(text) {
+    const re = /^\s*(?:mutagenesis|saturation|degenerate)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      for (let i = braceAt; i < src.length; i += 1) {
+        if (src[i] === '{') depth += 1;
+        else if (src[i] === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function degenerateHasSite(body) {
+    const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
+    let match;
+    while ((match = re.exec(body))) {
+      const rest = body.slice(match.index + match[0].length);
+      const quoted = rest.match(/^(["'])([^"']*)\1/);
+      if (quoted) {
+        if (String(quoted[2] || '').replace(/[+\s,;]+/g, '')) return true;
+        continue;
+      }
+      const bare = rest.match(/^[^;}\n]+/);
+      if (bare && String(bare[0]).replace(/[+\s,;]+/g, '')) return true;
+    }
+    return false;
+  }
+
   function pcrHasPrimer(body) {
     const re = /(?:^|[\n{;,])\s*(?:forward|fwd|f|reverse|rev|r|primer)\s*:\s*/gi;
     let match;
@@ -383,6 +424,7 @@
     const crisprSeq = crisprBodies(text).some(crisprHasSpacer);
     const fusionSeq = fusionBodies(text).some(fusionHasSegment);
     const primerSeq = pcrBodies(text).some(pcrHasPrimer);
+    const degenerateSeq = degenerateBodies(text).some(degenerateHasSite);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -433,6 +475,7 @@
       crisprSeq,
       fusionSeq,
       primerSeq,
+      degenerateSeq,
       promoters,
       genes,
       rbs,
@@ -765,6 +808,14 @@
         reason: 'La auditoría de cebadores no corre sin ese bloque.',
       }));
 
+    rows.push(facts.degenerateSeq
+      ? entry('DegenerateCodon', 33, EXECUTED, 0, { reason: 'Hay un bloque mutagenesis, saturation o degenerate con al menos un sitio o codón.' })
+      : entry('DegenerateCodon', 33, MISSING, LOW, {
+        missingField: 'mutagenesis',
+        where: 'un bloque `mutagenesis`, `saturation` o `degenerate` con `site:`, `codon:`, `codons:`, `position:`, `pos:` o `sites:`.',
+        reason: 'La auditoría de codones degenerados no corre sin ese bloque.',
+      }));
+
     return rows;
   }
 
@@ -952,6 +1003,12 @@
       where: 'un bloque `pcr` o `primers` con `forward:`, `reverse:` o `primer:`.',
       literal: 'pcr pCov {\n  forward: "ATGGTGAGCAAGGGCGAGGA"\n}',
       skip: (facts) => facts.primerSeq,
+    },
+    {
+      field: 'mutagenesis',
+      where: 'un bloque `mutagenesis`, `saturation` o `degenerate` con `site:`, `codon:` o `codons:`.',
+      literal: 'mutagenesis mCov {\n  site: "NDT"\n}',
+      skip: (facts) => facts.degenerateSeq,
     },
     {
       field: 'inducer',

@@ -146,6 +146,12 @@
       is searched only inside that sequence. Genomic off-targets and ML
       scores are not computed. No spacer, no marker. The sequence is not
       rewritten.
+   ㉝ Degenerate codon / site saturation (W-DEGEN-* / I-DEGEN): IUPAC
+      codon mixtures inside a mutagenesis, saturation, or degenerate
+      block. Exact amino-acid counts, internal stops, redundancy bias,
+      overlapping triplets, N_95 sampling (Patrick 2003) and the
+      combinatorial screen budget. Equimolar IUPAC bases are assumed.
+      No site, no marker. The sequence is not rewritten.
    ㉔ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
@@ -1949,6 +1955,55 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function degenerateCore() {
+    if (typeof require === 'function') {
+      try { return require('./degenerate-codon-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioDegenerateCodon !== 'undefined') return SynBioDegenerateCodon;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioDegenerateCodon) return globalThis.SynBioDegenerateCodon;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 33 — Degenerate codon / site saturation. Exact amino-acid
+     distribution, internal stops, redundancy bias, overlapping
+     triplets in a codon mixture, N_95 (Patrick 2003) and the
+     combinatorial screen budget. Inside a mutagenesis, saturation,
+     or degenerate block only. Equimolar IUPAC bases; no synthesizer
+     bias and no stability or function prediction. No site, no marker.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagDegenerate(code) {
+    const core = degenerateCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `mutagenesis` / `saturation` / `degenerate` and `{`
+    // is whitespace there; the raw text would hide the brace and the rule
+    // would stay silent.
+    if (!core || !/^\s*(?:mutagenesis|saturation|degenerate)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-DEGEN: ${error.message}`,
+        source: 'DegenerateCodon',
+        code: 'I-DEGEN',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'DegenerateCodon',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2282,6 +2337,9 @@ const BioDiagnostics = (function () {
     // Rule 32: PCR primer pair. Silent unless a pcr or primers block is opened.
     markers.push(...diagPrimer(code));
 
+    // Rule 33: degenerate codon / site saturation. Silent unless a mutagenesis, saturation, or degenerate block is opened.
+    markers.push(...diagDegenerate(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2359,6 +2417,7 @@ const BioDiagnostics = (function () {
     diagCrispr,
     diagFusion,
     diagPrimer,
+    diagDegenerate,
     diagCoverage,
   };
 
