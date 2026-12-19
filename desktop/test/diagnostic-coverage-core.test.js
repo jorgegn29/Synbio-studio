@@ -120,6 +120,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  golden_gate { junction entry: TGCC }',
     '  sgrna gCov { spacer: "GGGCGAGGAGCTGTTCACCG" }',
     '  fusion fCov { domain: aa:MKTLLL linker: aa:GGGGS }',
+    '  pcr pCov { forward: "ATGGTGAGCAAGGGCGAGGA" }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -201,6 +202,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  golden_gate { junction entry: TGCC }',
     '  sgrna gCov { spacer: "GGGCGAGGAGCTGTTCACCG" }',
     '  fusion fCov { domain: aa:MKTLLL linker: aa:GGGGS }',
+    '  pcr pCov { forward: "ATGGTGAGCAAGGGCGAGGA" }',
     '  synbio.lock',
     '}',
   ].join('\n');

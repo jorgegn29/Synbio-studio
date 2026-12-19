@@ -1902,6 +1902,53 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function primerCore() {
+    if (typeof require === 'function') {
+      try { return require('./primer-pair-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioPrimerPair !== 'undefined') return SynBioPrimerPair;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioPrimerPair) return globalThis.SynBioPrimerPair;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 32 — PCR primer pair. Nearest-neighbor Tm (SantaLucia 1998,
+     50 mM Na+, 250 nM), ΔTm, GC, 3' end, 3' dimers, hairpins, and
+     exact binding against a declared template. Inside a pcr or
+     primers block only. Proprietary buffers and genome-wide
+     off-targets are not computed. No primer, no marker.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagPrimer(code) {
+    const core = primerCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `pcr` / `primers` and `{` is whitespace there; the
+    // raw text would hide the brace and the rule would stay silent.
+    if (!core || !/^\s*(?:pcr|primers)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-PCR: ${error.message}`,
+        source: 'PrimerPair',
+        code: 'I-PCR',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'PrimerPair',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2232,6 +2279,9 @@ const BioDiagnostics = (function () {
     // Rule 31: fusion-protein frame. Silent unless a fusion block is opened.
     markers.push(...diagFusion(code));
 
+    // Rule 32: PCR primer pair. Silent unless a pcr or primers block is opened.
+    markers.push(...diagPrimer(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2308,6 +2358,7 @@ const BioDiagnostics = (function () {
     diagRbs,
     diagCrispr,
     diagFusion,
+    diagPrimer,
     diagCoverage,
   };
 

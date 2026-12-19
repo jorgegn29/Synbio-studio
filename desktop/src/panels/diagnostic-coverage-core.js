@@ -230,6 +230,47 @@
     return bodies;
   }
 
+  function pcrBodies(text) {
+    const re = /^\s*(?:pcr|primers)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      for (let i = braceAt; i < src.length; i += 1) {
+        if (src[i] === '{') depth += 1;
+        else if (src[i] === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function pcrHasPrimer(body) {
+    const re = /(?:^|[\n{;,])\s*(?:forward|fwd|f|reverse|rev|r|primer)\s*:\s*/gi;
+    let match;
+    while ((match = re.exec(body))) {
+      const rest = body.slice(match.index + match[0].length);
+      const quoted = rest.match(/^(["'])([^"']*)\1/);
+      if (quoted) {
+        if (String(quoted[2] || '').replace(/[|+]/g, '').trim()) return true;
+        continue;
+      }
+      const bare = rest.match(/^[^\s,;}\n]+/);
+      if (bare && String(bare[0]).replace(/[|+]/g, '').trim()) return true;
+    }
+    return false;
+  }
+
   function fusionHasSegment(body) {
     const re = /(?:^|[\n{;,])\s*(?:part|domain|segment|cds|linker|tag|peptide2a|2a)\s*:\s*/gi;
     let match;
@@ -341,6 +382,7 @@
     const rbsSeq = rbsBodies(text).some((body) => /(?:sequence|data)(?:\s+[A-Za-z_][\w]*)?\s*[:=]\s*["'][^"']+["']/i.test(body));
     const crisprSeq = crisprBodies(text).some(crisprHasSpacer);
     const fusionSeq = fusionBodies(text).some(fusionHasSegment);
+    const primerSeq = pcrBodies(text).some(pcrHasPrimer);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -390,6 +432,7 @@
       rbsSeq,
       crisprSeq,
       fusionSeq,
+      primerSeq,
       promoters,
       genes,
       rbs,
@@ -714,6 +757,14 @@
         reason: 'La auditoría de la proteína de fusión no corre sin ese bloque.',
       }));
 
+    rows.push(facts.primerSeq
+      ? entry('PrimerPair', 32, EXECUTED, 0, { reason: 'Hay un bloque pcr o primers con al menos un cebador.' })
+      : entry('PrimerPair', 32, MISSING, LOW, {
+        missingField: 'pcr',
+        where: 'un bloque `pcr` o `primers` con `forward:`, `fwd:`, `f:`, `reverse:`, `rev:`, `r:` o `primer:`.',
+        reason: 'La auditoría de cebadores no corre sin ese bloque.',
+      }));
+
     return rows;
   }
 
@@ -895,6 +946,12 @@
       where: 'un bloque `fusion` con `cds:`, `linker:`, `tag:`, `part:`, `domain:`, `segment:`, `peptide2a:` o `2a:`.',
       literal: 'fusion fCov {\n  domain: aa:MKTLLL\n  linker: aa:GGGGS\n}',
       skip: (facts) => facts.fusionSeq,
+    },
+    {
+      field: 'pcr',
+      where: 'un bloque `pcr` o `primers` con `forward:`, `reverse:` o `primer:`.',
+      literal: 'pcr pCov {\n  forward: "ATGGTGAGCAAGGGCGAGGA"\n}',
+      skip: (facts) => facts.primerSeq,
     },
     {
       field: 'inducer',
