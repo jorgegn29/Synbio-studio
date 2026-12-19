@@ -264,7 +264,6 @@
     const bad = [];
     for (let i = 0; i < compact.length; i += 1) {
       const ch = compact[i];
-      if (ch === '|' || ch === '+') continue;
       if (!/[ACGT]/.test(ch) && bad.indexOf(ch) < 0) bad.push(ch);
     }
     return bad;
@@ -566,7 +565,10 @@
         if (PRIMER_KEYS[field.key]) {
           const resolved = resolveOligo(field.raw, catalog);
           if (!resolved) return;
-          const impure = badChars(resolved.oligo);
+          const impure = [];
+          badChars(resolved.tail5).concat(badChars(resolved.binding)).forEach(function (ch) {
+            if (impure.indexOf(ch) < 0) impure.push(ch);
+          });
           const bindingPure = pureBinding(resolved.binding);
           const primer = {
             key: field.key,
@@ -730,7 +732,7 @@
     if (fwd && rev && fwd.tm != null && rev.tm != null) {
       const diff = Math.abs(fwd.tm - rev.tm);
       assay.tmDiff = Math.round(diff * 10) / 10;
-      if (diff > TM_DIFF) {
+      if (assay.tmDiff > TM_DIFF) {
         out.push(diagnostic(
           'W-PCR-TM-DIFF',
           'warning',

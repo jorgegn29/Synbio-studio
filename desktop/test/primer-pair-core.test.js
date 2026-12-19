@@ -182,6 +182,35 @@ test('length, GC, degenerate bases, Tm range and Tm difference emit the declared
   assert.match(diffReport.diagnostics.find((item) => item.code === 'W-PCR-TM-DIFF').message, /5 °C/);
 });
 
+test('an exact 5.0 C Tm difference does not emit W-PCR-TM-DIFF after rounding', () => {
+  const text = 'pcr exact5 { forward: "GAGGAGATGGGAGAGGGAGGGGGG"; reverse: "AGGGGAAAGGAGAAGAGAGAGGGA" }';
+  const report = core.evaluateSource(text);
+  assert.equal(core.calcTm('GAGGAGATGGGAGAGGGAGGGGGG'), 64.4);
+  assert.equal(core.calcTm('AGGGGAAAGGAGAAGAGAGAGGGA'), 59.4);
+  assert.equal(Math.abs(64.4 - 59.4) > 5, true);
+  assert.equal(report.assays[0].tmDiff, 5);
+  assert.equal(report.diagnostics.some((item) => item.code === 'W-PCR-TM-DIFF'), false);
+});
+
+test('separator-only primers stay silent and a leftover separator is W-PCR-CHARS', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+
+  ['pcr c8 { forward: "|" }', 'pcr c9 { forward: "+" }'].forEach((text) => {
+    assert.deepEqual(core.evaluateSource(text).diagnostics, [], text);
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'PrimerPair'), [], text);
+    const row = coverage.evaluate(text).inventory.find((item) => item.source === 'PrimerPair');
+    assert.notEqual(row.status, coverage.EXECUTED, text);
+    assert.equal(row.status, coverage.MISSING, text);
+  });
+
+  const doubled = 'pcr dbl { forward: "AAAA|CTGGACTAGTCAGTC|ATGCTG" }';
+  const doubledReport = core.evaluateSource(doubled);
+  assert.equal(doubledReport.diagnostics.some((item) => item.code === 'W-PCR-CHARS'), true);
+  assert.match(doubledReport.diagnostics.find((item) => item.code === 'W-PCR-CHARS').message, /\|/);
+  assert.equal(diag.runDiagnostics(doubled).some((item) => item.source === 'PrimerPair' && item.code === 'W-PCR-CHARS'), true);
+});
+
 test('3-prime GC clamp or homopolymer, 3-prime dimers, and an internal hairpin are marked', () => {
   const clamp = assay('  forward: "ATGGTGAGCAAGGGCGCGCG"');
   assert.equal(codes(clamp).includes('W-PCR-3END'), true);

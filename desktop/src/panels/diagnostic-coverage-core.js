@@ -262,11 +262,11 @@
       const rest = body.slice(match.index + match[0].length);
       const quoted = rest.match(/^(["'])([^"']*)\1/);
       if (quoted) {
-        if (String(quoted[2] || '').trim()) return true;
+        if (String(quoted[2] || '').replace(/[|+]/g, '').trim()) return true;
         continue;
       }
       const bare = rest.match(/^[^\s,;}\n]+/);
-      if (bare && String(bare[0]).trim()) return true;
+      if (bare && String(bare[0]).replace(/[|+]/g, '').trim()) return true;
     }
     return false;
   }
