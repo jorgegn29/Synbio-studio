@@ -353,6 +353,48 @@
     return false;
   }
 
+  function homologyBodies(text) {
+    const re = /^\s*(?:homology|hdr|knockin|recombineering)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      for (let i = braceAt; i < src.length; i += 1) {
+        if (src[i] === '{') depth += 1;
+        else if (src[i] === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function homologyHasArm(body, text) {
+    const catalog = synthCatalog(text);
+    const re = /(?:^|[\n{;,])\s*(?:left|left_arm|ha_left|arm_5|right|right_arm|ha_right|arm_3)\s*[:=]\s*/gi;
+    let match;
+    while ((match = re.exec(body))) {
+      const rest = body.slice(match.index + match[0].length);
+      const quoted = rest.match(/^(["'])([^"']*)\1/);
+      if (quoted) {
+        if (synthDeclared(quoted[2], catalog)) return true;
+        continue;
+      }
+      const bare = rest.match(/^[^\s,;}\n]+/);
+      if (bare && synthDeclared(bare[0], catalog)) return true;
+    }
+    return false;
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -499,6 +541,7 @@
     const primerSeq = pcrBodies(text).some(pcrHasPrimer);
     const degenerateSeq = degenerateBodies(text).some(degenerateHasSite);
     const synthesisSeq = synthBodies(text).some((body) => synthHasSequence(body, text));
+    const homologySeq = homologyBodies(text).some((body) => homologyHasArm(body, text));
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -551,6 +594,7 @@
       primerSeq,
       degenerateSeq,
       synthesisSeq,
+      homologySeq,
       promoters,
       genes,
       rbs,
@@ -899,6 +943,14 @@
         reason: 'La auditoría de manufacturabilidad de síntesis no corre sin ese bloque y una secuencia.',
       }));
 
+    rows.push(facts.homologySeq
+      ? entry('HomologyArm', 35, EXECUTED, 0, { reason: 'Hay un bloque homology, hdr, knockin o recombineering con al menos un brazo.' })
+      : entry('HomologyArm', 35, MISSING, LOW, {
+        missingField: 'homology',
+        where: 'un bloque `homology`, `hdr`, `knockin` o `recombineering` con `left:`, `left_arm:`, `ha_left:`, `arm_5:`, `right:`, `right_arm:`, `ha_right:` o `arm_3:`.',
+        reason: 'La auditoría de brazos de homología no corre sin ese bloque y un brazo.',
+      }));
+
     return rows;
   }
 
@@ -1098,6 +1150,12 @@
       where: 'un bloque `synthesis`, `gblock` o `gene_synthesis` con `sequence:`, `seq:`, `dna:`, `data:`, `fragment:` o `insert:`.',
       literal: 'synthesis {\n  sequence: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAATAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTGGCTGAGCGCCCCCTCAGTCTCGTAGAAGACACCGCGTCTG"\n}',
       skip: (facts) => facts.synthesisSeq,
+    },
+    {
+      field: 'homology',
+      where: 'un bloque `homology`, `hdr`, `knockin` o `recombineering` con `left:` / `left_arm:` / `ha_left:` / `arm_5:` y `right:` / `right_arm:` / `ha_right:` / `arm_3:`.',
+      literal: 'homology {\n  left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA"\n  right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG"\n}',
+      skip: (facts) => facts.homologySeq,
     },
     {
       field: 'inducer',

@@ -122,6 +122,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  fusion fCov { domain: aa:MKTLLL linker: aa:GGGGS }',
     '  pcr pCov { forward: "ATGGTGAGCAAGGGCGAGGA" }',
     '  mutagenesis mCov { site: "NDT" }',
+    '  homology hCov { left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA" right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG" }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -164,6 +165,16 @@ test('a synthesis catalog reference that resolves to spaces or separators is not
   const sepRef = 'sequence sep_ref = " + , | "\nsynthesis { sequence: sep_ref }\n';
   [emptyRef, sepRef].forEach((text) => {
     const item = row(core.evaluate(text), 'SynthesisFeasibility');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
+test('a homology catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\nhomology { left: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nhdr { right: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'HomologyArm');
     assert.notEqual(item.status, core.EXECUTED, text);
     assert.equal(item.status, core.MISSING, text);
   });
@@ -215,6 +226,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  fusion fCov { domain: aa:MKTLLL linker: aa:GGGGS }',
     '  pcr pCov { forward: "ATGGTGAGCAAGGGCGAGGA" }',
     '  mutagenesis mCov { site: "NDT" }',
+    '  homology hCov { left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA" right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG" }',
     '  synbio.lock',
     '}',
   ].join('\n');

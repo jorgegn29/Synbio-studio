@@ -282,7 +282,7 @@ test('diagnostics rule 28 publishes the duplicate and stays silent on examples a
   const row = quiet.inventory.find((item) => item.source === 'OverhangFidelity');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 28);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 29 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 30 calladas.');
   const declared = coverage.evaluate('circuit Named {\n  golden_gate {\n    junction entry: TGCC\n  }\n}');
   assert.equal(declared.inventory.find((item) => item.source === 'OverhangFidelity').status, coverage.EXECUTED);
   assert.equal(diag.runDiagnostics(declared && 'circuit Named {\n  golden_gate {\n    junction entry: TGCC\n  }\n}').some((item) => item.source === 'OverhangFidelity' && item.severity !== 'info'), false);
