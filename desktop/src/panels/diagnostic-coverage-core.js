@@ -255,6 +255,31 @@
     return bodies;
   }
 
+  function synthBodies(text) {
+    const re = /^\s*(?:synthesis|gblock|gene_synthesis)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      for (let i = braceAt; i < src.length; i += 1) {
+        if (src[i] === '{') depth += 1;
+        else if (src[i] === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
   function degenerateBodies(text) {
     const re = /^\s*(?:mutagenesis|saturation|degenerate)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
     const bodies = [];
@@ -278,6 +303,26 @@
       re.lastIndex = end;
     }
     return bodies;
+  }
+
+  function synthHasSequence(body) {
+    const named = /(?:^|[\n{;])\s*sequence\s+[A-Za-z_][\w]*\s*=\s*(["'])([^"']*)\1/gi;
+    let match;
+    while ((match = named.exec(body))) {
+      if (String(match[2] || '').replace(/[|+\s,;]+/g, '')) return true;
+    }
+    const re = /(?:^|[\n{;,])\s*(?:sequence|seq|dna|data|fragment|insert)\s*[:=]\s*/gi;
+    while ((match = re.exec(body))) {
+      const rest = body.slice(match.index + match[0].length);
+      const quoted = rest.match(/^(["'])([^"']*)\1/);
+      if (quoted) {
+        if (String(quoted[2] || '').replace(/[|+\s,;]+/g, '')) return true;
+        continue;
+      }
+      const bare = rest.match(/^[^\s,;}\n]+/);
+      if (bare && String(bare[0]).replace(/[|+\s,;]+/g, '')) return true;
+    }
+    return false;
   }
 
   function degenerateHasSite(body) {
@@ -425,6 +470,7 @@
     const fusionSeq = fusionBodies(text).some(fusionHasSegment);
     const primerSeq = pcrBodies(text).some(pcrHasPrimer);
     const degenerateSeq = degenerateBodies(text).some(degenerateHasSite);
+    const synthesisSeq = synthBodies(text).some(synthHasSequence);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -476,6 +522,7 @@
       fusionSeq,
       primerSeq,
       degenerateSeq,
+      synthesisSeq,
       promoters,
       genes,
       rbs,
@@ -816,6 +863,14 @@
         reason: 'La auditoría de codones degenerados no corre sin ese bloque.',
       }));
 
+    rows.push(facts.synthesisSeq
+      ? entry('SynthesisFeasibility', 34, EXECUTED, 0, { reason: 'Hay un bloque synthesis, gblock o gene_synthesis con al menos una secuencia.' })
+      : entry('SynthesisFeasibility', 34, MISSING, facts.synthesis || facts.dnaLong || facts.cds ? MED : LOW, {
+        missingField: 'synthesis',
+        where: 'un bloque `synthesis`, `gblock` o `gene_synthesis` con `sequence:`, `seq:`, `dna:`, `data:`, `fragment:` o `insert:`.',
+        reason: 'La auditoría de manufacturabilidad de síntesis no corre sin ese bloque y una secuencia.',
+      }));
+
     return rows;
   }
 
@@ -1009,6 +1064,12 @@
       where: 'un bloque `mutagenesis`, `saturation` o `degenerate` con `site:`, `codon:` o `codons:`.',
       literal: 'mutagenesis mCov {\n  site: "NDT"\n}',
       skip: (facts) => facts.degenerateSeq,
+    },
+    {
+      field: 'synthesis',
+      where: 'un bloque `synthesis`, `gblock` o `gene_synthesis` con `sequence:`, `seq:`, `dna:`, `data:`, `fragment:` o `insert:`.',
+      literal: 'synthesis {\n  sequence: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAATAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTGGCTGAGCGCCCCCTCAGTCTCGTAGAAGACACCGCGTCTG"\n}',
+      skip: (facts) => facts.synthesisSeq,
     },
     {
       field: 'inducer',
