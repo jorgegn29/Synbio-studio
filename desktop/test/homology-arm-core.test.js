@@ -222,6 +222,82 @@ test('a declared donor that does not start with left and end with right is W-HDR
   assert.equal(codes(nested).includes('W-HDR-DONOR-MISMATCH'), false);
 });
 
+test('donor without cargo, with another insert, or shorter than left+right emits W-HDR-DONOR-MISMATCH', () => {
+  const noCargo = block('  left: "' + BACT.left + '"\n  cargo: "' + CARGO + '"\n  right: "' + BACT.right + '"\n  donor: "' + BACT.left + BACT.right + '"\n  host: bacteria');
+  assert.equal(codes(noCargo).includes('W-HDR-DONOR-MISMATCH'), true);
+
+  const other = cleanArm(24, 131);
+  const wrongInsert = block('  left: "' + BACT.left + '"\n  cargo: "' + CARGO + '"\n  right: "' + BACT.right + '"\n  donor: "' + BACT.left + other + BACT.right + '"\n  host: bacteria');
+  assert.equal(other === CARGO, false);
+  assert.equal(codes(wrongInsert).includes('W-HDR-DONOR-MISMATCH'), true);
+
+  const same = BACT.left;
+  const shortSame = block('  left: "' + same + '"\n  right: "' + same + '"\n  donor: "' + same + '"\n  host: bacteria');
+  assert.equal(same.length < same.length + same.length, true);
+  assert.equal(codes(shortSame).includes('W-HDR-DONOR-MISMATCH'), true);
+
+  const overlapDonor = BACT.left + BACT.right.slice(0, 10);
+  assert.equal(overlapDonor.length < BACT.left.length + BACT.right.length, true);
+  const shortOverlap = block('  left: "' + BACT.left + '"\n  right: "' + overlapDonor.slice(-BACT.right.length) + '"\n  donor: "' + overlapDonor + '"\n  host: bacteria');
+  if (overlapDonor.slice(-BACT.right.length).length === BACT.right.length) {
+    assert.equal(codes(shortOverlap).includes('W-HDR-DONOR-MISMATCH'), true);
+  }
+
+  const leftOnlyOk = block('  left: "' + BACT.left + '"\n  cargo: "' + CARGO + '"\n  donor: "' + BACT.left + CARGO + '"\n  host: bacteria');
+  assert.equal(codes(leftOnlyOk).includes('W-HDR-DONOR-MISMATCH'), false);
+  const leftOnlyBad = block('  left: "' + BACT.left + '"\n  cargo: "' + CARGO + '"\n  donor: "' + BACT.left + other + '"\n  host: bacteria');
+  assert.equal(codes(leftOnlyBad).includes('W-HDR-DONOR-MISMATCH'), true);
+});
+
+test('junction identity extends past the 12 nt seed to the real shared length', () => {
+  const motif16 = BACT.left.slice(-16);
+  const cargo = 'ACGT' + motif16 + 'TGCA';
+  assert.equal(cargo.indexOf(motif16) > 0, true);
+  assert.equal(cargo.slice(0, 16) === motif16, false);
+  const text = block('  left: "' + BACT.left + '"\n  cargo: "' + cargo + '"\n  right: "' + BACT.right + '"\n  host: bacteria');
+  const hit = core.evaluateSource(text).diagnostics.find((item) => item.code === 'W-HDR-JUNCTION');
+  assert.equal(!!hit, true);
+  assert.equal(hit.junction.length >= 16, true);
+  assert.match(hit.message, /16 nt|1[6-9] nt|[2-9][0-9] nt/);
+});
+
+test('HEK293T, common human lines and Spanish plurals are not the default 40 nt floor', () => {
+  assert.equal(core.hostClass('HEK293T', 'hdr'), 'mammal');
+  assert.equal(core.hostClass('HEK293FT', 'hdr'), 'mammal');
+  assert.equal(core.hostClass('HeLa', 'hdr'), 'mammal');
+  assert.equal(core.hostClass('mamíferos', 'hdr'), 'mammal');
+  assert.equal(core.hostClass('plantas', 'hdr'), 'plant');
+  assert.equal(core.hostClass('levaduras', 'hdr'), 'yeast');
+  assert.equal(core.minArmLength(core.hostClass('HEK293T', 'hdr'), false), 300);
+  assert.equal(core.minArmLength(core.hostClass('mamíferos', 'hdr'), false), 300);
+  assert.equal(core.minArmLength(core.hostClass('plantas', 'hdr'), false), 300);
+  assert.equal(core.minArmLength(core.hostClass('levaduras', 'hdr'), false), 40);
+
+  const shortMam = uniquePair(40, 42, 141);
+  assert.equal(codes('hdr {\n  left: "' + shortMam.left + '"\n  right: "' + shortMam.right + '"\n  host: HEK293T\n}\n').includes('W-HDR-SHORT'), true);
+  assert.equal(codes('hdr {\n  left: "' + shortMam.left + '"\n  right: "' + shortMam.right + '"\n  organism: mamíferos\n}\n').includes('W-HDR-SHORT'), true);
+});
+
+test('coverage stays aligned with the engine for same-line fields, quoted decoys and a leading separator', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+  const arm = 'AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA';
+
+  const sameLine = 'homology { host: "E. coli" left: "' + arm + '" }';
+  assert.equal(diag.runDiagnostics(sameLine).some((item) => item.source === 'HomologyArm'), true);
+  assert.equal(coverage.evaluate(sameLine).inventory.find((item) => item.source === 'HomologyArm').status, coverage.EXECUTED);
+
+  const decoy = 'homology { host: "x; left: AAAA" }';
+  assert.deepEqual(diag.runDiagnostics(decoy).filter((item) => item.source === 'HomologyArm'), []);
+  assert.notEqual(coverage.evaluate(decoy).inventory.find((item) => item.source === 'HomologyArm').status, coverage.EXECUTED);
+
+  const leading = 'homology { left: + ' + arm + ' }';
+  const engineLeading = diag.runDiagnostics(leading).filter((item) => item.source === 'HomologyArm');
+  const coverageLeading = coverage.evaluate(leading).inventory.find((item) => item.source === 'HomologyArm');
+  assert.equal(engineLeading.length > 0, coverageLeading.status === coverage.EXECUTED);
+  assert.equal(engineLeading.length > 0, true);
+});
+
 test('invalid letters warn, and separators already stripped by rule 34 stay silent of W-HDR-CHARS', () => {
   const dirty = BACT.left.slice(0, 20) + 'N' + BACT.left.slice(21);
   assert.equal(codes(block('  left: "' + dirty + '"\n  right: "' + BACT.right + '"\n  host: bacteria')).includes('W-HDR-CHARS'), true);

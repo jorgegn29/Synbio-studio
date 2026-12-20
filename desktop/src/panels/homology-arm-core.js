@@ -429,16 +429,16 @@
     if (kind === 'recombineering') return 'bacteria';
     const t = foldHost(host).toLowerCase().replace(/[._-]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (!t) return 'default';
-    if (/\b(bacteria|e coli|escherichia|bacillus|pseudomonas|salmonella|vibrio|lactococcus|corynebacterium|streptomyces)\b/.test(t)) {
+    if (/\b(bacteria|bacterias|e coli|escherichia|bacillus|pseudomonas|salmonella|vibrio|lactococcus|corynebacterium|streptomyces)\b/.test(t)) {
       return 'bacteria';
     }
-    if (/\b(levadura|yeast|cerevisiae|pastoris|saccharomyces|pichia|komagataella)\b/.test(t)) {
+    if (/\b(levadura|levaduras|yeast|yeasts|cerevisiae|pastoris|saccharomyces|pichia|komagataella)\b/.test(t)) {
       return 'yeast';
     }
-    if (/\b(mamifero|mammal|mammalian|human|humano|mouse|raton|cho|hek|hek293|homo sapiens|mus musculus)\b/.test(t)) {
+    if (/\b(mamifero|mamiferos|mammal|mammals|mammalian|human|humans|humano|humanos|mouse|raton|cho|hek|hek293[a-z0-9]*|hela|u2os|a549|jurkat|mcf ?7|huh7|k562|homo sapiens|mus musculus)\b/.test(t)) {
       return 'mammal';
     }
-    if (/\b(planta|plant|arabidopsis|nicotiana|thaliana|benthamiana)\b/.test(t)) {
+    if (/\b(planta|plantas|plant|plants|arabidopsis|nicotiana|thaliana|benthamiana)\b/.test(t)) {
       return 'plant';
     }
     return 'default';
@@ -495,15 +495,43 @@
         return { length: n, seq: a.slice(-n), kind: 'solape' };
       }
     }
+    function extendIdentity(aStart, bStart) {
+      let left = 0;
+      let right = 0;
+      while (
+        aStart - left - 1 >= 0
+        && bStart - left - 1 >= 0
+        && a.charAt(aStart - left - 1) === b.charAt(bStart - left - 1)
+      ) left += 1;
+      while (
+        aStart + MICRO_MIN + right < a.length
+        && bStart + MICRO_MIN + right < b.length
+        && a.charAt(aStart + MICRO_MIN + right) === b.charAt(bStart + MICRO_MIN + right)
+      ) right += 1;
+      const start = aStart - left;
+      const length = MICRO_MIN + left + right;
+      return { length: length, seq: a.slice(start, start + length), kind: 'identidad directa' };
+    }
+    let best = null;
     const tail = a.slice(-MICRO_MIN);
+    let from = 0;
+    while (from + MICRO_MIN <= b.length) {
+      const at = b.indexOf(tail, from);
+      if (at < 0) break;
+      const hit = extendIdentity(a.length - MICRO_MIN, at);
+      if (!best || hit.length > best.length) best = hit;
+      from = at + 1;
+    }
     const head = b.slice(0, MICRO_MIN);
-    if (b.indexOf(tail) >= 0) {
-      return { length: MICRO_MIN, seq: tail, kind: 'identidad directa' };
+    from = 0;
+    while (from + MICRO_MIN <= a.length) {
+      const at = a.indexOf(head, from);
+      if (at < 0) break;
+      const hit = extendIdentity(at, 0);
+      if (!best || hit.length > best.length) best = hit;
+      from = at + 1;
     }
-    if (a.indexOf(head) >= 0) {
-      return { length: MICRO_MIN, seq: head, kind: 'identidad directa' };
-    }
-    return null;
+    return best;
   }
 
   function parseSource(text) {
@@ -693,13 +721,28 @@
     const left = design.left && design.left.dna;
     const right = design.right && design.right.dna;
     const cargo = design.cargo && design.cargo.dna;
+    if (left && right && donor.length < left.length + right.length) return false;
     const starts = !left || donor.indexOf(left) === 0;
     const ends = !right || (donor.length >= right.length && donor.slice(-right.length) === right);
-    if (starts && ends) return true;
     if (left && right && cargo) {
-      const joined = left + cargo + right;
-      if (donor.indexOf(joined) >= 0) return true;
+      if (starts && ends) {
+        const inner = donor.slice(left.length, donor.length - right.length);
+        if (inner.indexOf(cargo) >= 0) return true;
+      }
+      if (donor.indexOf(left + cargo + right) >= 0) return true;
+      return false;
     }
+    if (left && cargo && !right) {
+      if (starts && donor.slice(left.length).indexOf(cargo) >= 0) return true;
+      if (donor.indexOf(left + cargo) >= 0) return true;
+      return false;
+    }
+    if (right && cargo && !left) {
+      if (ends && donor.slice(0, donor.length - right.length).indexOf(cargo) >= 0) return true;
+      if (donor.indexOf(cargo + right) >= 0) return true;
+      return false;
+    }
+    if (starts && ends) return true;
     return false;
   }
 

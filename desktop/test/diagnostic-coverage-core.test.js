@@ -180,6 +180,25 @@ test('a homology catalog reference that resolves to spaces or separators is not 
   });
 });
 
+test('homology coverage matches the engine for same-line fields, quoted decoys and a leading separator', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const arm = 'AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA';
+  const sameLine = 'homology { host: "E. coli" left: "' + arm + '" }';
+  const decoy = 'homology { host: "x; left: AAAA" }';
+  const leading = 'homology { left: + ' + arm + ' }';
+
+  assert.equal(diag.runDiagnostics(sameLine).some((item) => item.source === 'HomologyArm'), true);
+  assert.equal(row(core.evaluate(sameLine), 'HomologyArm').status, core.EXECUTED);
+
+  assert.deepEqual(diag.runDiagnostics(decoy).filter((item) => item.source === 'HomologyArm'), []);
+  assert.notEqual(row(core.evaluate(decoy), 'HomologyArm').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(decoy), 'HomologyArm').status, core.MISSING);
+
+  const engineLeading = diag.runDiagnostics(leading).some((item) => item.source === 'HomologyArm');
+  assert.equal(engineLeading, true);
+  assert.equal(row(core.evaluate(leading), 'HomologyArm').status, core.EXECUTED);
+});
+
 test('the module does not fetch, does not mark examples or parts, and does not write a lock', () => {
   const file = fs.readFileSync(path.join(__dirname, '../src/panels/diagnostic-coverage-core.js'), 'utf8');
   assert.equal(/fetch\s*\(/.test(file), false);

@@ -378,21 +378,117 @@
     return bodies;
   }
 
-  function homologyHasArm(body, text) {
-    const catalog = synthCatalog(text);
-    const re = /(?:^|[\n{;,])\s*(?:left|left_arm|ha_left|arm_5|right|right_arm|ha_right|arm_3)\s*[:=]\s*/gi;
-    let match;
-    while ((match = re.exec(body))) {
-      const rest = body.slice(match.index + match[0].length);
-      const quoted = rest.match(/^(["'])([^"']*)\1/);
-      if (quoted) {
-        if (synthDeclared(quoted[2], catalog)) return true;
+  function homologyArmCore() {
+    if (typeof SynBioHomologyArm !== 'undefined' && SynBioHomologyArm.hasDeclaredArm) return SynBioHomologyArm;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioHomologyArm && globalThis.SynBioHomologyArm.hasDeclaredArm) {
+      return globalThis.SynBioHomologyArm;
+    }
+    try {
+      const mod = require('./homology-arm-core');
+      if (mod && mod.hasDeclaredArm) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  const HOMOLOGY_FIELD_KEYS = {
+    left: true,
+    left_arm: true,
+    ha_left: true,
+    arm_5: true,
+    right: true,
+    right_arm: true,
+    ha_right: true,
+    arm_3: true,
+    cargo: true,
+    insert: true,
+    donor: true,
+    host: true,
+    organism: true,
+    codon_host: true,
+    format: true,
+    donor_format: true,
+    template_type: true,
+  };
+
+  const HOMOLOGY_ARM_KEYS = {
+    left: true,
+    left_arm: true,
+    ha_left: true,
+    arm_5: true,
+    right: true,
+    right_arm: true,
+    ha_right: true,
+    arm_3: true,
+  };
+
+  function homologyCleanToken(raw) {
+    return String(raw || '').trim().replace(/[,;]+$/g, '').replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  function homologyReadFields(body) {
+    const fields = [];
+    let i = 0;
+    const src = String(body || '');
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '{' || ch === '}' || ch === ',' || ch === ';' || /\s/.test(ch)) {
+        i += 1;
         continue;
       }
-      const bare = rest.match(/^[^\s,;}\n]+/);
-      if (bare && synthDeclared(bare[0], catalog)) return true;
+      const start = i;
+      while (i < src.length && /[A-Za-z0-9_]/.test(src[i])) i += 1;
+      if (i === start) {
+        i += 1;
+        continue;
+      }
+      const key = src.slice(start, i).toLowerCase();
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      const assign = src[i];
+      if ((assign !== ':' && assign !== '=') || !HOMOLOGY_FIELD_KEYS[key]) {
+        while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}') i += 1;
+        continue;
+      }
+      i += 1;
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      if (src[i] === '"' || src[i] === "'") {
+        const quote = src[i];
+        i += 1;
+        const contentAt = i;
+        while (i < src.length && src[i] !== quote) i += 1;
+        const raw = src.slice(contentAt, i);
+        if (i < src.length && src[i] === quote) i += 1;
+        fields.push({ key: key, raw: raw });
+        continue;
+      }
+      const bareAt = i;
+      while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') i += 1;
+      const raw = src.slice(bareAt, i).trim().replace(/[;]+$/g, '');
+      fields.push({ key: key, raw: raw });
+    }
+    return fields;
+  }
+
+  function homologyDeclared(raw, catalog) {
+    const token = homologyCleanToken(raw);
+    const named = synthLookup(token, catalog);
+    const source = named != null ? named : token;
+    return !!String(source || '').replace(/[|+\s,;]+/g, '');
+  }
+
+  function homologyHasArm(body, text) {
+    const catalog = synthCatalog(text);
+    const fields = homologyReadFields(body);
+    for (let i = 0; i < fields.length; i += 1) {
+      if (!HOMOLOGY_ARM_KEYS[fields[i].key]) continue;
+      if (homologyDeclared(fields[i].raw, catalog)) return true;
     }
     return false;
+  }
+
+  function homologySeqOf(text) {
+    const core = homologyArmCore();
+    if (core) return core.hasDeclaredArm(text);
+    return homologyBodies(text).some((body) => homologyHasArm(body, text));
   }
 
   function degenerateHasSite(body) {
@@ -541,7 +637,7 @@
     const primerSeq = pcrBodies(text).some(pcrHasPrimer);
     const degenerateSeq = degenerateBodies(text).some(degenerateHasSite);
     const synthesisSeq = synthBodies(text).some((body) => synthHasSequence(body, text));
-    const homologySeq = homologyBodies(text).some((body) => homologyHasArm(body, text));
+    const homologySeq = homologySeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
