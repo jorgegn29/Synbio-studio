@@ -152,6 +152,14 @@
       overlapping triplets, N_95 sampling (Patrick 2003) and the
       combinatorial screen budget. Equimolar IUPAC bases are assumed.
       No site, no marker. The sequence is not rewritten.
+   ㉞ Synthesis feasibility (W-SYNTH-* / I-SYNTH): manufacturability of
+      DNA written inside a synthesis, gblock, or gene_synthesis block.
+      Sliding-window GC, homopolymers, exact and tandem repeats, a
+      local hairpin with a declared stem-pairing ΔG heuristic, window
+      entropy and dinucleotide bias. Numeric gates compare the rounded
+      value with the limit. No vendor rule sheet and no full
+      thermodynamic model. No sequence, no marker. The sequence is
+      not rewritten.
    ㉔ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
@@ -2004,6 +2012,55 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function synthFeasCore() {
+    if (typeof require === 'function') {
+      try { return require('./synthesis-feasibility-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioSynthesisFeasibility !== 'undefined') return SynBioSynthesisFeasibility;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioSynthesisFeasibility) return globalThis.SynBioSynthesisFeasibility;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 34 — Synthesis feasibility. Local manufacturability of DNA
+     written inside a synthesis, gblock, or gene_synthesis block:
+     sliding-window GC, homopolymers, exact and tandem repeats, a
+     declared hairpin ΔG heuristic, window entropy and dinucleotide
+     bias. Rounded values are compared with the limits. No vendor
+     rule sheet. No sequence, no marker.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagSynthFeas(code) {
+    const core = synthFeasCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `synthesis` / `gblock` / `gene_synthesis` and `{`
+    // is whitespace there; the raw text would hide the brace and the rule
+    // would stay silent.
+    if (!core || !/^\s*(?:synthesis|gblock|gene_synthesis)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-SYNTH: ${error.message}`,
+        source: 'SynthesisFeasibility',
+        code: 'I-SYNTH',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'SynthesisFeasibility',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2340,6 +2397,9 @@ const BioDiagnostics = (function () {
     // Rule 33: degenerate codon / site saturation. Silent unless a mutagenesis, saturation, or degenerate block is opened.
     markers.push(...diagDegenerate(code));
 
+    // Rule 34: synthesis feasibility. Silent unless a synthesis, gblock, or gene_synthesis block is opened.
+    markers.push(...diagSynthFeas(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2418,6 +2478,7 @@ const BioDiagnostics = (function () {
     diagFusion,
     diagPrimer,
     diagDegenerate,
+    diagSynthFeas,
     diagCoverage,
   };
 
