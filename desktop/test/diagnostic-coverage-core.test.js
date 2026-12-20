@@ -159,6 +159,16 @@ test('missing or odd input degrades to a report', () => {
   });
 });
 
+test('a synthesis catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\nsynthesis { sequence: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nsynthesis { sequence: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'SynthesisFeasibility');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
 test('the module does not fetch, does not mark examples or parts, and does not write a lock', () => {
   const file = fs.readFileSync(path.join(__dirname, '../src/panels/diagnostic-coverage-core.js'), 'utf8');
   assert.equal(/fetch\s*\(/.test(file), false);

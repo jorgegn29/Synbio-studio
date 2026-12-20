@@ -128,6 +128,23 @@ test('homopolymer, exact-repeat and tandem boundaries sit on the declared intege
   const inv = motif20 + spacer + CLEAN.slice(40, 70) + spacer + motif20.split('').reverse().map((ch) => ({ A: 'T', T: 'A', G: 'C', C: 'G' }[ch])).join('');
   assert.equal(codes(order('  sequence: "' + inv + '"')).includes('W-SYNTH-REPEAT'), true);
 
+  const inverted25 = 'ACGTACCTGGAATTCCGGAATCAGTCTACAGTCATGCTAGCTGACTGATCACTGATTCCGGAATTCCAGGTACGT';
+  const invertedHit = core.scanInvertedRepeats(inverted25);
+  assert.deepEqual(invertedHit, {
+    kind: 'invertida',
+    seq: inverted25.slice(0, 25),
+    first: 1,
+    second: 51,
+    length: 25,
+  });
+  const invertedReport = core.evaluateSource('synthesis { sequence: "' + inverted25 + '" }');
+  const invertedMarks = invertedReport.diagnostics.filter((item) => item.code === 'W-SYNTH-REPEAT');
+  assert.equal(invertedMarks.length, 1);
+  assert.equal(invertedMarks[0].repeat.kind, 'invertida');
+  assert.equal(invertedMarks[0].repeat.first, 1);
+  assert.equal(invertedMarks[0].repeat.second, 51);
+  assert.equal(invertedMarks[0].repeat.length, 25);
+
   const tandem3 = CLEAN.slice(0, 20) + 'A' + 'CAG'.repeat(3) + 'T' + CLEAN.slice(20, 48);
   const tandem4 = CLEAN.slice(0, 20) + 'A' + 'CAG'.repeat(4) + 'T' + CLEAN.slice(20, 48);
   assert.equal(codes(order('  sequence: "' + tandem3 + '"')).includes('W-SYNTH-TANDEM'), false);
@@ -195,6 +212,23 @@ test('empty or separator-only sequences stay silent and coverage does not mark E
     assert.notEqual(row.status, coverage.EXECUTED, text);
     assert.equal(row.status, coverage.MISSING, text);
   });
+});
+
+test('empty or separator-only catalog references stay silent and coverage does not mark EJECUTADA', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+  const reproA = 'sequence empty_ref = "   "\nsynthesis { sequence: empty_ref }\n';
+  const reproB = 'sequence sep_ref = " + , | "\nsynthesis { sequence: sep_ref }\n';
+  const directSep = 'synthesis { sequence: " + , | " }\n';
+
+  [reproA, reproB, directSep].forEach((text) => {
+    assert.deepEqual(core.evaluateSource(text).diagnostics, [], text);
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'SynthesisFeasibility'), [], text);
+    const row = coverage.evaluate(text).inventory.find((item) => item.source === 'SynthesisFeasibility');
+    assert.notEqual(row.status, coverage.EXECUTED, text);
+    assert.equal(row.status, coverage.MISSING, text);
+  });
+  assert.equal(core.evaluateSource(reproB).diagnostics.some((item) => item.code === 'W-SYNTH-CHARS'), false);
 });
 
 test('runDiagnostics reads a brace on the next line, comments, and same-line content, and stays silent when the block is commented', () => {

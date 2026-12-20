@@ -271,14 +271,14 @@
   }
 
   function lookupSequence(token, catalog) {
-    if (!catalog || !token) return '';
+    if (!catalog || !token) return null;
     if (catalog.has(token)) return catalog.get(token);
     const folded = String(token).toLowerCase();
     const names = Array.from(catalog.keys());
     for (let i = 0; i < names.length; i += 1) {
       if (names[i].toLowerCase() === folded) return catalog.get(names[i]);
     }
-    return '';
+    return null;
   }
 
   function readFields(body) {
@@ -331,9 +331,12 @@
 
   function resolveLiteral(raw, catalog) {
     const token = cleanToken(raw);
-    if (!declaredContent(token)) return { raw: token, dna: '', empty: true, bad: [], ref: '' };
     const named = lookupSequence(token, catalog);
-    const source = named || token;
+    const source = named != null ? named : token;
+    const ref = named != null ? token : '';
+    if (!declaredContent(source)) {
+      return { raw: token, dna: '', empty: true, bad: [], ref: ref, compact: '' };
+    }
     const compact = compactSeq(source).replace(/U/g, 'T');
     const bad = [];
     for (let i = 0; i < compact.length; i += 1) {
@@ -341,7 +344,7 @@
       if (!/[ACGT]/.test(ch) && bad.indexOf(ch) < 0) bad.push(ch);
     }
     const dna = bad.length ? '' : compact;
-    return { raw: token, dna: dna, empty: false, bad: bad, ref: named ? token : '', compact: compact };
+    return { raw: token, dna: dna, empty: false, bad: bad, ref: ref, compact: compact };
   }
 
   function gcCount(dna) {
@@ -399,9 +402,18 @@
     return best;
   }
 
+  function complementBase(base) {
+    if (base === 'A') return 'T';
+    if (base === 'T') return 'A';
+    if (base === 'G') return 'C';
+    if (base === 'C') return 'G';
+    return '';
+  }
+
   function scanInvertedRepeats(dna) {
     if (dna.length < REPEAT_MIN * 2) return null;
     let best = null;
+    const used = new Set();
     for (let i = 0; i + REPEAT_MIN <= dna.length; i += 1) {
       const frag = dna.slice(i, i + REPEAT_MIN);
       const rc = revcomp(frag);
@@ -409,12 +421,51 @@
       while (from + REPEAT_MIN <= dna.length) {
         const at = dna.indexOf(rc, from);
         if (at < 0) break;
-        let len = REPEAT_MIN;
-        while (i + len < at && at + len <= dna.length && revcomp(dna.slice(i, i + len + 1)) === dna.slice(at, at + len + 1)) {
-          len += 1;
+        const seedKey = i + ':' + at;
+        if (used.has(seedKey)) {
+          from = at + 1;
+          continue;
         }
-        if (!best || len > best.length || (len === best.length && i + 1 < best.first)) {
-          best = { kind: 'invertida', seq: dna.slice(i, i + len), first: i + 1, second: at + 1, length: len };
+        let left = 0;
+        let right = 0;
+        while (
+          i + REPEAT_MIN + right < dna.length
+          && at - right - 1 >= 0
+          && complementBase(dna.charAt(i + REPEAT_MIN + right)) === dna.charAt(at - right - 1)
+        ) {
+          const nextLen = REPEAT_MIN + left + right + 1;
+          const nextSecond = at - right - 1;
+          const nextFirst = i - left;
+          if (nextFirst + nextLen > nextSecond) break;
+          right += 1;
+        }
+        while (
+          i - left - 1 >= 0
+          && at + REPEAT_MIN + left < dna.length
+          && complementBase(dna.charAt(i - left - 1)) === dna.charAt(at + REPEAT_MIN + left)
+        ) {
+          const nextLen = REPEAT_MIN + left + 1 + right;
+          const nextFirst = i - left - 1;
+          const nextSecond = at - right;
+          if (nextFirst + nextLen > nextSecond) break;
+          left += 1;
+        }
+        const first = i - left;
+        const second = at - right;
+        const len = REPEAT_MIN + left + right;
+        if (first + len <= second) {
+          for (let s = 0; s + REPEAT_MIN <= len; s += 1) {
+            used.add((first + s) + ':' + (second + (len - s - REPEAT_MIN)));
+          }
+          if (!best || len > best.length || (len === best.length && first + 1 < best.first)) {
+            best = {
+              kind: 'invertida',
+              seq: dna.slice(first, first + len),
+              first: first + 1,
+              second: second + 1,
+              length: len,
+            };
+          }
         }
         from = at + 1;
       }
@@ -788,6 +839,7 @@
     evaluateSource: evaluateSource,
     parseSource: parseSource,
     hasDeclaredSequence: hasDeclaredSequence,
+    scanInvertedRepeats: scanInvertedRepeats,
     round1: round1,
     round2: round2,
     gcPercent: gcPercent,

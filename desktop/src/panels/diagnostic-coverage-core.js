@@ -305,22 +305,50 @@
     return bodies;
   }
 
-  function synthHasSequence(body) {
+  function synthCatalog(text) {
+    const map = new Map();
+    const named = /^\s*sequence\s+([A-Za-z_][\w]*)\s*=\s*(["'])([^"']*)\2/gim;
+    let match;
+    const src = String(text || '');
+    while ((match = named.exec(src))) map.set(match[1], match[3]);
+    return map;
+  }
+
+  function synthLookup(token, catalog) {
+    if (!catalog || !token) return null;
+    if (catalog.has(token)) return catalog.get(token);
+    const folded = String(token).toLowerCase();
+    const names = Array.from(catalog.keys());
+    for (let i = 0; i < names.length; i += 1) {
+      if (names[i].toLowerCase() === folded) return catalog.get(names[i]);
+    }
+    return null;
+  }
+
+  function synthDeclared(raw, catalog) {
+    const token = String(raw || '').trim().replace(/^["']+|["']+$/g, '');
+    const named = synthLookup(token, catalog);
+    const source = named != null ? named : token;
+    return !!String(source || '').replace(/[|+\s,;]+/g, '');
+  }
+
+  function synthHasSequence(body, text) {
+    const catalog = synthCatalog(text);
     const named = /(?:^|[\n{;])\s*sequence\s+[A-Za-z_][\w]*\s*=\s*(["'])([^"']*)\1/gi;
     let match;
     while ((match = named.exec(body))) {
-      if (String(match[2] || '').replace(/[|+\s,;]+/g, '')) return true;
+      if (synthDeclared(match[2], catalog)) return true;
     }
     const re = /(?:^|[\n{;,])\s*(?:sequence|seq|dna|data|fragment|insert)\s*[:=]\s*/gi;
     while ((match = re.exec(body))) {
       const rest = body.slice(match.index + match[0].length);
       const quoted = rest.match(/^(["'])([^"']*)\1/);
       if (quoted) {
-        if (String(quoted[2] || '').replace(/[|+\s,;]+/g, '')) return true;
+        if (synthDeclared(quoted[2], catalog)) return true;
         continue;
       }
       const bare = rest.match(/^[^\s,;}\n]+/);
-      if (bare && String(bare[0]).replace(/[|+\s,;]+/g, '')) return true;
+      if (bare && synthDeclared(bare[0], catalog)) return true;
     }
     return false;
   }
@@ -470,7 +498,7 @@
     const fusionSeq = fusionBodies(text).some(fusionHasSegment);
     const primerSeq = pcrBodies(text).some(pcrHasPrimer);
     const degenerateSeq = degenerateBodies(text).some(degenerateHasSite);
-    const synthesisSeq = synthBodies(text).some(synthHasSequence);
+    const synthesisSeq = synthBodies(text).some((body) => synthHasSequence(body, text));
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
