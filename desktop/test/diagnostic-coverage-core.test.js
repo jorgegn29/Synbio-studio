@@ -122,6 +122,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  fusion fCov { domain: aa:MKTLLL linker: aa:GGGGS }',
     '  pcr pCov { forward: "ATGGTGAGCAAGGGCGAGGA" }',
     '  mutagenesis mCov { site: "NDT" }',
+    '  homology hCov { left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA" right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG" }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -167,6 +168,35 @@ test('a synthesis catalog reference that resolves to spaces or separators is not
     assert.notEqual(item.status, core.EXECUTED, text);
     assert.equal(item.status, core.MISSING, text);
   });
+});
+
+test('a homology catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\nhomology { left: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nhdr { right: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'HomologyArm');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
+test('homology coverage matches the engine for same-line fields, quoted decoys and a leading separator', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const arm = 'AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA';
+  const sameLine = 'homology { host: "E. coli" left: "' + arm + '" }';
+  const decoy = 'homology { host: "x; left: AAAA" }';
+  const leading = 'homology { left: + ' + arm + ' }';
+
+  assert.equal(diag.runDiagnostics(sameLine).some((item) => item.source === 'HomologyArm'), true);
+  assert.equal(row(core.evaluate(sameLine), 'HomologyArm').status, core.EXECUTED);
+
+  assert.deepEqual(diag.runDiagnostics(decoy).filter((item) => item.source === 'HomologyArm'), []);
+  assert.notEqual(row(core.evaluate(decoy), 'HomologyArm').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(decoy), 'HomologyArm').status, core.MISSING);
+
+  const engineLeading = diag.runDiagnostics(leading).some((item) => item.source === 'HomologyArm');
+  assert.equal(engineLeading, true);
+  assert.equal(row(core.evaluate(leading), 'HomologyArm').status, core.EXECUTED);
 });
 
 test('the module does not fetch, does not mark examples or parts, and does not write a lock', () => {
@@ -215,6 +245,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  fusion fCov { domain: aa:MKTLLL linker: aa:GGGGS }',
     '  pcr pCov { forward: "ATGGTGAGCAAGGGCGAGGA" }',
     '  mutagenesis mCov { site: "NDT" }',
+    '  homology hCov { left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA" right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG" }',
     '  synbio.lock',
     '}',
   ].join('\n');

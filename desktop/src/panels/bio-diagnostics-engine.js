@@ -160,6 +160,16 @@
       value with the limit. No vendor rule sheet and no full
       thermodynamic model. No sequence, no marker. The sequence is
       not rewritten.
+   ㉟ Homology arms (W-HDR-* / I-HDR): local audit of homology arms
+      written inside a homology, hdr, knockin, or recombineering
+      block. Host-dependent arm length, left/right asymmetry, GC,
+      homopolymers, junction and inter-arm microhomology, invalid
+      letters, and a declared donor that must start with the left
+      arm and end with the right arm. Catalog references are resolved
+      before an empty or separator-only value is judged. Numeric
+      gates compare the rounded value with the limit. No genome
+      alignment and no CRISPR cut-efficiency model. No arm, no
+      marker. The sequence is not rewritten.
    ㉔ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
@@ -2061,6 +2071,56 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function homologyArmCore() {
+    if (typeof require === 'function') {
+      try { return require('./homology-arm-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioHomologyArm !== 'undefined') return SynBioHomologyArm;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioHomologyArm) return globalThis.SynBioHomologyArm;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 35 — Homology arms. Local audit of homology arms written
+     inside a homology, hdr, knockin, or recombineering block:
+     host-dependent length, left/right asymmetry, GC, homopolymers,
+     junction and inter-arm microhomology, invalid letters, and a
+     declared donor. Catalog references are resolved first. Rounded
+     values are compared with the limits. No genome alignment. No
+     arm, no marker.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagHomologyArm(code) {
+    const core = homologyArmCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `homology` / `hdr` / `knockin` / `recombineering`
+    // and `{` is whitespace there; the raw text would hide the brace and
+    // the rule would stay silent.
+    if (!core || !/^\s*(?:homology|hdr|knockin|recombineering)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-HDR: ${error.message}`,
+        source: 'HomologyArm',
+        code: 'I-HDR',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'HomologyArm',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2400,6 +2460,9 @@ const BioDiagnostics = (function () {
     // Rule 34: synthesis feasibility. Silent unless a synthesis, gblock, or gene_synthesis block is opened.
     markers.push(...diagSynthFeas(code));
 
+    // Rule 35: homology arms. Silent unless a homology, hdr, knockin, or recombineering block is opened.
+    markers.push(...diagHomologyArm(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2479,6 +2542,7 @@ const BioDiagnostics = (function () {
     diagPrimer,
     diagDegenerate,
     diagSynthFeas,
+    diagHomologyArm,
     diagCoverage,
   };
 
