@@ -74,6 +74,8 @@
    - Prolina en −3, −1 o +1 bloquea o desvía el corte.
    - Carga negativa (D/E) dentro de la región h.
    - Motivo Tat: R-R, y el consenso S/T-R-R-x-F-L-K cuando está escrito.
+   - `W-SEC-STOP`: un `*` en aminoácidos, o `TAA`/`TAG`/`TGA` al traducir
+     el ADN, no se borra en silencio. Un stop interno o prematuro avisa.
    Cada corte numérico compara el valor REDONDEADO con el umbral
    (`if (rounded > LIMITE)` o `if (rounded < LIMITE)`), para que un
    residuo IEEE-754 no avise y luego imprima el propio umbral.
@@ -272,14 +274,35 @@
 
   function blockEnd(source, braceAt) {
     let depth = 0;
+    let quote = null;
     for (let i = braceAt; i < source.length; i += 1) {
-      if (source[i] === '{') depth += 1;
-      else if (source[i] === '}') {
+      const ch = source[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        continue;
+      }
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
         depth -= 1;
         if (depth === 0) return i + 1;
       }
     }
     return source.length;
+  }
+
+  function bareValueEnd(body, start) {
+    const keys = Object.keys(FIELD_KEYS).join('|');
+    const next = new RegExp('\\s+(?:' + keys + ')\\s*[:=]', 'i');
+    let i = start;
+    while (i < body.length && body[i] !== '\n' && body[i] !== ',' && body[i] !== ';' && body[i] !== '}' && body[i] !== '{') {
+      if (/\s/.test(body[i]) && next.test(body.slice(i))) break;
+      i += 1;
+    }
+    return i;
   }
 
   function declaredContent(raw) {
@@ -369,7 +392,7 @@
         continue;
       }
       const bareAt = i;
-      while (i < body.length && body[i] !== '\n' && body[i] !== ',' && body[i] !== ';' && body[i] !== '}' && body[i] !== '{') i += 1;
+      i = bareValueEnd(body, i);
       const raw = body.slice(bareAt, i).trim().replace(/[;]+$/g, '');
       const local = body.slice(bareAt, i).indexOf(raw);
       fields.push({ key: key, raw: raw, offset: bareAt + (local < 0 ? 0 : local) });
@@ -400,13 +423,13 @@
     const namedPep = namedSeq == null ? namedPeptide(token) : null;
     const source = namedSeq != null ? namedSeq : (namedPep ? namedPep.aa : token);
     const ref = namedSeq != null ? token : (namedPep ? namedPep.name : '');
-    if (!declaredContent(source)) {
+    const stripped = stripPrefix(source);
+    if (!declaredContent(stripped.body)) {
       return {
         raw: token, empty: true, kind: '', dna: '', aa: '', bad: [], ref: ref,
-        compact: '', named: namedPep, prefix: '',
+        compact: '', named: namedPep, prefix: stripped.prefix,
       };
     }
-    const stripped = stripPrefix(source);
     const compact = compactSeq(stripped.body);
     const prefix = stripped.prefix;
     const dnaOnly = compact.length > 0 && /^[ACGTU]+$/.test(compact);
@@ -423,18 +446,26 @@
       const dna = bad.length ? '' : compact.replace(/U/g, 'T');
       const translation = dna ? translateDna(dna) : { aa: '', remainder: 0 };
       return {
-        raw: token, empty: false, kind: 'dna', dna: dna, aa: translation.aa.replace(/\*/g, ''),
+        raw: token, empty: false, kind: 'dna', dna: dna, aa: translation.aa,
         bad: bad, ref: ref, compact: compact, named: namedPep, prefix: prefix,
         remainder: translation.remainder, startCodon: dna ? dna.slice(0, 3) : '',
+        stopAt: translation.aa.indexOf('*'),
       };
     }
     collectBad(/[ACDEFGHIKLMNPQRSTVWY*]/);
-    const aa = bad.length ? '' : compact.replace(/\*/g, '');
+    const aa = bad.length ? '' : compact;
     return {
       raw: token, empty: false, kind: aaOnly || namedPep || prefix === 'aa' || prefix === 'protein' ? 'aa' : (bad.length ? 'bad' : 'aa'),
       dna: '', aa: aa, bad: bad, ref: ref, compact: compact, named: namedPep, prefix: prefix,
       remainder: 0, startCodon: '',
+      stopAt: aa.indexOf('*'),
     };
+  }
+
+  function beforeStop(aa) {
+    const seq = String(aa || '');
+    const at = seq.indexOf('*');
+    return at < 0 ? seq : seq.slice(0, at);
   }
 
   function meanHydro(peptide) {
@@ -536,7 +567,7 @@
       minus1: minus1,
       plus1: plus1,
       ok: ok,
-      ambiguous: !ok && alt > 0,
+      ambiguous: ok && alt > 0,
       site: pep.length,
     };
   }
@@ -544,7 +575,7 @@
   function tatMotif(signal) {
     const seq = String(signal || '');
     const rr = seq.indexOf('RR');
-    const consensus = /[ST]RR.[FL][FL]?K?/.exec(seq) || /[ST]RR.FLK/.exec(seq);
+    const consensus = /[ST]RR.[FL][LMIV]/.exec(seq);
     const strict = /[ST]RR.[FL]LK/.exec(seq);
     return {
       rr: rr >= 0,
@@ -575,6 +606,9 @@
     if (/\b(mamifero|mamiferos|mammal|mammals|mammalian|human|humans|humano|humanos|mouse|raton|cho|hek|hek293[a-z0-9]*|hela|u2os|a549|jurkat|mcf ?7|huh7|k562|homo sapiens|mus musculus)\b/.test(t)) {
       return 'mammal';
     }
+    if (/\b(planta|plantas|plant|plants|arabidopsis|nicotiana|thaliana|benthamiana)\b/.test(t)) {
+      return 'plant';
+    }
     return 'other';
   }
 
@@ -603,7 +637,7 @@
     if (/\b(n|nterm|n terminal|nterminal|amino)\b/.test(pos)) return true;
     if (/\b(c|cterm|c terminal|cterminal|carbox)\b/.test(pos)) return false;
     const seq = String(peptideAa || cargoAa || '');
-    if (/^H{6,}/.test(seq)) return true;
+    if (/^M?H{6,}/.test(seq)) return true;
     return isHisTag(tag) && !pos;
   }
 
@@ -745,10 +779,11 @@
   }
 
   function signalOf(design) {
-    if (design.peptide && design.peptide.aa) return design.peptide.aa;
+    if (design.peptide && design.peptide.aa) return beforeStop(design.peptide.aa);
     if (design.cargo && design.cargo.aa) {
-      const arch = findArchitecture(design.cargo.aa.slice(0, 50));
-      if (arch) return design.cargo.aa.slice(0, arch.nLen + arch.hLen + arch.cLen);
+      const mature = beforeStop(design.cargo.aa);
+      const arch = findArchitecture(mature.slice(0, 50));
+      if (arch) return mature.slice(0, arch.nLen + arch.hLen + arch.cLen);
     }
     return '';
   }
@@ -773,9 +808,24 @@
     charsOf(peptide);
     charsOf(cargo);
 
-    const pepAa = peptide && peptide.aa ? peptide.aa : '';
-    const cargoAa = cargo && cargo.aa ? cargo.aa : '';
+    const pepAa = peptide && peptide.aa ? beforeStop(peptide.aa) : '';
+    const cargoAa = cargo && cargo.aa ? beforeStop(cargo.aa) : '';
     const signal = pepAa || signalOf(design);
+
+    function stopOf(item) {
+      if (!item || !item.aa || (item.bad && item.bad.length)) return;
+      const at = item.aa.indexOf('*');
+      if (at < 0) return;
+      out.push(diagnostic(
+        'W-SEC-STOP',
+        'warning',
+        'W-SEC-STOP: ' + seqWhere(item) + ' de ' + designWhere(design) + ' contiene un codón de parada (TAA/TAG/TGA, o * en aminoácidos) en la posición ' + (at + 1) + '. No se borra el stop en silencio. ' + LIMIT,
+        item.line,
+        { stopAt: at + 1 },
+      ));
+    }
+    stopOf(peptide);
+    stopOf(cargo);
     const tat = tatMotif(signal);
     if (!path) path = tat.rr ? 'tat' : 'sec';
     const isTat = path === 'tat';
@@ -962,16 +1012,19 @@
     if (design.pathway === 'tat' && signal && !tat.rr) {
       /* W-SEC-TAT already emitted */
     }
-    if (design.pathway === 'sec' && tat.strict && !foldNeedsTat(design.folded)) {
+    const namedTat = !!(peptide && peptide.named && peptide.named.path === 'tat');
+    const tatLike = namedTat || !!(tat.consensus || /[ST]RR.[FL][LMIV]/.test(signal));
+    const alreadyPath = out.some(function (item) { return item.code === 'W-SEC-PATH'; });
+    if (design.pathway === 'sec' && tatLike && !alreadyPath) {
       out.push(diagnostic(
         'W-SEC-PATH',
         'warning',
-        'W-SEC-PATH: ' + designWhere(design) + ' declara ruta Sec, pero el péptido lleva el consenso Tat S/T-R-R-x-F-L-K. Tat y Sec no son intercambiables. ' + BERKS1996 + ' ' + BERKS2003,
+        'W-SEC-PATH: ' + designWhere(design) + ' declara ruta Sec, pero el péptido es Tat (nombre canónico o consenso de doble arginina [ST]RR.[FL][LMIV]). Tat y Sec no son intercambiables. ' + BERKS1996 + ' ' + BERKS2003,
         design.line,
       ));
     }
 
-    const his = isHisTag(design.tag) || isHisTag(design.nTag) || /^H{6,}/.test(signal) || /^H{6,}/.test(cargoAa);
+    const his = isHisTag(design.tag) || isHisTag(design.nTag) || /^M?H{6,}/.test(signal) || /^M?H{6,}/.test(cargoAa);
     if (his && tagIsNterm(design.tag, design.tagPos, design.nTag, signal, cargoAa)) {
       out.push(diagnostic(
         'W-SEC-TAG',
@@ -981,7 +1034,6 @@
       ));
     }
 
-    const protSeq = (design.protease ? compactSeq(design.protease) : '') + signal;
     const protHits = proteaseHits(signal);
     if (design.protease && signal && signal.indexOf(compactSeq(design.protease)) >= 0) {
       protHits.push({ name: design.protease, motif: compactSeq(design.protease), at: signal.indexOf(compactSeq(design.protease)) + 1 });
@@ -994,7 +1046,7 @@
         peptide ? peptide.line : design.line,
       ));
     }
-    if (design.protease && /^H{6,}/.test(signal) === false && /n.?term|antes|before/.test(foldHost(design.protease).toLowerCase())) {
+    if (design.protease && /^M?H{6,}/.test(signal) === false && /n.?term|antes|before/.test(foldHost(design.protease).toLowerCase())) {
       out.push(diagnostic(
         'W-SEC-PROTEASE',
         'warning',
@@ -1005,7 +1057,7 @@
 
     const namedHost = peptide && peptide.named ? peptide.named.host : '';
     if (namedHost && hostKind && hostKind !== 'other' && namedHost !== hostKind) {
-      const usual = namedHost === 'ecoli' ? 'E. coli' : namedHost === 'bacillus' ? 'Bacillus subtilis' : namedHost === 'yeast' ? 'levadura' : 'mamífero';
+      const usual = namedHost === 'ecoli' ? 'E. coli' : namedHost === 'bacillus' ? 'Bacillus subtilis' : namedHost === 'yeast' ? 'levadura' : namedHost === 'plant' ? 'planta' : 'mamífero';
       out.push(diagnostic(
         'W-SEC-HOST',
         'warning',

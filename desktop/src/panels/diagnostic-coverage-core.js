@@ -500,9 +500,19 @@
       const braceAt = match.index + match[0].lastIndexOf('{');
       let depth = 0;
       let end = src.length;
+      let quote = null;
       for (let i = braceAt; i < src.length; i += 1) {
-        if (src[i] === '{') depth += 1;
-        else if (src[i] === '}') {
+        const ch = src[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          continue;
+        }
+        if (ch === '{') depth += 1;
+        else if (ch === '}') {
           depth -= 1;
           if (depth === 0) {
             end = i + 1;
@@ -598,7 +608,12 @@
         continue;
       }
       const bareAt = i;
-      while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') i += 1;
+      const keys = Object.keys(SIGNAL_FIELD_KEYS).join('|');
+      const nextField = new RegExp('\\s+(?:' + keys + ')\\s*[:=]', 'i');
+      while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') {
+        if (/\s/.test(src[i]) && nextField.test(src.slice(i))) break;
+        i += 1;
+      }
       const raw = src.slice(bareAt, i).trim().replace(/[;]+$/g, '');
       fields.push({ key: key, raw: raw });
     }
@@ -608,7 +623,8 @@
   function signalDeclared(raw, catalog) {
     const token = signalCleanToken(raw);
     const named = synthLookup(token, catalog);
-    const source = named != null ? named : token;
+    let source = named != null ? named : token;
+    source = String(source || '').trim().replace(/^(dna|aa|protein)\s*:\s*/i, '').trim();
     return !!String(source || '').replace(/[|+\s,;]+/g, '');
   }
 

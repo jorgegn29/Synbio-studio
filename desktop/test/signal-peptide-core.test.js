@@ -7,7 +7,7 @@ const test = require('node:test');
 
 const core = require('../src/panels/signal-peptide-core.js');
 
-const HEALTHY = 'MKKLLLLLLLLAAAQA';
+const HEALTHY = 'MKKLLLLLLLLAAQA';
 const HYDRO_EQ = 'MKKAAALTSTQQAQA';
 const HYDRO_LOW = 'MKKAAALSSTQQAQA';
 const SHORT_H = 'MKKLLLLQQQQQAQA';
@@ -304,4 +304,85 @@ test('invalid letters warn, and examples plus parts.json stay silent', () => {
   assert.equal(row.rule, 36);
   assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 31 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'SignalPeptide'), false);
+});
+
+test('unquoted same-line fields stop before the next known key', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+
+  const both = 'secretion { pathway: sec peptide: pelB }';
+  const parsed = core.evaluateSource(both);
+  assert.equal(parsed.designs.length, 1);
+  assert.equal(parsed.designs[0].pathway, 'sec');
+  assert.equal(parsed.designs[0].peptide.raw, 'pelB');
+  assert.equal(parsed.designs[0].peptide.named.name, 'pelb');
+  assert.equal(coverage.evaluate(both).inventory.find((item) => item.source === 'SignalPeptide').status, coverage.EXECUTED);
+  assert.equal(diag.runDiagnostics(both).some((item) => item.source === 'SignalPeptide'), true);
+
+  const host = 'secretion { peptide: pelB host: mammal }';
+  const hostReport = core.evaluateSource(host);
+  assert.equal(hostReport.designs[0].peptide.raw, 'pelB');
+  assert.equal(hostReport.designs[0].host, 'mammal');
+  assert.equal(hostReport.diagnostics.some((item) => item.code === 'W-SEC-HOST'), true);
+  assert.equal(hostReport.diagnostics.some((item) => item.code === 'W-SEC-CHARS'), false);
+});
+
+test('a C-terminal (−3,−1) match with another nearby cleavage site emits W-SEC-AMBIG', () => {
+  const text = 'secretion { peptide: "MKKLLLLLLLLAAAAAAAA" }';
+  const cut = core.cleavageOf('MKKLLLLLLLLAAAAAAAA', '');
+  assert.equal(cut.ok, true);
+  assert.equal(cut.ambiguous, true);
+  assert.equal(codes(text).includes('W-SEC-AMBIG'), true);
+  assert.equal(codes(block('  peptide: "' + HEALTHY + '"\n  pathway: sec')).includes('W-SEC-AMBIG'), false);
+});
+
+test('canonical Tat peptides on a declared Sec route emit W-SEC-PATH', () => {
+  ['sufI', 'torA'].forEach((name) => {
+    const text = 'secretion { peptide: ' + name + '; pathway: sec }';
+    assert.equal(codes(text).includes('W-SEC-PATH'), true, name);
+  });
+  assert.equal(core.tatMotif('MSLSRRQFIQASGIALCAGAVPLKASA').consensus, true);
+  assert.equal(/[ST]RR.[FL][LMIV]/.test(TORA), true);
+});
+
+test('internal stop codons are not stripped and emit W-SEC-STOP', () => {
+  const aa = 'secretion { peptide: "MKK*LLLLLLLLAAQA" }';
+  const aaReport = core.evaluateSource(aa);
+  assert.equal(aaReport.designs[0].peptide.aa.includes('*'), true);
+  assert.equal(aaReport.diagnostics.some((item) => item.code === 'W-SEC-STOP'), true);
+
+  const dna = dnaOf(HEALTHY);
+  const withStop = dna.slice(0, 9) + 'TAA' + dna.slice(9);
+  const dnaReport = core.evaluateSource('secretion { peptide: "' + withStop + '" }\n');
+  assert.equal(dnaReport.designs[0].peptide.kind, 'dna');
+  assert.equal(dnaReport.designs[0].peptide.aa.includes('*'), true);
+  assert.equal(dnaReport.diagnostics.some((item) => item.code === 'W-SEC-STOP'), true);
+});
+
+test('empty dna or protein prefixes do not open the rule or mark coverage EJECUTADA', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+  ['secretion { peptide: "dna:   " }', 'secretion { peptide: "protein:   " }', 'secretion { peptide: "aa: + " }'].forEach((text) => {
+    const report = core.evaluateSource(text);
+    assert.deepEqual(report.diagnostics, [], text);
+    assert.equal(report.designs.length, 0, text);
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'SignalPeptide'), [], text);
+    assert.notEqual(coverage.evaluate(text).inventory.find((item) => item.source === 'SignalPeptide').status, coverage.EXECUTED, text);
+  });
+});
+
+test('His-tag after the initiator methionine, quoted braces, and plant hosts are scored', () => {
+  const his = 'secretion { peptide: "MHHHHHHKKLLLLLLLLAAQA" }';
+  assert.equal(codes(his).includes('W-SEC-TAG'), true);
+
+  const quoted = 'secretion {\n  peptide: "' + HEALTHY + '"\n  cargo: "MK}TA"\n  pathway: sec\n}\n';
+  const quotedReport = core.evaluateSource(quoted);
+  assert.equal(quotedReport.designs.length, 1);
+  assert.equal(quotedReport.designs[0].peptide.aa, HEALTHY);
+  assert.equal(quotedReport.designs[0].cargo.raw, 'MK}TA');
+
+  assert.equal(core.hostClass('planta'), 'plant');
+  assert.equal(core.hostClass('plantas'), 'plant');
+  assert.equal(core.hostClass('Arabidopsis thaliana'), 'plant');
+  assert.equal(codes('secretion {\n  peptide: pelB\n  host: plantas\n}\n').includes('W-SEC-HOST'), true);
 });
