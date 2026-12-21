@@ -756,7 +756,7 @@
       && pair[0].name !== pair[1].name && pair[0].end === pair[1].end;
     const directional = pair.length >= 2 && !sameOverhang && cohesive(pair[0]) && cohesive(pair[1]);
 
-    if (design.enzymes.length === 1) {
+    if (pair.length === 1 && unknown.length === 0) {
       out.push(diagnostic(
         'W-DIGEST-SINGLE',
         'warning',

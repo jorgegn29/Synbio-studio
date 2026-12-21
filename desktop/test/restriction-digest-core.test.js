@@ -381,3 +381,21 @@ test('pipe separators, unknown partners, missing vector sites and hyphenated ins
   assert.deepEqual(core.evaluateSource(onlyHyphen).diagnostics, []);
   assert.equal(coverage.evaluate(onlyHyphen).inventory.find((item) => item.source === 'RestrictionDigest').status, coverage.MISSING);
 });
+
+test('repeated known enzymes still warn W-DIGEST-SINGLE, and a lone unknown enzyme does not', () => {
+  const repeated = [
+    block('  enzyme_5: EcoRI\n  enzyme_3: EcoRI\n  insert: "' + SINGLE + '"\n  flanking: included'),
+    block('  enzymes: EcoRI, ecori\n  insert: "' + SINGLE + '"\n  flanking: included'),
+    block('  enzymes: EcoRI, EcoRI-HF\n  insert: "' + SINGLE + '"\n  flanking: included'),
+  ];
+  repeated.forEach((text) => {
+    const report = core.evaluateSource(text);
+    assert.equal(report.diagnostics.some((item) => item.code === 'W-DIGEST-SINGLE'), true, text);
+    assert.equal(report.diagnostics.some((item) => item.code === 'W-DIGEST-UNKNOWN'), false, text);
+  });
+
+  const unknownOnly = block('  enzymes: FakeEnzI\n  insert: "' + HEALTHY + '"');
+  const unknownCodes = codes(unknownOnly);
+  assert.equal(unknownCodes.includes('W-DIGEST-UNKNOWN'), true);
+  assert.equal(unknownCodes.includes('W-DIGEST-SINGLE'), false);
+});
