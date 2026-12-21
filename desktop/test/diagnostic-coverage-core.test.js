@@ -123,6 +123,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  pcr pCov { forward: "ATGGTGAGCAAGGGCGAGGA" }',
     '  mutagenesis mCov { site: "NDT" }',
     '  homology hCov { left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA" right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG" }',
+    '  secretion sCov { peptide: "MKKLLLLLLLLAAAQA" pathway: sec }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -178,6 +179,35 @@ test('a homology catalog reference that resolves to spaces or separators is not 
     assert.notEqual(item.status, core.EXECUTED, text);
     assert.equal(item.status, core.MISSING, text);
   });
+});
+
+test('a signal-peptide catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\nsecretion { peptide: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nsignal { peptide: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'SignalPeptide');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
+test('signal-peptide coverage matches the engine for same-line fields, quoted decoys and a leading separator', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const peptide = 'MKKLLLLLLLLAAAQA';
+  const sameLine = 'secretion { host: "E. coli" peptide: "' + peptide + '" }';
+  const decoy = 'secretion { host: "x; peptide: AAAA" }';
+  const leading = 'secretion { peptide: + ' + peptide + ' }';
+
+  assert.equal(diag.runDiagnostics(sameLine).some((item) => item.source === 'SignalPeptide'), true);
+  assert.equal(row(core.evaluate(sameLine), 'SignalPeptide').status, core.EXECUTED);
+
+  assert.deepEqual(diag.runDiagnostics(decoy).filter((item) => item.source === 'SignalPeptide'), []);
+  assert.notEqual(row(core.evaluate(decoy), 'SignalPeptide').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(decoy), 'SignalPeptide').status, core.MISSING);
+
+  const engineLeading = diag.runDiagnostics(leading).some((item) => item.source === 'SignalPeptide');
+  assert.equal(engineLeading, true);
+  assert.equal(row(core.evaluate(leading), 'SignalPeptide').status, core.EXECUTED);
 });
 
 test('homology coverage matches the engine for same-line fields, quoted decoys and a leading separator', () => {
@@ -246,6 +276,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  pcr pCov { forward: "ATGGTGAGCAAGGGCGAGGA" }',
     '  mutagenesis mCov { site: "NDT" }',
     '  homology hCov { left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA" right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG" }',
+    '  secretion sCov { peptide: "MKKLLLLLLLLAAAQA" pathway: sec }',
     '  synbio.lock',
     '}',
   ].join('\n');
