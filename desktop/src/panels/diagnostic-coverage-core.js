@@ -776,7 +776,7 @@
     const named = synthLookup(token, catalog);
     let source = named != null ? named : token;
     source = String(source || '').trim().replace(/^(dna)\s*:\s*/i, '').trim();
-    return !!String(source || '').replace(/[|+\s,;]+/g, '');
+    return !!String(source || '').replace(/[|+\s,;\-]+/g, '');
   }
 
   function digestHasInsert(body, text) {

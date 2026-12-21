@@ -266,11 +266,11 @@
   }
 
   function declaredContent(raw) {
-    return String(raw || '').replace(/[|+\s,;]+/g, '');
+    return String(raw || '').replace(/[|+\s,;\-]+/g, '');
   }
 
   function compactSeq(raw) {
-    return String(raw || '').replace(/\s+/g, '').toUpperCase();
+    return String(raw || '').replace(/[\s\-]+/g, '').toUpperCase();
   }
 
   function catalogOf(source) {
@@ -379,7 +379,7 @@
 
   function enzymeTokens(blob) {
     return String(blob || '')
-      .split(/[+,;/]| y | and /i)
+      .split(/[+,;|/]| y | and /i)
       .map(function (item) { return cleanToken(item).split(/\s+/)[0]; })
       .filter(function (item) { return /^[A-Za-z][A-Za-z0-9-]*$/.test(item); });
   }
@@ -440,33 +440,25 @@
 
   function hostMethyl(token) {
     const raw = foldHost(token);
-    const folded = raw.toLowerCase().replace(/[^a-z0-9]+/g, '');
-    const damOff = /dam\s*-/i.test(raw) || /\bdam\s*(minus|negative|neg)\b/i.test(raw)
-      || folded === 'jm110' || folded === 'scs110' || folded.indexOf('jm110') >= 0 || folded.indexOf('scs110') >= 0;
-    const dcmOff = /dcm\s*-/i.test(raw) || /\bdcm\s*(minus|negative|neg)\b/i.test(raw)
-      || folded === 'jm110' || folded === 'scs110' || folded.indexOf('jm110') >= 0 || folded.indexOf('scs110') >= 0;
-    if (!folded) {
+    const text = raw.toLowerCase();
+    const words = text.replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!words) {
       return { token: '', kind: 'default-ecoli', dam: true, dcm: true, assumed: true };
     }
-    const ecoli = folded.indexOf('escherichia') >= 0
-      || folded.indexOf('ecoli') >= 0
-      || folded === 'k12'
-      || folded === 'mg1655'
-      || folded === 'bl21'
-      || folded === 'bl21de3'
-      || folded === 'dh5alpha'
-      || folded === 'dh5a'
-      || folded === 'top10'
-      || folded === 'dh10b'
-      || folded === 'jm110'
-      || folded === 'scs110'
-      || folded.indexOf('jm110') >= 0
-      || folded.indexOf('scs110') >= 0;
-    if (ecoli) {
+    const damOff = /\bdam\s*-/.test(text)
+      || /\bdam\s*(minus|negative|neg)\b/.test(text)
+      || /\b(jm110|scs110|gm2163)\b/.test(words);
+    const dcmOff = /\bdcm\s*-/.test(text)
+      || /\bdcm\s*(minus|negative|neg)\b/.test(text)
+      || /\b(jm110|scs110|gm2163)\b/.test(words);
+    const ecoli = /\b(escherichia|coli|ecoli|k12|mg1655|bl21|dh5a|dh5alpha|top10|dh10b|jm110|scs110|gm2163)\b/.test(words)
+      || /\bk\s*12\b/.test(words)
+      || words.indexOf('escherichia') >= 0;
+    const methOnly = (damOff || dcmOff) && !ecoli;
+    if (ecoli || methOnly) {
       return { token: raw, kind: 'ecoli', dam: !damOff, dcm: !dcmOff, assumed: false };
     }
-    const non = ['cerevisiae', 'yeast', 'pastoris', 'subtilis', 'cho', 'hek293', 'human', 'thaliana'];
-    if (non.some(function (stem) { return folded.indexOf(stem) >= 0; })) {
+    if (/\b(cerevisiae|yeast|pastoris|subtilis|cho|hek293|human|thaliana)\b/.test(words)) {
       return { token: raw, kind: 'non-methylating', dam: false, dcm: false, assumed: false };
     }
     return { token: raw, kind: 'other', dam: false, dcm: false, assumed: false };
@@ -481,6 +473,20 @@
       && dna.charAt(at + 4) === 'G';
   }
 
+  function gatcAt(dna, at) {
+    return at >= 0 && dna.slice(at, at + 4) === 'GATC';
+  }
+
+  function methylBaseInside(siteAt, siteLen, motifAt, offsets) {
+    const start = siteAt;
+    const end = siteAt + siteLen;
+    for (let i = 0; i < offsets.length; i += 1) {
+      const pos = motifAt + offsets[i];
+      if (pos >= start && pos < end) return true;
+    }
+    return false;
+  }
+
   function methContext(dna, enzyme, hit) {
     const at = hit.index;
     const site = enzyme.site;
@@ -490,15 +496,12 @@
       }
     }
     if (enzyme.dam === 'overlap') {
-      if (enzyme.name === 'ClaI') {
-        if (dna.charAt(at + 6) === 'C' || dna.charAt(at - 1) === 'G') {
-          const context = dna.charAt(at + 6) === 'C' ? dna.slice(at, at + 7) : dna.slice(Math.max(0, at - 1), at + 6);
-          return { methylase: 'Dam', motif: 'GATC', context: context };
-        }
-      } else if (enzyme.name === 'XbaI') {
-        if (dna.slice(at + 6, at + 8) === 'TC' || dna.slice(Math.max(0, at - 2), at) === 'GA') {
-          const context = dna.slice(at + 6, at + 8) === 'TC' ? dna.slice(at, at + 8) : dna.slice(Math.max(0, at - 2), at + 6);
-          return { methylase: 'Dam', motif: 'GATC', context: context };
+      const from = Math.max(0, at - 3);
+      const to = Math.min(dna.length - 4, at + site.length - 1);
+      for (let i = from; i <= to; i += 1) {
+        if (!gatcAt(dna, i)) continue;
+        if (methylBaseInside(at, site.length, i, [1, 2])) {
+          return { methylase: 'Dam', motif: 'GATC', context: dna.slice(i, i + 4) };
         }
       }
     }
@@ -512,7 +515,7 @@
       const to = Math.min(dna.length - 5, at + site.length - 1);
       for (let i = from; i <= to; i += 1) {
         if (!dcmAt(dna, i)) continue;
-        if (i < at + site.length && i + 5 > at) {
+        if (methylBaseInside(at, site.length, i, [1, 3])) {
           return { methylase: 'Dcm', motif: 'CCWGG', context: dna.slice(i, i + 5) };
         }
       }
@@ -746,12 +749,14 @@
     });
 
     const blunt = pair.some(function (enzyme) { return enzyme.end === 'blunt'; });
-    const sameOverhang = pair.length >= 2 && pair[0].overhang && pair[0].overhang === pair[1].overhang && pair[0].name !== pair[1].name;
-    const directional = pair.length >= 2 && !sameOverhang && pair[0].end !== 'blunt' && pair[1].end !== 'blunt'
-      && pair[0].overhang && pair[1].overhang && pair[0].overhang !== pair[1].overhang
-      && pair[0].end === pair[1].end;
+    const cohesive = function (enzyme) {
+      return enzyme.end === "5'-overhang" || enzyme.end === "3'-overhang";
+    };
+    const sameOverhang = pair.length >= 2 && pair[0].overhang && pair[0].overhang === pair[1].overhang
+      && pair[0].name !== pair[1].name && pair[0].end === pair[1].end;
+    const directional = pair.length >= 2 && !sameOverhang && cohesive(pair[0]) && cohesive(pair[1]);
 
-    if (pair.length === 1) {
+    if (design.enzymes.length === 1) {
       out.push(diagnostic(
         'W-DIGEST-SINGLE',
         'warning',
@@ -794,17 +799,10 @@
           'W-DIGEST-COMPAT: ' + a.name + ' (' + a.end + ') y ' + b.name + ' (' + b.end + ') de ' + designWhere(design) + ' mezclan extremo romo y cohesivo sin un plan de relleno. ' + SAMBROOK,
           design.line,
         ));
-      } else if (a.end !== b.end) {
-        out.push(diagnostic(
-          'W-DIGEST-COMPAT',
-          'warning',
-          'W-DIGEST-COMPAT: ' + a.name + ' (' + a.end + (a.overhang ? ' ' + a.overhang : '') + ') y ' + b.name + ' (' + b.end + (b.overhang ? ' ' + b.overhang : '') + ') de ' + designWhere(design) + ' dejan extremos incompatibles. ' + SAMBROOK,
-          design.line,
-        ));
       }
     }
 
-    if (vector && vector.dna && pair.length >= 2) {
+    if (vector && vector.dna && pair.length >= 1) {
       pair.forEach(function (enzyme) {
         const vHits = findSites(vector.dna, enzyme);
         if (!vHits.length) {

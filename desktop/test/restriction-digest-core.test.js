@@ -288,3 +288,96 @@ test('unquoted host values with spaces stay intact across lines and on the same 
   check('digest {\n  host: Escherichia coli\n  enzymes: EcoRI, BamHI\n  insert: "' + HEALTHY + '"\n  flanking: included\n}', 'Escherichia coli');
   check('digest { host: E. coli enzymes: EcoRI, BamHI insert: "' + HEALTHY + '" flanking: included }', 'E. coli');
 });
+
+test('a 5-prime plus 3-prime double digest is directional and does not emit COMPAT or SCAR', () => {
+  const cases = [
+    'digest biobrick { enzymes: EcoRI, PstI; insert: "GAATTCAAAACCCCTTTTGGGGAAAACCCCCTGCAG"; flanking: included }',
+    'digest { enzymes: HindIII, SacI; insert: "AAGCTTAAAACCCCTTTTGGGGAAAACCCCGAGCTC"; flanking: included }',
+    'digest { enzymes: BamHI, KpnI; insert: "GGATCCAAAACCCCTTTTGGGGAAAACCCCGGTACC"; flanking: included }',
+  ];
+  cases.forEach((text) => {
+    const report = core.evaluateSource(text);
+    assert.deepEqual(report.diagnostics.map((item) => item.code), ['I-DIGEST'], text);
+    assert.equal(report.diagnostics[0].directional, true, text);
+    assert.equal(report.diagnostics.some((item) => item.code === 'W-DIGEST-COMPAT'), false, text);
+    assert.equal(report.diagnostics.some((item) => item.code === 'W-DIGEST-SCAR'), false, text);
+    assert.match(report.diagnostics[0].message, /clonación direccional/);
+  });
+});
+
+test('ApaI Dcm overlap requires a methylated cytosine inside the recognition site', () => {
+  function meth(insert) {
+    return codes(block('  enzymes: ApaI\n  insert: "' + insert + '"\n  host: DH5a')).includes('W-DIGEST-METH');
+  }
+  assert.equal(meth('AAAACCAGGGGCCCAAAA'), false);
+  assert.equal(meth('AAAAGGGCCCCTGGAAAA'), false);
+  assert.equal(meth('CCAGGGCCC'), true);
+  assert.equal(meth('GGGCCCTGG'), true);
+
+  const claiOverlap = 'AAAAGATCGATAAAACCCCTTTTGGGG';
+  assert.equal(codes(block('  enzymes: ClaI\n  insert: "' + claiOverlap + '"\n  host: DH5a')).includes('W-DIGEST-METH'), true);
+  const claiEdge = 'ATCGATGAAAACCCCTTTTGGGGAAAA';
+  assert.equal(core.findSites(claiEdge, core.lookupEnzyme('ClaI')).length > 0, true);
+  assert.equal(codes(block('  enzymes: ClaI\n  insert: "' + claiEdge + '"\n  host: DH5a')).includes('W-DIGEST-METH'), false);
+});
+
+test('hostMethyl keeps E. coli identity and Dam/Dcm flags when strain names carry qualifiers', () => {
+  function flags(token) {
+    const host = core.hostMethyl(token);
+    return { kind: host.kind, dam: host.dam, dcm: host.dcm };
+  }
+  assert.deepEqual(flags('BL21(DE3) pLysS'), { kind: 'ecoli', dam: true, dcm: true });
+  assert.deepEqual(flags('DH5α dam-'), { kind: 'ecoli', dam: false, dcm: true });
+  assert.deepEqual(flags('DH5a dam-'), { kind: 'ecoli', dam: false, dcm: true });
+  assert.deepEqual(flags('K-12 dcm-'), { kind: 'ecoli', dam: true, dcm: false });
+  assert.equal(core.hostMethyl('dam-').dam, false);
+  assert.equal(core.hostMethyl('dam-').dcm, true);
+  assert.equal(core.hostMethyl('dcm-').dam, true);
+  assert.equal(core.hostMethyl('dcm-').dcm, false);
+  ['dam- dcm-', 'dam-/dcm-', 'JM110', 'SCS110', 'GM2163'].forEach((token) => {
+    assert.equal(core.hostMethyl(token).dam, false, token);
+    assert.equal(core.hostMethyl(token).dcm, false, token);
+  });
+
+  const quietDam = block('  enzymes: ClaI\n  insert: "' + CLAI_DAM + '"\n  host: "DH5α dam-"');
+  assert.equal(codes(quietDam).includes('W-DIGEST-METH'), false);
+  const stillDcm = block('  enzymes: EcoRII\n  insert: "' + ECORII_DCM + '"\n  host: "DH5α dam-"');
+  assert.equal(codes(stillDcm).includes('W-DIGEST-METH'), true);
+});
+
+test('pipe separators, unknown partners, missing vector sites and hyphenated inserts stay consistent', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+
+  const piped = 'digest { enzymes: EcoRI | BamHI insert: "' + HEALTHY + '" flanking: included }';
+  const pipedReport = core.evaluateSource(piped);
+  assert.deepEqual(pipedReport.designs[0].enzymes, ['EcoRI', 'BamHI']);
+  assert.deepEqual(pipedReport.diagnostics.map((item) => item.code), ['I-DIGEST']);
+
+  const mixed = block('  enzymes: EcoRI, FakeEnzI\n  insert: "' + HEALTHY + '"\n  flanking: included');
+  const mixedCodes = codes(mixed);
+  assert.equal(mixedCodes.includes('W-DIGEST-UNKNOWN'), true);
+  assert.equal(mixedCodes.includes('W-DIGEST-SINGLE'), false);
+
+  const missingVector = block(
+    '  enzyme: EcoRI\n  insert: "' + SINGLE + '"\n  vector: "AAAACCCCTTTTGGGGAAAACCCC"\n  flanking: included',
+  );
+  assert.equal(codes(missingVector).includes('W-DIGEST-COMPAT'), true);
+  assert.match(
+    core.evaluateSource(missingVector).diagnostics.find((item) => item.code === 'W-DIGEST-COMPAT').message,
+    /vector/,
+  );
+
+  const hyphen = 'GAATTC-AAAACCCCTTTTGGGGAAAACCCC-GGATCC';
+  const hyphenText = block('  enzymes: EcoRI, BamHI\n  insert: "' + hyphen + '"\n  flanking: included');
+  const hyphenReport = core.evaluateSource(hyphenText);
+  assert.equal(hyphenReport.designs[0].insert.dna, HEALTHY);
+  assert.equal(hyphenReport.diagnostics.some((item) => item.code === 'W-DIGEST-CHARS'), false);
+  assert.deepEqual(hyphenReport.diagnostics.map((item) => item.code), ['I-DIGEST']);
+  assert.equal(diag.runDiagnostics(hyphenText).some((item) => item.source === 'RestrictionDigest'), true);
+  assert.equal(coverage.evaluate(hyphenText).inventory.find((item) => item.source === 'RestrictionDigest').status, coverage.EXECUTED);
+
+  const onlyHyphen = 'digest { enzymes: EcoRI insert: "----" }';
+  assert.deepEqual(core.evaluateSource(onlyHyphen).diagnostics, []);
+  assert.equal(coverage.evaluate(onlyHyphen).inventory.find((item) => item.source === 'RestrictionDigest').status, coverage.MISSING);
+});
