@@ -296,7 +296,7 @@
 
   function bareValueEnd(body, start) {
     const keys = Object.keys(FIELD_KEYS).join('|');
-    const next = new RegExp('\\s+(?:' + keys + ')\\s*[:=]', 'i');
+    const next = new RegExp('^[ \\t]+(?:' + keys + ')\\s*[:=]', 'i');
     let i = start;
     while (i < body.length && body[i] !== '\n' && body[i] !== ',' && body[i] !== ';' && body[i] !== '}' && body[i] !== '{') {
       if (/\s/.test(body[i]) && next.test(body.slice(i))) break;

@@ -609,7 +609,7 @@
       }
       const bareAt = i;
       const keys = Object.keys(SIGNAL_FIELD_KEYS).join('|');
-      const nextField = new RegExp('\\s+(?:' + keys + ')\\s*[:=]', 'i');
+      const nextField = new RegExp('^[ \\t]+(?:' + keys + ')\\s*[:=]', 'i');
       while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') {
         if (/\s/.test(src[i]) && nextField.test(src.slice(i))) break;
         i += 1;

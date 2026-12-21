@@ -386,3 +386,22 @@ test('His-tag after the initiator methionine, quoted braces, and plant hosts are
   assert.equal(core.hostClass('Arabidopsis thaliana'), 'plant');
   assert.equal(codes('secretion {\n  peptide: pelB\n  host: plantas\n}\n').includes('W-SEC-HOST'), true);
 });
+
+test('unquoted host values with spaces stay intact across lines and on the same line', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const coverage = require('../src/panels/diagnostic-coverage-core.js');
+
+  function check(text, host, expectHostWarn) {
+    const report = core.evaluateSource(text);
+    assert.equal(report.designs.length, 1, text);
+    assert.equal(report.designs[0].host, host, text);
+    assert.equal(report.designs[0].peptide.raw, 'pelB', text);
+    assert.equal(report.diagnostics.some((item) => item.code === 'W-SEC-HOST'), expectHostWarn, text);
+    assert.equal(diag.runDiagnostics(text).some((item) => item.source === 'SignalPeptide'), true, text);
+    assert.equal(coverage.evaluate(text).inventory.find((item) => item.source === 'SignalPeptide').status, coverage.EXECUTED, text);
+  }
+
+  check('secretion {\n  host: E. coli\n  peptide: pelB\n}', 'E. coli', false);
+  check('secretion {\n  host: Pichia pastoris\n  peptide: pelB\n}', 'Pichia pastoris', true);
+  check('secretion { host: E. coli peptide: pelB }', 'E. coli', false);
+});
