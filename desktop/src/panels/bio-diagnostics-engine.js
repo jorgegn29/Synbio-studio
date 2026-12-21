@@ -2182,6 +2182,55 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function restrictionDigestCore() {
+    if (typeof require === 'function') {
+      try { return require('./restriction-digest-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioRestrictionDigest !== 'undefined') return SynBioRestrictionDigest;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioRestrictionDigest) return globalThis.SynBioRestrictionDigest;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 37 — Classic restriction digest cloning. Local audit of
+     enzymes and insert written inside a digest, restriction,
+     restriction_digest, or cloning_digest block: internal sites,
+     directionality, isocaudomer scars, end compatibility, unknown
+     enzymes, and Dam/Dcm context. Catalog references are resolved
+     first. Not a REBASE query. No insert, no marker.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagRestrictionDigest(code) {
+    const core = restrictionDigestCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `digest` / `restriction` / `restriction_digest` /
+    // `cloning_digest` and `{` is whitespace there; the raw text would hide
+    // the brace and the rule would stay silent.
+    if (!core || !/^\s*(?:digest|restriction_digest|cloning_digest|restriction)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-DIGEST: ${error.message}`,
+        source: 'RestrictionDigest',
+        code: 'I-DIGEST',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'RestrictionDigest',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2527,6 +2576,9 @@ const BioDiagnostics = (function () {
     // Rule 36: signal peptide / secretion. Silent unless a secretion, signal, signal_peptide, or export block is opened.
     markers.push(...diagSignalPeptide(code));
 
+    // Rule 37: classic restriction digest. Silent unless a digest, restriction, restriction_digest, or cloning_digest block is opened.
+    markers.push(...diagRestrictionDigest(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2608,6 +2660,7 @@ const BioDiagnostics = (function () {
     diagSynthFeas,
     diagHomologyArm,
     diagSignalPeptide,
+    diagRestrictionDigest,
     diagCoverage,
   };
 

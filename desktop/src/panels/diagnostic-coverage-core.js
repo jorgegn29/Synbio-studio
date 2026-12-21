@@ -644,6 +644,159 @@
     return signalBodies(text).some((body) => signalHasPeptide(body, text));
   }
 
+  function restrictionDigestCore() {
+    if (typeof SynBioRestrictionDigest !== 'undefined' && SynBioRestrictionDigest.hasDeclaredDigest) return SynBioRestrictionDigest;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioRestrictionDigest && globalThis.SynBioRestrictionDigest.hasDeclaredDigest) {
+      return globalThis.SynBioRestrictionDigest;
+    }
+    try {
+      const mod = require('./restriction-digest-core');
+      if (mod && mod.hasDeclaredDigest) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  const DIGEST_FIELD_KEYS = {
+    enzymes: true,
+    enzyme: true,
+    enzyme_5: true,
+    enzyme_3: true,
+    insert: true,
+    fragment: true,
+    sequence: true,
+    vector: true,
+    flanking: true,
+    ends: true,
+    strain: true,
+    host: true,
+  };
+
+  const DIGEST_INSERT_KEYS = {
+    insert: true,
+    fragment: true,
+    sequence: true,
+  };
+
+  const DIGEST_ENZYME_KEYS = {
+    enzymes: true,
+    enzyme: true,
+    enzyme_5: true,
+    enzyme_3: true,
+  };
+
+  function digestBodies(text) {
+    const re = /^\s*(?:digest|restriction_digest|cloning_digest|restriction)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      let quote = null;
+      for (let i = braceAt; i < src.length; i += 1) {
+        const ch = src[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          continue;
+        }
+        if (ch === '{') depth += 1;
+        else if (ch === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function digestCleanToken(raw) {
+    return String(raw || '').trim().replace(/[,;]+$/g, '').replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  function digestReadFields(body) {
+    const fields = [];
+    let i = 0;
+    const src = String(body || '');
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '{' || ch === '}' || ch === ',' || ch === ';' || /\s/.test(ch)) {
+        i += 1;
+        continue;
+      }
+      const start = i;
+      while (i < src.length && /[A-Za-z0-9_]/.test(src[i])) i += 1;
+      if (i === start) {
+        i += 1;
+        continue;
+      }
+      const key = src.slice(start, i).toLowerCase();
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      const assign = src[i];
+      if ((assign !== ':' && assign !== '=') || !DIGEST_FIELD_KEYS[key]) {
+        while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}') i += 1;
+        continue;
+      }
+      i += 1;
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      if (src[i] === '"' || src[i] === "'") {
+        const quote = src[i];
+        i += 1;
+        const contentAt = i;
+        while (i < src.length && src[i] !== quote) i += 1;
+        const raw = src.slice(contentAt, i);
+        if (i < src.length && src[i] === quote) i += 1;
+        fields.push({ key: key, raw: raw });
+        continue;
+      }
+      const bareAt = i;
+      const keys = Object.keys(DIGEST_FIELD_KEYS).join('|');
+      const nextField = new RegExp('^[ \\t]+(?:' + keys + ')\\s*[:=]', 'i');
+      while (i < src.length && src[i] !== '\n' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') {
+        if (/\s/.test(src[i]) && nextField.test(src.slice(i))) break;
+        i += 1;
+      }
+      const raw = src.slice(bareAt, i).trim().replace(/[;]+$/g, '');
+      fields.push({ key: key, raw: raw });
+    }
+    return fields;
+  }
+
+  function digestDeclared(raw, catalog) {
+    const token = digestCleanToken(raw);
+    const named = synthLookup(token, catalog);
+    let source = named != null ? named : token;
+    source = String(source || '').trim().replace(/^(dna)\s*:\s*/i, '').trim();
+    return !!String(source || '').replace(/[|+\s,;\-]+/g, '');
+  }
+
+  function digestHasInsert(body, text) {
+    const catalog = synthCatalog(text);
+    const fields = digestReadFields(body);
+    let insert = false;
+    let enzyme = false;
+    for (let i = 0; i < fields.length; i += 1) {
+      if (DIGEST_INSERT_KEYS[fields[i].key] && digestDeclared(fields[i].raw, catalog)) insert = true;
+      if (DIGEST_ENZYME_KEYS[fields[i].key] && digestDeclared(fields[i].raw, catalog)) enzyme = true;
+    }
+    return insert && enzyme;
+  }
+
+  function digestSeqOf(text) {
+    const core = restrictionDigestCore();
+    if (core) return core.hasDeclaredDigest(text);
+    return digestBodies(text).some((body) => digestHasInsert(body, text));
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -792,6 +945,7 @@
     const synthesisSeq = synthBodies(text).some((body) => synthHasSequence(body, text));
     const homologySeq = homologySeqOf(text);
     const signalSeq = signalSeqOf(text);
+    const digestSeq = digestSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -846,6 +1000,7 @@
       synthesisSeq,
       homologySeq,
       signalSeq,
+      digestSeq,
       promoters,
       genes,
       rbs,
@@ -1210,6 +1365,14 @@
         reason: 'La auditoría del péptido señal no corre sin ese bloque y un péptido o una carga.',
       }));
 
+    rows.push(facts.digestSeq
+      ? entry('RestrictionDigest', 37, EXECUTED, 0, { reason: 'Hay un bloque digest, restriction, restriction_digest o cloning_digest con al menos una enzima y un inserto.' })
+      : entry('RestrictionDigest', 37, MISSING, LOW, {
+        missingField: 'digest',
+        where: 'un bloque `digest`, `restriction`, `restriction_digest` o `cloning_digest` con `enzymes:` / `enzyme:` / `enzyme_5:` / `enzyme_3:` y `insert:` / `fragment:` / `sequence:`.',
+        reason: 'La auditoría de digestión clásica no corre sin ese bloque, una enzima y un inserto.',
+      }));
+
     return rows;
   }
 
@@ -1421,6 +1584,12 @@
       where: 'un bloque `secretion`, `signal`, `signal_peptide` o `export` con `peptide:` / `signal:` / `protein:` / `cargo:` / `mature:`.',
       literal: 'secretion {\n  peptide: "MKKLLLLLLLLAAAQA"\n  pathway: sec\n}',
       skip: (facts) => facts.signalSeq,
+    },
+    {
+      field: 'digest',
+      where: 'un bloque `digest`, `restriction`, `restriction_digest` o `cloning_digest` con `enzymes:` / `enzyme:` / `enzyme_5:` / `enzyme_3:` y `insert:` / `fragment:` / `sequence:`.',
+      literal: 'digest {\n  enzymes: EcoRI, BamHI\n  insert: "GAATTCAAAACCCCTTTTGGGGAAAACCCCGGATCC"\n  flanking: included\n}',
+      skip: (facts) => facts.digestSeq,
     },
     {
       field: 'inducer',
