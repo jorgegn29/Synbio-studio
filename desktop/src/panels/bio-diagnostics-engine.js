@@ -170,6 +170,17 @@
       gates compare the rounded value with the limit. No genome
       alignment and no CRISPR cut-efficiency model. No arm, no
       marker. The sequence is not rewritten.
+   ㊱ Signal peptide / secretion (W-SEC-* / I-SEC): local audit of
+      signal peptides written inside a secretion, signal,
+      signal_peptide, or export block. Sec n/h/c architecture,
+      Kyte-Doolittle hydrophobicity of the h-region, the von Heijne
+      (−3,−1) rule, the Tat twin-arginine motif, N-terminal His-tag
+      clashes, start codon and frame, host mismatch, invalid letters
+      and length. Catalog references are resolved before an empty or
+      separator-only value is judged. Numeric gates compare the
+      rounded value with the limit. Not a neural-network predictor
+      and no secretion-efficiency model. No peptide, no marker. The
+      sequence is not rewritten.
    ㉔ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
@@ -2121,6 +2132,56 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function signalPeptideCore() {
+    if (typeof require === 'function') {
+      try { return require('./signal-peptide-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioSignalPeptide !== 'undefined') return SynBioSignalPeptide;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioSignalPeptide) return globalThis.SynBioSignalPeptide;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 36 — Signal peptide / secretion. Local audit of signal
+     peptides written inside a secretion, signal, signal_peptide, or
+     export block: Sec n/h/c architecture, h-region hydrophobicity,
+     von Heijne (−3,−1) cleavage, Tat twin-arginine motif, construct
+     coherence and host fit. Catalog references are resolved first.
+     Rounded values are compared with the limits. Not a neural
+     network. No peptide, no marker.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagSignalPeptide(code) {
+    const core = signalPeptideCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A // or
+    // slash-star between `secretion` / `signal` / `signal_peptide` / `export`
+    // and `{` is whitespace there; the raw text would hide the brace and
+    // the rule would stay silent.
+    if (!core || !/^\s*(?:secretion|signal_peptide|signal|export)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-SEC: ${error.message}`,
+        source: 'SignalPeptide',
+        code: 'I-SEC',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'SignalPeptide',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2463,6 +2524,9 @@ const BioDiagnostics = (function () {
     // Rule 35: homology arms. Silent unless a homology, hdr, knockin, or recombineering block is opened.
     markers.push(...diagHomologyArm(code));
 
+    // Rule 36: signal peptide / secretion. Silent unless a secretion, signal, signal_peptide, or export block is opened.
+    markers.push(...diagSignalPeptide(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2543,6 +2607,7 @@ const BioDiagnostics = (function () {
     diagDegenerate,
     diagSynthFeas,
     diagHomologyArm,
+    diagSignalPeptide,
     diagCoverage,
   };
 

@@ -491,6 +491,143 @@
     return homologyBodies(text).some((body) => homologyHasArm(body, text));
   }
 
+  function signalBodies(text) {
+    const re = /^\s*(?:secretion|signal_peptide|signal|export)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      for (let i = braceAt; i < src.length; i += 1) {
+        if (src[i] === '{') depth += 1;
+        else if (src[i] === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function signalPeptideCore() {
+    if (typeof SynBioSignalPeptide !== 'undefined' && SynBioSignalPeptide.hasDeclaredSignal) return SynBioSignalPeptide;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioSignalPeptide && globalThis.SynBioSignalPeptide.hasDeclaredSignal) {
+      return globalThis.SynBioSignalPeptide;
+    }
+    try {
+      const mod = require('./signal-peptide-core');
+      if (mod && mod.hasDeclaredSignal) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  const SIGNAL_FIELD_KEYS = {
+    peptide: true,
+    signal: true,
+    protein: true,
+    cargo: true,
+    mature: true,
+    pathway: true,
+    route: true,
+    host: true,
+    organism: true,
+    tag: true,
+    n_tag: true,
+    tag_pos: true,
+    terminus: true,
+    folded: true,
+    folding: true,
+    cofactor: true,
+    cofactors: true,
+    protease: true,
+    protease_site: true,
+  };
+
+  const SIGNAL_OPEN_KEYS = {
+    peptide: true,
+    signal: true,
+    protein: true,
+    cargo: true,
+    mature: true,
+  };
+
+  function signalCleanToken(raw) {
+    return String(raw || '').trim().replace(/[,;]+$/g, '').replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  function signalReadFields(body) {
+    const fields = [];
+    let i = 0;
+    const src = String(body || '');
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '{' || ch === '}' || ch === ',' || ch === ';' || /\s/.test(ch)) {
+        i += 1;
+        continue;
+      }
+      const start = i;
+      while (i < src.length && /[A-Za-z0-9_]/.test(src[i])) i += 1;
+      if (i === start) {
+        i += 1;
+        continue;
+      }
+      const key = src.slice(start, i).toLowerCase();
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      const assign = src[i];
+      if ((assign !== ':' && assign !== '=') || !SIGNAL_FIELD_KEYS[key]) {
+        while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}') i += 1;
+        continue;
+      }
+      i += 1;
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      if (src[i] === '"' || src[i] === "'") {
+        const quote = src[i];
+        i += 1;
+        const contentAt = i;
+        while (i < src.length && src[i] !== quote) i += 1;
+        const raw = src.slice(contentAt, i);
+        if (i < src.length && src[i] === quote) i += 1;
+        fields.push({ key: key, raw: raw });
+        continue;
+      }
+      const bareAt = i;
+      while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') i += 1;
+      const raw = src.slice(bareAt, i).trim().replace(/[;]+$/g, '');
+      fields.push({ key: key, raw: raw });
+    }
+    return fields;
+  }
+
+  function signalDeclared(raw, catalog) {
+    const token = signalCleanToken(raw);
+    const named = synthLookup(token, catalog);
+    const source = named != null ? named : token;
+    return !!String(source || '').replace(/[|+\s,;]+/g, '');
+  }
+
+  function signalHasPeptide(body, text) {
+    const catalog = synthCatalog(text);
+    const fields = signalReadFields(body);
+    for (let i = 0; i < fields.length; i += 1) {
+      if (!SIGNAL_OPEN_KEYS[fields[i].key]) continue;
+      if (signalDeclared(fields[i].raw, catalog)) return true;
+    }
+    return false;
+  }
+
+  function signalSeqOf(text) {
+    const core = signalPeptideCore();
+    if (core) return core.hasDeclaredSignal(text);
+    return signalBodies(text).some((body) => signalHasPeptide(body, text));
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -638,6 +775,7 @@
     const degenerateSeq = degenerateBodies(text).some(degenerateHasSite);
     const synthesisSeq = synthBodies(text).some((body) => synthHasSequence(body, text));
     const homologySeq = homologySeqOf(text);
+    const signalSeq = signalSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -691,6 +829,7 @@
       degenerateSeq,
       synthesisSeq,
       homologySeq,
+      signalSeq,
       promoters,
       genes,
       rbs,
@@ -1047,6 +1186,14 @@
         reason: 'La auditoría de brazos de homología no corre sin ese bloque y un brazo.',
       }));
 
+    rows.push(facts.signalSeq
+      ? entry('SignalPeptide', 36, EXECUTED, 0, { reason: 'Hay un bloque secretion, signal, signal_peptide o export con al menos un péptido o una carga.' })
+      : entry('SignalPeptide', 36, MISSING, LOW, {
+        missingField: 'secretion',
+        where: 'un bloque `secretion`, `signal`, `signal_peptide` o `export` con `peptide:`, `signal:`, `protein:`, `cargo:` o `mature:`.',
+        reason: 'La auditoría del péptido señal no corre sin ese bloque y un péptido o una carga.',
+      }));
+
     return rows;
   }
 
@@ -1252,6 +1399,12 @@
       where: 'un bloque `homology`, `hdr`, `knockin` o `recombineering` con `left:` / `left_arm:` / `ha_left:` / `arm_5:` y `right:` / `right_arm:` / `ha_right:` / `arm_3:`.',
       literal: 'homology {\n  left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA"\n  right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG"\n}',
       skip: (facts) => facts.homologySeq,
+    },
+    {
+      field: 'secretion',
+      where: 'un bloque `secretion`, `signal`, `signal_peptide` o `export` con `peptide:` / `signal:` / `protein:` / `cargo:` / `mature:`.',
+      literal: 'secretion {\n  peptide: "MKKLLLLLLLLAAAQA"\n  pathway: sec\n}',
+      skip: (facts) => facts.signalSeq,
     },
     {
       field: 'inducer',
