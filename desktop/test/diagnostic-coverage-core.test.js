@@ -124,6 +124,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  mutagenesis mCov { site: "NDT" }',
     '  homology hCov { left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA" right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG" }',
     '  secretion sCov { peptide: "MKKLLLLLLLLAAAQA" pathway: sec }',
+    '  digest dCov { enzymes: EcoRI, BamHI insert: "GAATTCAAAACCCCTTTTGGGGAAAACCCCGGATCC" flanking: included }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -189,6 +190,35 @@ test('a signal-peptide catalog reference that resolves to spaces or separators i
     assert.notEqual(item.status, core.EXECUTED, text);
     assert.equal(item.status, core.MISSING, text);
   });
+});
+
+test('a restriction-digest catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\ndigest { enzymes: EcoRI insert: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nrestriction { enzymes: BamHI fragment: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'RestrictionDigest');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
+test('restriction-digest coverage matches the engine for same-line fields, quoted decoys and a leading separator', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const insert = 'GAATTCAAAACCCCTTTTGGGGAAAACCCCGGATCC';
+  const sameLine = 'digest { host: "E. coli" enzymes: EcoRI, BamHI insert: "' + insert + '" flanking: included }';
+  const decoy = 'digest { host: "x; enzymes: EcoRI insert: AAAA" }';
+  const leading = 'digest { enzymes: EcoRI, BamHI insert: + ' + insert + ' flanking: included }';
+
+  assert.equal(diag.runDiagnostics(sameLine).some((item) => item.source === 'RestrictionDigest'), true);
+  assert.equal(row(core.evaluate(sameLine), 'RestrictionDigest').status, core.EXECUTED);
+
+  assert.deepEqual(diag.runDiagnostics(decoy).filter((item) => item.source === 'RestrictionDigest'), []);
+  assert.notEqual(row(core.evaluate(decoy), 'RestrictionDigest').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(decoy), 'RestrictionDigest').status, core.MISSING);
+
+  const engineLeading = diag.runDiagnostics(leading).some((item) => item.source === 'RestrictionDigest');
+  assert.equal(engineLeading, true);
+  assert.equal(row(core.evaluate(leading), 'RestrictionDigest').status, core.EXECUTED);
 });
 
 test('signal-peptide coverage matches the engine for same-line fields, quoted decoys and a leading separator', () => {
