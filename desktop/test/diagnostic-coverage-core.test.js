@@ -125,6 +125,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  homology hCov { left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA" right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG" }',
     '  secretion sCov { peptide: "MKKLLLLLLLLAAAQA" pathway: sec }',
     '  digest dCov { enzymes: EcoRI, BamHI insert: "GAATTCAAAACCCCTTTTGGGGAAAACCCCGGATCC" flanking: included }',
+    '  mrna mCov { promoter: T7 sequence: "GGGCUAGCGUUUAAACUUAAGCUUGCCACCAUGGCUAAACCCUUUGGGAAAUAGGCUAGCUAGCUAGCUAGCUAGCUAGAATTC" polya: 110 linearization: EcoRI }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -200,6 +201,35 @@ test('a restriction-digest catalog reference that resolves to spaces or separato
     assert.notEqual(item.status, core.EXECUTED, text);
     assert.equal(item.status, core.MISSING, text);
   });
+});
+
+test('an ivt-mrna catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\nmrna { sequence: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nivt { transcript: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'IvtMrna');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
+test('ivt-mrna coverage matches the engine for same-line fields, quoted decoys and a leading separator', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const seq = 'GGGCUAGCGUUUAAACUUAAGCUUGCCACCAUGGCUAAACCCUUUGGGAAAUAGGCUAGCUAGCUAGCUAGCUAGCUAGAATTC';
+  const sameLine = 'mrna { host: "HEK293T" promoter: T7 sequence: "' + seq + '" polya: 110 linearization: EcoRI }';
+  const decoy = 'mrna { host: "x; sequence: AAAA" }';
+  const leading = 'mrna { promoter: T7 sequence: + ' + seq + ' polya: 110 linearization: EcoRI }';
+
+  assert.equal(diag.runDiagnostics(sameLine).some((item) => item.source === 'IvtMrna'), true);
+  assert.equal(row(core.evaluate(sameLine), 'IvtMrna').status, core.EXECUTED);
+
+  assert.deepEqual(diag.runDiagnostics(decoy).filter((item) => item.source === 'IvtMrna'), []);
+  assert.notEqual(row(core.evaluate(decoy), 'IvtMrna').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(decoy), 'IvtMrna').status, core.MISSING);
+
+  const engineLeading = diag.runDiagnostics(leading).some((item) => item.source === 'IvtMrna');
+  assert.equal(engineLeading, true);
+  assert.equal(row(core.evaluate(leading), 'IvtMrna').status, core.EXECUTED);
 });
 
 test('restriction-digest coverage matches the engine for same-line fields, quoted decoys and a leading separator', () => {
