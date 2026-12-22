@@ -2280,6 +2280,55 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function reporterOpticsCore() {
+    if (typeof require === 'function') {
+      try { return require('./reporter-optics-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioReporterOptics !== 'undefined') return SynBioReporterOptics;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioReporterOptics) return globalThis.SynBioReporterOptics;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 39 — Fluorescent reporter optical panel. Local audit of
+     spectral overlap, filter windows, medium and chassis
+     autofluorescence, parasitic FRET, ratiometric brightness,
+     biliverdin cofactors, oxygen and oligomeric state. Opens on an
+     optics, fluorescence_panel or panel block, or on two coexpressed
+     known fluorescent reporters. Curated table, not a measured
+     spectrum. No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagReporterOptics(code) {
+    const core = reporterOpticsCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented optics block, or a reporter named only in a comment,
+    // must stay silent.
+    if (!core || !core.hasDeclaredOptics(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-OPT: ${error.message}`,
+        source: 'ReporterOptics',
+        code: 'I-OPT',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'ReporterOptics',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2631,6 +2680,9 @@ const BioDiagnostics = (function () {
     // Rule 38: IVT mRNA. Silent unless an mrna, ivt, in_vitro_transcription, or transcript block is opened.
     markers.push(...diagIvtMrna(code));
 
+    // Rule 39: fluorescent reporter optics. Silent unless an optics, fluorescence_panel, or panel block is opened, or two known fluorescent reporters are coexpressed.
+    markers.push(...diagReporterOptics(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2714,6 +2766,7 @@ const BioDiagnostics = (function () {
     diagSignalPeptide,
     diagRestrictionDigest,
     diagIvtMrna,
+    diagReporterOptics,
     diagCoverage,
   };
 

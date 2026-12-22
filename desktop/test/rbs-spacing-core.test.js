@@ -367,6 +367,6 @@ test('diagnostics rule 29 publishes RbsSpacing markers and the examples stay cle
   assert.equal(coreAt >= 0 && engineAt > coreAt, true);
 
   const canvas = fs.readFileSync(path.join(__dirname, '../../examples/gui-repressilator/repressilator-canvas.bio'), 'utf8');
-  assert.equal(coverage.evaluate(canvas).summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 33 calladas.');
+  assert.equal(coverage.evaluate(canvas).summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 34 calladas.');
   assert.equal(coverage.evaluate(canvas).inventory.find((item) => item.source === 'CrisprGuide').status, coverage.MISSING);
 });
