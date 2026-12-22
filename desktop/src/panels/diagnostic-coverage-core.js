@@ -984,6 +984,24 @@
     return mrnaBodies(text).some((body) => mrnaHasSequence(body, text));
   }
 
+  function reporterOpticsCore() {
+    if (typeof SynBioReporterOptics !== 'undefined' && SynBioReporterOptics.hasDeclaredOptics) return SynBioReporterOptics;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioReporterOptics && globalThis.SynBioReporterOptics.hasDeclaredOptics) {
+      return globalThis.SynBioReporterOptics;
+    }
+    try {
+      const mod = require('./reporter-optics-core');
+      if (mod && mod.hasDeclaredOptics) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  function opticsSeqOf(text) {
+    const core = reporterOpticsCore();
+    if (core) return core.hasDeclaredOptics(text);
+    return /^\s*(?:fluorescence_panel|optics|panel)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text);
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -1134,6 +1152,7 @@
     const signalSeq = signalSeqOf(text);
     const digestSeq = digestSeqOf(text);
     const mrnaSeq = mrnaSeqOf(text);
+    const opticsSeq = opticsSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -1190,6 +1209,7 @@
       signalSeq,
       digestSeq,
       mrnaSeq,
+      opticsSeq,
       promoters,
       genes,
       rbs,
@@ -1570,6 +1590,14 @@
         reason: 'La auditoría de ARNm IVT no corre sin ese bloque y una secuencia.',
       }));
 
+    rows.push(facts.opticsSeq
+      ? entry('ReporterOptics', 39, EXECUTED, 0, { reason: 'Hay un bloque optics, fluorescence_panel o panel, o al menos dos reporteros fluorescentes conocidos coexpresados.' })
+      : entry('ReporterOptics', 39, MISSING, LOW, {
+        missingField: 'optics',
+        where: 'un bloque `optics`, `fluorescence_panel` o `panel`, o dos reporteros fluorescentes conocidos en `reporter:`, `readout`, `gene:` / `cds:` o `fusion`.',
+        reason: 'La auditoría óptica del panel de reporteros no corre sin ese bloque ni sin dos reporteros coexpresados.',
+      }));
+
     return rows;
   }
 
@@ -1793,6 +1821,12 @@
       where: 'un bloque `mrna`, `ivt`, `in_vitro_transcription` o `transcript` con `sequence:` / `transcript:` / `template:` / `orf:` / `utr5:` / `utr3:`.',
       literal: 'mrna {\n  promoter: T7\n  sequence: "GGGCUAGCGUUUAAACUUAAGCUUGCCACCAUGGCUAAACCCUUUGGGAAAUAGGCUAGCUAGCUAGCUAGCUAGCUAGAATTC"\n  polya: 110\n  linearization: EcoRI\n}',
       skip: (facts) => facts.mrnaSeq,
+    },
+    {
+      field: 'optics',
+      where: 'un bloque `optics`, `fluorescence_panel` o `panel`, o dos reporteros fluorescentes conocidos coexpresados.',
+      literal: 'optics {\n  reporters: mTagBFP2, mCherry\n}',
+      skip: (facts) => facts.opticsSeq,
     },
     {
       field: 'inducer',

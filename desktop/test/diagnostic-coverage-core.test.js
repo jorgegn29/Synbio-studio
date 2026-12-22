@@ -203,6 +203,26 @@ test('a restriction-digest catalog reference that resolves to spaces or separato
   });
 });
 
+test('reporter-optics coverage matches the engine for a declared panel and stays missing for a single GFP', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const panel = 'optics { reporters: mTagBFP2, mCherry }';
+  const overlap = 'optics { reporters: sfGFP, mVenus }';
+  const single = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const commented = '// optics { reporters: sfGFP, mVenus }\n';
+
+  assert.equal(diag.runDiagnostics(panel).some((item) => item.source === 'ReporterOptics'), false);
+  assert.equal(row(core.evaluate(panel), 'ReporterOptics').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(panel), 'ReporterOptics').rule, 39);
+
+  assert.equal(diag.runDiagnostics(overlap).some((item) => item.code === 'E-OPT-SPECTRAL-OVERLAP'), true);
+  assert.equal(row(core.evaluate(overlap), 'ReporterOptics').status, core.EXECUTED);
+
+  [single, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'ReporterOptics'), [], text);
+    assert.equal(row(core.evaluate(text), 'ReporterOptics').status, core.MISSING, text);
+  });
+});
+
 test('an ivt-mrna catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
   const emptyRef = 'sequence empty_ref = "   "\nmrna { sequence: empty_ref }\n';
   const sepRef = 'sequence sep_ref = " + , | "\nivt { transcript: sep_ref }\n';
