@@ -126,6 +126,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  secretion sCov { peptide: "MKKLLLLLLLLAAAQA" pathway: sec }',
     '  digest dCov { enzymes: EcoRI, BamHI insert: "GAATTCAAAACCCCTTTTGGGGAAAACCCCGGATCC" flanking: included }',
     '  mrna mCov { promoter: T7 sequence: "GGGCUAGCGUUUAAACUUAAGCUUGCCACCAUGGCUAAACCCUUUGGGAAAUAGGCUAGCUAGCUAGCUAGCUAGCUAGAATTC" polya: 110 linearization: EcoRI }',
+    '  disulfide dCov { protein: "ACADCEFGHIKLMNPQRSTVWY" host: SHuffle T7 Express compartment: cytoplasm }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -220,6 +221,36 @@ test('reporter-optics coverage matches the engine for a declared panel and stays
   [single, commented, ''].forEach((text) => {
     assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'ReporterOptics'), [], text);
     assert.equal(row(core.evaluate(text), 'ReporterOptics').status, core.MISSING, text);
+  });
+});
+
+test('disulfide-redox coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'disulfide { protein: "ACADCEFGHIKLMNPQRSTVWY" host: SHuffle T7 Express compartment: cytoplasm }';
+  const reducing = 'disulfide { protein: "ACADCEFGHIKLMNPQRSTVWY" host: "E. coli BL21(DE3) pLysS" }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const commented = '// disulfide { protein: "ACADCEFGHIKLMNPQRSTVWY" }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-SS'), true);
+  assert.equal(row(core.evaluate(block), 'DisulfideRedox').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'DisulfideRedox').rule, 40);
+
+  assert.equal(diag.runDiagnostics(reducing).some((item) => item.code === 'W-SS-REDUCING'), true);
+  assert.equal(row(core.evaluate(reducing), 'DisulfideRedox').status, core.EXECUTED);
+
+  [silent, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'DisulfideRedox'), [], text);
+    assert.equal(row(core.evaluate(text), 'DisulfideRedox').status, core.MISSING, text);
+  });
+});
+
+test('a disulfide-redox catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\ndisulfide { protein: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nredox { sequence: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'DisulfideRedox');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
   });
 });
 

@@ -2329,6 +2329,53 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function disulfideRedoxCore() {
+    if (typeof require === 'function') {
+      try { return require('./disulfide-redox-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioDisulfideRedox !== 'undefined') return SynBioDisulfideRedox;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioDisulfideRedox) return globalThis.SynBioDisulfideRedox;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 40 — Disulfide bonds, redox state and cysteines. Local audit of
+     compartment and strain compatibility, odd or unpaired cysteines,
+     declared pairs, isomerase need, and cysteines in linkers or beside
+     cleavage sites. Opens only on a disulfide, redox, cysteine or
+     oxidative_folding block. No 3D structure, no redox potential.
+     No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagDisulfideRedox(code) {
+    const core = disulfideRedoxCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented disulfide block must stay silent.
+    if (!core || !core.hasDeclaredDisulfide(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-SS: ${error.message}`,
+        source: 'DisulfideRedox',
+        code: 'I-SS',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'DisulfideRedox',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2683,6 +2730,9 @@ const BioDiagnostics = (function () {
     // Rule 39: fluorescent reporter optics. Silent unless an optics, fluorescence_panel, or panel block is opened, or two known fluorescent reporters are coexpressed.
     markers.push(...diagReporterOptics(code));
 
+    // Rule 40: disulfide bonds, redox state and cysteines. Silent unless a disulfide, redox, cysteine, or oxidative_folding block is opened.
+    markers.push(...diagDisulfideRedox(code));
+
     // Rule 24: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
@@ -2767,6 +2817,7 @@ const BioDiagnostics = (function () {
     diagRestrictionDigest,
     diagIvtMrna,
     diagReporterOptics,
+    diagDisulfideRedox,
     diagCoverage,
   };
 

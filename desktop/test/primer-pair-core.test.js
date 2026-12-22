@@ -335,6 +335,6 @@ test('examples and parts.json stay silent, and the module does not fetch', () =>
   const row = quiet.inventory.find((item) => item.source === 'PrimerPair');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 32);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 34 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 35 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'PrimerPair'), false);
 });
