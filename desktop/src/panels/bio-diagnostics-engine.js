@@ -1579,7 +1579,7 @@ const BioDiagnostics = (function () {
   }
 
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 42 — Coverage of the other sources. Reports what was not
+     RULE 43 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -2423,6 +2423,54 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function viralPackCore() {
+    if (typeof require === 'function') {
+      try { return require('./viral-packaging-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioViralPack !== 'undefined') return SynBioViralPack;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioViralPack) return globalThis.SynBioViralPack;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 42 — Viral vector packaging capacity and cis-element integrity.
+     Local audit of ssAAV, scAAV, lentivirus and retrovirus cassettes:
+     size limits, internal polyadenylation, cryptic splice donors, direct
+     repeats, cloning strain/temperature and essential cis elements.
+     Opens only on a viral, viral_vector, aav, scaav, lentivirus or
+     retrovirus block. No titer prediction, no 3D capsid model.
+     No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagViralPack(code) {
+    const core = viralPackCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented viral block must stay silent.
+    if (!core || !core.hasDeclaredViral(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-VIR: ${error.message}`,
+        source: 'ViralPack',
+        code: 'I-VIR',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'ViralPack',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2783,7 +2831,10 @@ const BioDiagnostics = (function () {
     // Rule 41: proteolytic tag cleavage and N-degron stability. Silent unless a cleavage, protease, tag_removal, or ndegron block is opened.
     markers.push(...diagNDegron(code));
 
-    // Rule 42: coverage of the rules above. Does not change their markers.
+    // Rule 42: viral vector packaging capacity and cis-element integrity. Silent unless a viral, viral_vector, aav, scaav, lentivirus, or retrovirus block is opened.
+    markers.push(...diagViralPack(code));
+
+    // Rule 43: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences
@@ -2869,6 +2920,7 @@ const BioDiagnostics = (function () {
     diagReporterOptics,
     diagDisulfideRedox,
     diagNDegron,
+    diagViralPack,
     diagCoverage,
   };
 

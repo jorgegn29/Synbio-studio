@@ -1292,6 +1292,160 @@
     return ndegronBodies(text).some((body) => ndegronHasContent(body, text));
   }
 
+  function viralPackCore() {
+    if (typeof SynBioViralPack !== 'undefined' && SynBioViralPack.hasDeclaredViral) return SynBioViralPack;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioViralPack && globalThis.SynBioViralPack.hasDeclaredViral) {
+      return globalThis.SynBioViralPack;
+    }
+    try {
+      const mod = require('./viral-packaging-core');
+      if (mod && mod.hasDeclaredViral) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  const VIR_FIELD_KEYS = {
+    type: true, vector: true, system: true, genome: true, class: true,
+    payload_bp: true, insert_bp: true, size_bp: true,
+    payload: true, insert: true, size: true,
+    sequence: true, cassette: true, genome_seq: true, dna: true,
+    insert_seq: true, payload_seq: true,
+    backbone_bp: true, backbone_size: true, backbone: true,
+    stuffer: true, filler: true,
+    elements: true, cis: true, features: true, promoters: true, linkers: true,
+    orientation: true, strand: true, direction: true,
+    cloning_strain: true, strain: true, host: true,
+    cloning_temp: true, temp: true,
+    intron: true, introns: true,
+    wpre: true,
+  };
+
+  const VIR_OPEN_KEYS = {
+    type: true, vector: true, system: true, genome: true, class: true,
+    payload_bp: true, insert_bp: true, size_bp: true,
+    payload: true, insert: true, size: true,
+    sequence: true, cassette: true, genome_seq: true, dna: true,
+    insert_seq: true, payload_seq: true,
+    backbone_bp: true, backbone_size: true, backbone: true,
+    stuffer: true, filler: true,
+    elements: true, cis: true, features: true, promoters: true, linkers: true,
+    cloning_strain: true, strain: true, host: true,
+    cloning_temp: true, temp: true,
+    intron: true, introns: true,
+    wpre: true,
+  };
+
+  function viralBodies(text) {
+    const re = /^\s*(?:viral_vector|lentivirus|retrovirus|scaav|viral|aav)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      let quote = null;
+      for (let i = braceAt; i < src.length; i += 1) {
+        const ch = src[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          continue;
+        }
+        if (ch === '{') depth += 1;
+        else if (ch === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function viralCleanToken(raw) {
+    return String(raw || '').trim().replace(/[,;]+$/g, '').replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  function viralReadFields(body) {
+    const fields = [];
+    let i = 0;
+    const src = String(body || '');
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '{' || ch === '}' || ch === ',' || ch === ';' || /\s/.test(ch)) {
+        i += 1;
+        continue;
+      }
+      const start = i;
+      while (i < src.length && /[A-Za-z0-9_]/.test(src[i])) i += 1;
+      if (i === start) {
+        i += 1;
+        continue;
+      }
+      const key = src.slice(start, i).toLowerCase();
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      const assign = src[i];
+      if ((assign !== ':' && assign !== '=') || !VIR_FIELD_KEYS[key]) {
+        while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}') i += 1;
+        continue;
+      }
+      i += 1;
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      if (src[i] === '"' || src[i] === "'") {
+        const quote = src[i];
+        i += 1;
+        const contentAt = i;
+        while (i < src.length && src[i] !== quote) i += 1;
+        const raw = src.slice(contentAt, i);
+        if (i < src.length && src[i] === quote) i += 1;
+        fields.push({ key: key, raw: raw });
+        continue;
+      }
+      const bareAt = i;
+      const keys = Object.keys(VIR_FIELD_KEYS).join('|');
+      const nextField = new RegExp('^[ \\t]+(?:' + keys + ')\\s*[:=]', 'i');
+      while (i < src.length && src[i] !== '\n' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') {
+        if (/\s/.test(src[i]) && nextField.test(src.slice(i))) break;
+        i += 1;
+      }
+      const raw = src.slice(bareAt, i).trim().replace(/[;]+$/g, '');
+      fields.push({ key: key, raw: raw });
+    }
+    return fields;
+  }
+
+  function viralDeclared(raw, catalog) {
+    const token = viralCleanToken(raw);
+    const named = synthLookup(token, catalog);
+    let source = named != null ? named : token;
+    source = String(source || '').trim().replace(/^(dna|rna|protein|aa)\s*:\s*/i, '').trim();
+    return !!String(source || '').replace(/[|+\s,;\-]+/g, '');
+  }
+
+  function viralHasContent(body, text) {
+    const catalog = synthCatalog(text);
+    const fields = viralReadFields(body);
+    for (let i = 0; i < fields.length; i += 1) {
+      if (!VIR_OPEN_KEYS[fields[i].key]) continue;
+      if (viralDeclared(fields[i].raw, catalog)) return true;
+    }
+    return false;
+  }
+
+  function viralSeqOf(text) {
+    const core = viralPackCore();
+    if (core) return core.hasDeclaredViral(text);
+    return viralBodies(text).some((body) => viralHasContent(body, text));
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -1445,6 +1599,7 @@
     const opticsSeq = opticsSeqOf(text);
     const disulfideSeq = disulfideSeqOf(text);
     const ndegronSeq = ndegronSeqOf(text);
+    const viralSeq = viralSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -1504,6 +1659,7 @@
       opticsSeq,
       disulfideSeq,
       ndegronSeq,
+      viralSeq,
       promoters,
       genes,
       rbs,
@@ -1908,6 +2064,14 @@
         reason: 'La auditoría de escisión y N-degron no corre sin ese bloque y una proteasa, un sitio, una diana, un P1\', un tag o un espaciador.',
       }));
 
+    rows.push(facts.viralSeq
+      ? entry('ViralPack', 42, EXECUTED, 0, { reason: 'Hay un bloque viral, viral_vector, aav, scaav, lentivirus o retrovirus con un tamaño, una secuencia, un tipo, un elemento cis, un stuffer, un esqueleto, una cepa o una temperatura.' })
+      : entry('ViralPack', 42, MISSING, LOW, {
+        missingField: 'viral',
+        where: 'un bloque `viral`, `viral_vector`, `aav`, `scaav`, `lentivirus` o `retrovirus` con `payload_bp:` / `insert_bp:` / `size_bp:` / `sequence:` / `type:` / `elements:` / `cis:` / `stuffer:` / `backbone_bp:` / `cloning_strain:` / `cloning_temp:`.',
+        reason: 'La auditoría de empaquetado viral no corre sin ese bloque y un tamaño, una secuencia, un tipo, un elemento cis, un stuffer, un esqueleto, una cepa o una temperatura.',
+      }));
+
     return rows;
   }
 
@@ -2149,6 +2313,12 @@
       where: 'un bloque `cleavage`, `protease`, `tag_removal` o `ndegron` con `protease:` / `site:` / `cargo:` / `sequence:` / `p1_prime:` / `spacer:`.',
       literal: 'cleavage {\n  protease: TEV\n  site: ENLYFQ\n  cargo: "GSSHHHHHH"\n  spacer: GGGGS\n  host: E. coli\n}',
       skip: (facts) => facts.ndegronSeq,
+    },
+    {
+      field: 'viral',
+      where: 'un bloque `viral`, `viral_vector`, `aav`, `scaav`, `lentivirus` o `retrovirus` con `payload_bp:` / `sequence:` / `type:` / `elements:` / `stuffer:` / `cloning_strain:`.',
+      literal: 'aav {\n  payload_bp: 3200\n  backbone_bp: 5200\n  cloning_strain: Stbl3\n  cloning_temp: 30\n  elements: ITR, CMV, GFP\n}',
+      skip: (facts) => facts.viralSeq,
     },
     {
       field: 'inducer',
