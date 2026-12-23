@@ -1578,8 +1578,56 @@ const BioDiagnostics = (function () {
     return null;
   }
 
+  function cellFreeTxTlCore() {
+    if (typeof require === 'function') {
+      try { return require('./cell-free-txtl-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioCellFreeTxTl !== 'undefined') return SynBioCellFreeTxTl;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioCellFreeTxTl) return globalThis.SynBioCellFreeTxTl;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 43 — Coverage of the other sources. Reports what was not
+     RULE 43 — Cell-free TX-TL expression. Local audit of S30 / myTXTL /
+     PURE / wheat germ / RRL / HeLa reactions: RecBCD protection of
+     linear DNA, flank length, polymerase–promoter compatibility,
+     circular T7 terminators, resource load, batch vs dialysis, temperature
+     and disulfide redox. Opens only on a tx_tl, txtl, cell_free or
+     cellfree block. No ODE kinetics, no extract-lot model.
+     No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagCellFreeTxTl(code) {
+    const core = cellFreeTxTlCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented tx_tl block must stay silent.
+    if (!core || !core.hasDeclaredTxTl(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-TXTL: ${error.message}`,
+        source: 'CellFreeTxTl',
+        code: 'I-TXTL',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'CellFreeTxTl',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 44 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -2834,7 +2882,10 @@ const BioDiagnostics = (function () {
     // Rule 42: viral vector packaging capacity and cis-element integrity. Silent unless a viral, viral_vector, aav, scaav, lentivirus, or retrovirus block is opened.
     markers.push(...diagViralPack(code));
 
-    // Rule 43: coverage of the rules above. Does not change their markers.
+    // Rule 43: cell-free TX-TL expression. Silent unless a tx_tl, txtl, cell_free, or cellfree block is opened.
+    markers.push(...diagCellFreeTxTl(code));
+
+    // Rule 44: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences
@@ -2921,6 +2972,7 @@ const BioDiagnostics = (function () {
     diagDisulfideRedox,
     diagNDegron,
     diagViralPack,
+    diagCellFreeTxTl,
     diagCoverage,
   };
 

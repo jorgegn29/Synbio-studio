@@ -129,6 +129,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  disulfide dCov { protein: "ACADCEFGHIKLMNPQRSTVWY" host: SHuffle T7 Express compartment: cytoplasm }',
     '  cleavage cCov { protease: TEV site: ENLYFQ cargo: "GSSHHHHHH" spacer: GGGGS host: E. coli }',
     '  aav aCov { payload_bp: 3200 backbone_bp: 5200 cloning_strain: Stbl3 cloning_temp: 30 elements: ITR, CMV, GFP }',
+    '  tx_tl txCov { system: myTXTL template: circular promoter: J23100 terminator: B0015 temp: 29 }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -301,6 +302,36 @@ test('a viral-pack catalog reference that resolves to spaces or separators is no
   const sepRef = 'sequence sep_ref = " + , | "\nlentivirus { sequence: sep_ref }\n';
   [emptyRef, sepRef].forEach((text) => {
     const item = row(core.evaluate(text), 'ViralPack');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
+test('cell-free TX-TL coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'tx_tl { system: myTXTL template: circular promoter: J23100 terminator: B0015 temp: 29 }';
+  const linear = 'tx_tl { template: linear }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const commented = '// tx_tl { template: linear }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-TXTL'), true);
+  assert.equal(row(core.evaluate(block), 'CellFreeTxTl').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'CellFreeTxTl').rule, 43);
+
+  assert.equal(diag.runDiagnostics(linear).some((item) => item.code === 'W-TXTL-RECBCD'), true);
+  assert.equal(row(core.evaluate(linear), 'CellFreeTxTl').status, core.EXECUTED);
+
+  [silent, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'CellFreeTxTl'), [], text);
+    assert.equal(row(core.evaluate(text), 'CellFreeTxTl').status, core.MISSING, text);
+  });
+});
+
+test('a cell-free TX-TL catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\ntx_tl { sequence: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\ntxtl { sequence: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'CellFreeTxTl');
     assert.notEqual(item.status, core.EXECUTED, text);
     assert.equal(item.status, core.MISSING, text);
   });
