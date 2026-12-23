@@ -267,7 +267,7 @@ test('quoted braces, empty dna prefixes, and examples plus parts.json stay silen
   const row = quiet.inventory.find((item) => item.source === 'RestrictionDigest');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 37);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 35 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 36 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'RestrictionDigest'), false);
 });
 

@@ -1143,6 +1143,155 @@
     return disulfideBodies(text).some((body) => disulfideHasContent(body, text));
   }
 
+  function nDegronCore() {
+    if (typeof SynBioNDegron !== 'undefined' && SynBioNDegron.hasDeclaredNdegron) return SynBioNDegron;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioNDegron && globalThis.SynBioNDegron.hasDeclaredNdegron) {
+      return globalThis.SynBioNDegron;
+    }
+    try {
+      const mod = require('./n-degron-core');
+      if (mod && mod.hasDeclaredNdegron) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  const NDEG_FIELD_KEYS = {
+    protease: true, enzyme: true, cutter: true,
+    site: true, motif: true, recognition: true,
+    cargo: true, protein: true, sequence: true, target: true,
+    cds: true, dna: true, orf: true, insert: true,
+    tag: true, fusion_tag: true, purification_tag: true,
+    p1_prime: true, p1p: true, p1prime: true,
+    p2_prime: true, p2p: true,
+    host: true, organism: true, strain: true, chassis: true,
+    buffer: true, redox: true, additives: true,
+    disulfides: true, bonds: true,
+    spacer: true, linker: true,
+    compatibility: true, note: true, notes: true, compatible: true,
+    reductant: true, dtt: true, tcep: true,
+  };
+
+  const NDEG_OPEN_KEYS = {
+    protease: true, enzyme: true, cutter: true,
+    site: true, motif: true, recognition: true,
+    cargo: true, protein: true, sequence: true, target: true,
+    cds: true, dna: true, orf: true, insert: true,
+    tag: true, fusion_tag: true, purification_tag: true,
+    p1_prime: true, p1p: true, p1prime: true,
+    spacer: true, linker: true,
+  };
+
+  function ndegronBodies(text) {
+    const re = /^\s*(?:tag_removal|ndegron|cleavage|protease)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      let quote = null;
+      for (let i = braceAt; i < src.length; i += 1) {
+        const ch = src[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          continue;
+        }
+        if (ch === '{') depth += 1;
+        else if (ch === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function ndegronCleanToken(raw) {
+    return String(raw || '').trim().replace(/[,;]+$/g, '').replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  function ndegronReadFields(body) {
+    const fields = [];
+    let i = 0;
+    const src = String(body || '');
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '{' || ch === '}' || ch === ',' || ch === ';' || /\s/.test(ch)) {
+        i += 1;
+        continue;
+      }
+      const start = i;
+      while (i < src.length && /[A-Za-z0-9_]/.test(src[i])) i += 1;
+      if (i === start) {
+        i += 1;
+        continue;
+      }
+      const key = src.slice(start, i).toLowerCase();
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      const assign = src[i];
+      if ((assign !== ':' && assign !== '=') || !NDEG_FIELD_KEYS[key]) {
+        while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}') i += 1;
+        continue;
+      }
+      i += 1;
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      if (src[i] === '"' || src[i] === "'") {
+        const quote = src[i];
+        i += 1;
+        const contentAt = i;
+        while (i < src.length && src[i] !== quote) i += 1;
+        const raw = src.slice(contentAt, i);
+        if (i < src.length && src[i] === quote) i += 1;
+        fields.push({ key: key, raw: raw });
+        continue;
+      }
+      const bareAt = i;
+      const keys = Object.keys(NDEG_FIELD_KEYS).join('|');
+      const nextField = new RegExp('^[ \\t]+(?:' + keys + ')\\s*[:=]', 'i');
+      while (i < src.length && src[i] !== '\n' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') {
+        if (/\s/.test(src[i]) && nextField.test(src.slice(i))) break;
+        i += 1;
+      }
+      const raw = src.slice(bareAt, i).trim().replace(/[;]+$/g, '');
+      fields.push({ key: key, raw: raw });
+    }
+    return fields;
+  }
+
+  function ndegronDeclared(raw, catalog) {
+    const token = ndegronCleanToken(raw);
+    const named = synthLookup(token, catalog);
+    let source = named != null ? named : token;
+    source = String(source || '').trim().replace(/^(dna|rna|protein|aa)\s*:\s*/i, '').trim();
+    return !!String(source || '').replace(/[|+\s,;\-]+/g, '');
+  }
+
+  function ndegronHasContent(body, text) {
+    const catalog = synthCatalog(text);
+    const fields = ndegronReadFields(body);
+    for (let i = 0; i < fields.length; i += 1) {
+      if (!NDEG_OPEN_KEYS[fields[i].key]) continue;
+      if (ndegronDeclared(fields[i].raw, catalog)) return true;
+    }
+    return false;
+  }
+
+  function ndegronSeqOf(text) {
+    const core = nDegronCore();
+    if (core) return core.hasDeclaredNdegron(text);
+    return ndegronBodies(text).some((body) => ndegronHasContent(body, text));
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -1295,6 +1444,7 @@
     const mrnaSeq = mrnaSeqOf(text);
     const opticsSeq = opticsSeqOf(text);
     const disulfideSeq = disulfideSeqOf(text);
+    const ndegronSeq = ndegronSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -1353,6 +1503,7 @@
       mrnaSeq,
       opticsSeq,
       disulfideSeq,
+      ndegronSeq,
       promoters,
       genes,
       rbs,
@@ -1749,6 +1900,14 @@
         reason: 'La auditoría de puentes disulfuro no corre sin ese bloque y una secuencia, un puente o un enlazador.',
       }));
 
+    rows.push(facts.ndegronSeq
+      ? entry('NDegron', 41, EXECUTED, 0, { reason: 'Hay un bloque cleavage, protease, tag_removal o ndegron con una proteasa, un sitio, una diana, un P1\', un tag o un espaciador.' })
+      : entry('NDegron', 41, MISSING, LOW, {
+        missingField: 'cleavage',
+        where: 'un bloque `cleavage`, `protease`, `tag_removal` o `ndegron` con `protease:` / `enzyme:` / `site:` / `cargo:` / `protein:` / `sequence:` / `p1_prime:` / `spacer:` / `linker:`.',
+        reason: 'La auditoría de escisión y N-degron no corre sin ese bloque y una proteasa, un sitio, una diana, un P1\', un tag o un espaciador.',
+      }));
+
     return rows;
   }
 
@@ -1984,6 +2143,12 @@
       where: 'un bloque `disulfide`, `redox`, `cysteine` u `oxidative_folding` con `sequence:` / `protein:` / `cds:` o `bonds:` / `pairs:` / `linker:`.',
       literal: 'disulfide {\n  protein: "ACDEFGHIKLMNPQRSTVWY"\n  host: SHuffle T7 Express\n  compartment: cytoplasm\n}',
       skip: (facts) => facts.disulfideSeq,
+    },
+    {
+      field: 'cleavage',
+      where: 'un bloque `cleavage`, `protease`, `tag_removal` o `ndegron` con `protease:` / `site:` / `cargo:` / `sequence:` / `p1_prime:` / `spacer:`.',
+      literal: 'cleavage {\n  protease: TEV\n  site: ENLYFQ\n  cargo: "GSSHHHHHH"\n  spacer: GGGGS\n  host: E. coli\n}',
+      skip: (facts) => facts.ndegronSeq,
     },
     {
       field: 'inducer',

@@ -1579,7 +1579,7 @@ const BioDiagnostics = (function () {
   }
 
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 24 — Coverage of the other sources. Reports what was not
+     RULE 42 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -2376,6 +2376,53 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function nDegronCore() {
+    if (typeof require === 'function') {
+      try { return require('./n-degron-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioNDegron !== 'undefined') return SynBioNDegron;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioNDegron) return globalThis.SynBioNDegron;
+    return null;
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 41 — Proteolytic cleavage of purification tags and N-degron
+     stability of the neo-N-terminus. Local audit of a fixed table of
+     seven laboratory proteases, cryptic internal sites, P1' fitness,
+     host N-end rule, buffer incompatibilities and spacer length.
+     Opens only on a cleavage, protease, tag_removal or ndegron block.
+     No 3D accessibility, no proteolysis kinetics. No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagNDegron(code) {
+    const core = nDegronCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented cleavage block must stay silent.
+    if (!core || !core.hasDeclaredNdegron(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-NDEG: ${error.message}`,
+        source: 'NDegron',
+        code: 'I-NDEG',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'NDegron',
+      code: item.code,
+    }));
+  }
+
   function readoutCore() {
     if (typeof require === 'function') {
       try { return require('./reporter-readout-core'); } catch (_) { /* classic browser script */ }
@@ -2733,7 +2780,10 @@ const BioDiagnostics = (function () {
     // Rule 40: disulfide bonds, redox state and cysteines. Silent unless a disulfide, redox, cysteine, or oxidative_folding block is opened.
     markers.push(...diagDisulfideRedox(code));
 
-    // Rule 24: coverage of the rules above. Does not change their markers.
+    // Rule 41: proteolytic tag cleavage and N-degron stability. Silent unless a cleavage, protease, tag_removal, or ndegron block is opened.
+    markers.push(...diagNDegron(code));
+
+    // Rule 42: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences
@@ -2818,6 +2868,7 @@ const BioDiagnostics = (function () {
     diagIvtMrna,
     diagReporterOptics,
     diagDisulfideRedox,
+    diagNDegron,
     diagCoverage,
   };
 
