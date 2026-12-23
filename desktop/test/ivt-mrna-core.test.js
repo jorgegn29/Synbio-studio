@@ -332,7 +332,7 @@ test('quoted braces, empty rna prefixes, and examples plus parts.json stay silen
   const row = quiet.inventory.find((item) => item.source === 'IvtMrna');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 38);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 36 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 37 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'IvtMrna'), false);
 });
 

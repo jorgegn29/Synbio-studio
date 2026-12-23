@@ -128,6 +128,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  mrna mCov { promoter: T7 sequence: "GGGCUAGCGUUUAAACUUAAGCUUGCCACCAUGGCUAAACCCUUUGGGAAAUAGGCUAGCUAGCUAGCUAGCUAGCUAGAATTC" polya: 110 linearization: EcoRI }',
     '  disulfide dCov { protein: "ACADCEFGHIKLMNPQRSTVWY" host: SHuffle T7 Express compartment: cytoplasm }',
     '  cleavage cCov { protease: TEV site: ENLYFQ cargo: "GSSHHHHHH" spacer: GGGGS host: E. coli }',
+    '  aav aCov { payload_bp: 3200 backbone_bp: 5200 cloning_strain: Stbl3 cloning_temp: 30 elements: ITR, CMV, GFP }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -265,11 +266,41 @@ test('n-degron coverage matches the engine for a declared block and stays missin
   });
 });
 
+test('viral-pack coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'aav { payload_bp: 3200 backbone_bp: 5200 cloning_strain: Stbl3 cloning_temp: 30 elements: ITR, CMV, GFP }';
+  const over = 'aav { payload_bp: 5100 }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const commented = '// aav { payload_bp: 3200 }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-VIR'), true);
+  assert.equal(row(core.evaluate(block), 'ViralPack').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'ViralPack').rule, 42);
+
+  assert.equal(diag.runDiagnostics(over).some((item) => item.code === 'E-VIR-HARD-LIMIT'), true);
+  assert.equal(row(core.evaluate(over), 'ViralPack').status, core.EXECUTED);
+
+  [silent, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'ViralPack'), [], text);
+    assert.equal(row(core.evaluate(text), 'ViralPack').status, core.MISSING, text);
+  });
+});
+
 test('an n-degron catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
   const emptyRef = 'sequence empty_ref = "   "\ncleavage { cargo: empty_ref }\n';
   const sepRef = 'sequence sep_ref = " + , | "\nndegron { sequence: sep_ref }\n';
   [emptyRef, sepRef].forEach((text) => {
     const item = row(core.evaluate(text), 'NDegron');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
+test('a viral-pack catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\naav { sequence: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nlentivirus { sequence: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'ViralPack');
     assert.notEqual(item.status, core.EXECUTED, text);
     assert.equal(item.status, core.MISSING, text);
   });

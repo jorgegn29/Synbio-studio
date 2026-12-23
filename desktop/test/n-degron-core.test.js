@@ -271,7 +271,7 @@ test('coverage stays aligned with the engine and the source file declares the li
   const row = quiet.inventory.find((item) => item.source === 'NDegron');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 41);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 36 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 37 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'NDegron'), false);
 
   const overlap = 'optics { reporters: sfGFP, mVenus }';
