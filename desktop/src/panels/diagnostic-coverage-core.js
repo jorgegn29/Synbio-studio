@@ -1446,6 +1446,170 @@
     return viralBodies(text).some((body) => viralHasContent(body, text));
   }
 
+  function cellFreeTxTlCore() {
+    if (typeof SynBioCellFreeTxTl !== 'undefined' && SynBioCellFreeTxTl.hasDeclaredTxTl) return SynBioCellFreeTxTl;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioCellFreeTxTl && globalThis.SynBioCellFreeTxTl.hasDeclaredTxTl) {
+      return globalThis.SynBioCellFreeTxTl;
+    }
+    try {
+      const mod = require('./cell-free-txtl-core');
+      if (mod && mod.hasDeclaredTxTl) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  const TXTL_FIELD_KEYS = {
+    system: true, extract: true, kit: true, platform: true,
+    template: true, topology: true, dna_form: true, form: true,
+    sequence: true, dna: true,
+    protection: true, protect: true, inhibitor: true,
+    gams: true, chi6: true, chi: true,
+    flank: true, flank_bp: true,
+    promoter: true, promoters: true,
+    polymerase: true, rnap: true, t7_rnap: true, supplement: true,
+    terminator: true, terminators: true, readthrough: true,
+    template_nm: true, dna_nm: true, conc_nm: true, concentration: true,
+    genes: true, cassettes: true,
+    duration: true, time: true,
+    format: true, mode: true, reaction: true,
+    temp: true, temperature: true,
+    disulfides: true, bonds: true,
+    additives: true, redox: true, iam: true, iodoacetamide: true,
+    gssg: true, glutathione: true, dsbc: true, disulfide_enhancer: true,
+    host: true, strain: true,
+  };
+
+  const TXTL_OPEN_KEYS = {
+    system: true, extract: true, kit: true, platform: true,
+    template: true, topology: true, dna_form: true, form: true,
+    sequence: true, dna: true,
+    protection: true, protect: true, inhibitor: true,
+    gams: true, chi6: true, chi: true,
+    flank: true, flank_bp: true,
+    promoter: true, promoters: true,
+    polymerase: true, rnap: true, t7_rnap: true, supplement: true,
+    terminator: true, terminators: true, readthrough: true,
+    template_nm: true, dna_nm: true, conc_nm: true, concentration: true,
+    genes: true, cassettes: true,
+    duration: true, time: true,
+    format: true, mode: true, reaction: true,
+    temp: true, temperature: true,
+    disulfides: true, bonds: true,
+    additives: true, redox: true, iam: true, iodoacetamide: true,
+    gssg: true, glutathione: true, dsbc: true, disulfide_enhancer: true,
+  };
+
+  function txtlBodies(text) {
+    const re = /^\s*(?:cell_free|cellfree|tx_tl|txtl)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      let quote = null;
+      for (let i = braceAt; i < src.length; i += 1) {
+        const ch = src[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          continue;
+        }
+        if (ch === '{') depth += 1;
+        else if (ch === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function txtlCleanToken(raw) {
+    return String(raw || '').trim().replace(/[,;]+$/g, '').replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  function txtlReadFields(body) {
+    const fields = [];
+    let i = 0;
+    const src = String(body || '');
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '{' || ch === '}' || ch === ',' || ch === ';' || /\s/.test(ch)) {
+        i += 1;
+        continue;
+      }
+      const start = i;
+      while (i < src.length && /[A-Za-z0-9_]/.test(src[i])) i += 1;
+      if (i === start) {
+        i += 1;
+        continue;
+      }
+      const key = src.slice(start, i).toLowerCase();
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      const assign = src[i];
+      if ((assign !== ':' && assign !== '=') || !TXTL_FIELD_KEYS[key]) {
+        while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}') i += 1;
+        continue;
+      }
+      i += 1;
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      if (src[i] === '"' || src[i] === "'") {
+        const quote = src[i];
+        i += 1;
+        const contentAt = i;
+        while (i < src.length && src[i] !== quote) i += 1;
+        const raw = src.slice(contentAt, i);
+        if (i < src.length && src[i] === quote) i += 1;
+        fields.push({ key: key, raw: raw });
+        continue;
+      }
+      const bareAt = i;
+      const keys = Object.keys(TXTL_FIELD_KEYS).join('|');
+      const nextField = new RegExp('^[ \\t]+(?:' + keys + ')\\s*[:=]', 'i');
+      while (i < src.length && src[i] !== '\n' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') {
+        if (/\s/.test(src[i]) && nextField.test(src.slice(i))) break;
+        i += 1;
+      }
+      const raw = src.slice(bareAt, i).trim().replace(/[;]+$/g, '');
+      fields.push({ key: key, raw: raw });
+    }
+    return fields;
+  }
+
+  function txtlDeclared(raw, catalog) {
+    const token = txtlCleanToken(raw);
+    const named = synthLookup(token, catalog);
+    let source = named != null ? named : token;
+    source = String(source || '').trim().replace(/^(dna|rna|protein|aa)\s*:\s*/i, '').trim();
+    return !!String(source || '').replace(/[|+\s,;\-]+/g, '');
+  }
+
+  function txtlHasContent(body, text) {
+    const catalog = synthCatalog(text);
+    const fields = txtlReadFields(body);
+    for (let i = 0; i < fields.length; i += 1) {
+      if (!TXTL_OPEN_KEYS[fields[i].key]) continue;
+      if (txtlDeclared(fields[i].raw, catalog)) return true;
+    }
+    return false;
+  }
+
+  function txtlSeqOf(text) {
+    const core = cellFreeTxTlCore();
+    if (core) return core.hasDeclaredTxTl(text);
+    return txtlBodies(text).some((body) => txtlHasContent(body, text));
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -1600,6 +1764,7 @@
     const disulfideSeq = disulfideSeqOf(text);
     const ndegronSeq = ndegronSeqOf(text);
     const viralSeq = viralSeqOf(text);
+    const txtlSeq = txtlSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -1660,6 +1825,7 @@
       disulfideSeq,
       ndegronSeq,
       viralSeq,
+      txtlSeq,
       promoters,
       genes,
       rbs,
@@ -2072,6 +2238,14 @@
         reason: 'La auditoría de empaquetado viral no corre sin ese bloque y un tamaño, una secuencia, un tipo, un elemento cis, un stuffer, un esqueleto, una cepa o una temperatura.',
       }));
 
+    rows.push(facts.txtlSeq
+      ? entry('CellFreeTxTl', 43, EXECUTED, 0, { reason: 'Hay un bloque tx_tl, txtl, cell_free o cellfree con un sistema, un molde, una secuencia, un promotor u otro campo TX-TL.' })
+      : entry('CellFreeTxTl', 43, MISSING, LOW, {
+        missingField: 'tx_tl',
+        where: 'un bloque `tx_tl`, `txtl`, `cell_free` o `cellfree` con `system:` / `template:` / `sequence:` / `promoter:` / `protection:` / `flank:` / `temp:` / `duration:`.',
+        reason: 'La auditoría TX-TL no corre sin ese bloque y un sistema, un molde, una secuencia, un promotor u otro campo con contenido.',
+      }));
+
     return rows;
   }
 
@@ -2319,6 +2493,12 @@
       where: 'un bloque `viral`, `viral_vector`, `aav`, `scaav`, `lentivirus` o `retrovirus` con `payload_bp:` / `sequence:` / `type:` / `elements:` / `stuffer:` / `cloning_strain:`.',
       literal: 'aav {\n  payload_bp: 3200\n  backbone_bp: 5200\n  cloning_strain: Stbl3\n  cloning_temp: 30\n  elements: ITR, CMV, GFP\n}',
       skip: (facts) => facts.viralSeq,
+    },
+    {
+      field: 'tx_tl',
+      where: 'un bloque `tx_tl`, `txtl`, `cell_free` o `cellfree` con `system:` / `template:` / `sequence:` / `promoter:` / `protection:` / `temp:`.',
+      literal: 'tx_tl {\n  system: myTXTL\n  template: circular\n  promoter: J23100\n  terminator: B0015\n  temp: 29\n}',
+      skip: (facts) => facts.txtlSeq,
     },
     {
       field: 'inducer',
