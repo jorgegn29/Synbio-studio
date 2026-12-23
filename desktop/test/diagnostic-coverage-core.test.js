@@ -127,6 +127,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  digest dCov { enzymes: EcoRI, BamHI insert: "GAATTCAAAACCCCTTTTGGGGAAAACCCCGGATCC" flanking: included }',
     '  mrna mCov { promoter: T7 sequence: "GGGCUAGCGUUUAAACUUAAGCUUGCCACCAUGGCUAAACCCUUUGGGAAAUAGGCUAGCUAGCUAGCUAGCUAGCUAGAATTC" polya: 110 linearization: EcoRI }',
     '  disulfide dCov { protein: "ACADCEFGHIKLMNPQRSTVWY" host: SHuffle T7 Express compartment: cytoplasm }',
+    '  cleavage cCov { protease: TEV site: ENLYFQ cargo: "GSSHHHHHH" spacer: GGGGS host: E. coli }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -241,6 +242,36 @@ test('disulfide-redox coverage matches the engine for a declared block and stays
   [silent, commented, ''].forEach((text) => {
     assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'DisulfideRedox'), [], text);
     assert.equal(row(core.evaluate(text), 'DisulfideRedox').status, core.MISSING, text);
+  });
+});
+
+test('n-degron coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'cleavage { protease: TEV site: ENLYFQ cargo: "GSSHHHHHH" spacer: GGGGS host: E. coli }';
+  const unstable = 'cleavage { protease: TEV cargo: "FSSHHHHHH" spacer: GGGGS host: "E. coli BL21(DE3) pLysS" }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const commented = '// cleavage { protease: TEV cargo: "GSSHHHHHH" }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-NDEG'), true);
+  assert.equal(row(core.evaluate(block), 'NDegron').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'NDegron').rule, 41);
+
+  assert.equal(diag.runDiagnostics(unstable).some((item) => item.code === 'W-NDEG-UNSTABLE'), true);
+  assert.equal(row(core.evaluate(unstable), 'NDegron').status, core.EXECUTED);
+
+  [silent, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'NDegron'), [], text);
+    assert.equal(row(core.evaluate(text), 'NDegron').status, core.MISSING, text);
+  });
+});
+
+test('an n-degron catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\ncleavage { cargo: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nndegron { sequence: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'NDegron');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
   });
 });
 
