@@ -53,9 +53,11 @@
      un tramo interno en marco o salta un codón de parada.
    - Poliadenilación prematura: AATAAA/ATTAAA interno en CDS o
      5'UTR, fuera de la región terminal junto a una 3'UTR/poli(A)
-     declarada. Un hexámero aislado es aviso. Con un elemento
-     GU/U-rico conservador en los 30 nt siguientes (≥ 6 T/U, o
-     ≥ 4 T/U y un GT/TG) es error. En levadura no se aplican
+     declarada. Un hexámero aislado es aviso. El error exige un
+     elemento aguas abajo de verdad en los 30 nt siguientes:
+     un motivo GU-rico tipo TGTGTT / GTGTGT / TGTGTG, una
+     carrera de 6 T, o TTTT junto a GTGT/TGTG. Seis T sueltas
+     o un GT/TG cualquiera no bastan. En levadura no se aplican
      las señales de mamífero a ciegas: hace falta UAUAUA (u
      otro elemento de eficiencia UA) cerca del hexámero, o el
      hexámero queda en silencio.
@@ -484,11 +486,18 @@
     let match;
     while ((match = fieldRe.exec(source))) {
       const resolved = resolveSeq(match[3], catalog);
+      if (match[1].toLowerCase() === 'cassette' && !usableCassetteSeq(resolved)) continue;
       if (!resolved.empty && resolved.dna && resolved.dna.length >= MIN_SEQ) {
         if (out.indexOf(resolved.dna) < 0) out.push(resolved.dna);
       }
     }
     return out;
+  }
+
+  function usableCassetteSeq(resolved) {
+    if (!resolved || resolved.empty) return false;
+    if (resolved.bad && resolved.bad.length) return false;
+    return !!(resolved.dna && resolved.dna.length >= MIN_SEQ && /^[ACGT]+$/.test(resolved.dna));
   }
 
   function hasDeclaredIntron(source) {
@@ -540,6 +549,7 @@
       }
       if (SEQ_KEYS[field.key] && !design.sequence) {
         const resolved = resolveSeq(field.raw, catalog);
+        if (field.key === 'cassette' && !usableCassetteSeq(resolved)) return;
         if (!resolved.empty) design.sequence = resolved;
         return;
       }
@@ -760,7 +770,7 @@
     donors.forEach(function (donorAt) {
       acceptors.forEach(function (acceptorAt) {
         if (acceptorAt <= donorAt) return;
-        const intronLen = acceptorAt - donorAt;
+        const intronLen = acceptorAt - donorAt + 2;
         const rounded = Math.round(intronLen);
         if (rounded < MIN_INTRON || rounded > MAX_INTRON) return;
         if (coveredByIntron(introns, donorAt + 1, acceptorAt + 2)) return;
@@ -782,13 +792,10 @@
 
   function downstreamElement(dna, after) {
     const window = dna.slice(after, after + DSE_WINDOW);
-    if (window.length < 8) return false;
-    let tCount = 0;
-    for (let i = 0; i < window.length; i += 1) {
-      if (window.charAt(i) === 'T') tCount += 1;
-    }
-    if (tCount >= 6) return true;
-    if (tCount >= 4 && /GT|TG/.test(window)) return true;
+    if (window.length < 10) return false;
+    if (/TGTGTT|GTGTGT|TGTGTG|GTGTTT|TTTGTG/.test(window)) return true;
+    if (/T{6,}/.test(window)) return true;
+    if (/T{4,}/.test(window) && /GTGT|TGTG/.test(window)) return true;
     return false;
   }
 

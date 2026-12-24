@@ -181,7 +181,7 @@
       rounded value with the limit. Not a neural-network predictor
       and no secretion-efficiency model. No peptide, no marker. The
       sequence is not rewritten.
-   ㊲ Transcript fidelity (E-RNA / W-RNA / I-RNA): local heuristic audit
+   ㊺ Transcript fidelity (E-RNA / W-RNA / I-RNA): local heuristic audit
       of eukaryotic nuclear pre-mRNA processing. Cryptic donor–acceptor
       pairs, premature polyadenylation, 5'UTR uORFs and Kozak context.
       Opens on a transcript_fidelity, mrna_fidelity or eukaryotic_cassette

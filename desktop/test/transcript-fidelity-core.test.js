@@ -117,9 +117,47 @@ test('declared intron is respected in eukaryotes and flagged in E. coli', () => 
   assert.match(messages(prok), /procariota/);
 });
 
+function mulberry32(seed) {
+  let t = seed >>> 0;
+  return function () {
+    t += 0x6D2B79F5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randomCds(rng, codons) {
+  const bases = 'ACGT';
+  let dna = 'ATG';
+  for (let i = 1; i < codons - 1; i += 1) {
+    let codon = '';
+    do {
+      codon = bases[Math.floor(rng() * 4)] + bases[Math.floor(rng() * 4)] + bases[Math.floor(rng() * 4)];
+    } while (codon === 'TAA' || codon === 'TAG' || codon === 'TGA');
+    dna += codon;
+  }
+  return dna + 'TAA';
+}
+
+function intronCds(intronLen) {
+  const prefix = 'ATGGCCGCCGCCGCCCAG';
+  const intron = new Array(intronLen).fill('A');
+  'GTAAGT'.split('').forEach((base, i) => { intron[i] = base; });
+  intron[intronLen - 2] = 'A';
+  intron[intronLen - 1] = 'G';
+  const tract = 'TTTTTCCCCCTT';
+  const tractAt = intronLen - 2 - tract.length;
+  tract.split('').forEach((base, i) => { intron[tractAt + i] = base; });
+  const branch = 'CTGAT';
+  const branchAt = intronLen - 2 - 24;
+  branch.split('').forEach((base, i) => { intron[branchAt + i] = base; });
+  return prefix + intron.join('') + 'GGCCGCCGCCTAA';
+}
+
 test('internal PAS with downstream element is an error; isolated hexamer is a warning; terminal 3 UTR stays quiet', () => {
   const isolated = 'ATGGCCGCCGCCAATAAAGCCGCCGCCGCCGCCGCCGCCGCCGCCTAA';
-  const withDse = 'ATGGCCGCCGCCAATAAATTTTTTGTTGCCGCCGCCGCCGCCGCCTAA';
+  const withDse = 'ATGGCCGCCGCCAATAAATGTGTTTGGCCGCCGCCGCCGCCGCCGCCTAA';
   const terminal = 'ATGGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCTAA';
   const isoText = 'transcript_fidelity {\n  host: HeLa\n  sequence: "' + isolated + '"\n}\n';
   const dseText = 'transcript_fidelity {\n  host: HeLa\n  sequence: "' + withDse + '"\n}\n';
@@ -129,6 +167,59 @@ test('internal PAS with downstream element is an error; isolated hexamer is a wa
   assert.equal(codes(dseText).includes('E-RNA'), true);
   assert.match(messages(dseText), /GU\/U-rico/);
   assert.equal(/hexámero de poliadenilación|señal de poliadenilación interna/.test(messages(termText)), false);
+});
+
+test('ordinary random coding sequence does not turn nearly every internal PAS hexamer into E-RNA', () => {
+  const rng = mulberry32(20261224);
+  let withPas = 0;
+  let pasError = 0;
+  let pasWarn = 0;
+  for (let i = 0; i < 400; i += 1) {
+    const dna = randomCds(rng, 300);
+    if (!/AATAAA|ATTAAA/.test(dna)) continue;
+    withPas += 1;
+    const text = 'transcript_fidelity {\n  host: HEK293\n  sequence: "' + dna + '"\n}\n';
+    const report = core.evaluateSource(text);
+    if (report.diagnostics.some((item) => item.code === 'E-RNA' && /poliadenilación interna/.test(item.message))) pasError += 1;
+    if (report.diagnostics.some((item) => item.code === 'W-RNA' && /hexámero de poliadenilación/.test(item.message))) pasWarn += 1;
+  }
+  assert.ok(withPas >= 80, 'expected many random CDS to contain a PAS hexamer, got ' + withPas);
+  assert.ok(pasError < withPas * 0.25, 'E-RNA PAS hits ' + pasError + ' of ' + withPas);
+  assert.ok(pasWarn > pasError, 'isolated hexamers should usually be W-RNA, warn=' + pasWarn + ' error=' + pasError);
+});
+
+test('cryptic intron length is inclusive 60-5000 nt at the boundaries', () => {
+  function flagged(len) {
+    const dna = intronCds(len);
+    const pairs = core.scanCryptic(dna, false, []);
+    return pairs.some((pair) => pair.intronLen === len);
+  }
+  assert.equal(flagged(59), false);
+  assert.equal(flagged(60), true);
+  assert.equal(flagged(61), true);
+  assert.equal(flagged(5000), true);
+  assert.equal(flagged(5001), false);
+  assert.equal(flagged(5002), false);
+  const text60 = 'transcript_fidelity {\n  host: HEK293\n  sequence: "' + intronCds(60) + '"\n}\n';
+  assert.match(messages(text60), /intrón 60 nt/);
+  const text5000 = 'transcript_fidelity {\n  host: HEK293\n  sequence: "' + intronCds(5000) + '"\n}\n';
+  assert.match(messages(text5000), /intrón 5000 nt/);
+});
+
+test('cassette: nombre is not treated as a nucleotide sequence', () => {
+  const real = 'ATGGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCTAA';
+  const text = [
+    'circuit Named {',
+    '  organism: HEK293',
+    '  promoter: CMV',
+    '  cassette: nombre',
+    '  sequence real = "' + real + '"',
+    '}',
+  ].join('\n');
+  const report = core.evaluateSource(text);
+  assert.equal(report.diagnostics.some((item) => /fuera de A\/C\/G\/T\/U/.test(item.message)), false);
+  assert.equal(report.designs[0].sequence.dna, real);
+  assert.equal(core.hasDeclaredTranscriptFidelity(text), true);
 });
 
 test('overlapping out-of-frame uORF and weak main Kozak are reported', () => {
