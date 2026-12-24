@@ -253,6 +253,6 @@ test('examples and parts.json stay silent, and the module does not fetch', () =>
   const row = quiet.inventory.find((item) => item.source === 'DegenerateCodon');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 33);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 39 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 40 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'DegenerateCodon'), false);
 });
