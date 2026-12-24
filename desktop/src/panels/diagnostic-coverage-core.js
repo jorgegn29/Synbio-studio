@@ -1768,6 +1768,30 @@
     return inteinBodies(text).some((body) => inteinHasContent(body, text));
   }
 
+  function transcriptFidelityCore() {
+    if (typeof SynBioTranscriptFidelity !== 'undefined' && SynBioTranscriptFidelity.hasDeclaredTranscriptFidelity) {
+      return SynBioTranscriptFidelity;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioTranscriptFidelity && globalThis.SynBioTranscriptFidelity.hasDeclaredTranscriptFidelity) {
+      return globalThis.SynBioTranscriptFidelity;
+    }
+    try {
+      const mod = require('./transcript-fidelity-core');
+      if (mod && mod.hasDeclaredTranscriptFidelity) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  function transcriptFidelityStatusOf(text) {
+    const core = transcriptFidelityCore();
+    if (core && typeof core.coverageStatus === 'function') return core.coverageStatus(text);
+    if (core) return core.hasDeclaredTranscriptFidelity(text) ? 'EXECUTED' : 'MISSING';
+    if (/^\s*(?:transcript_fidelity|mrna_fidelity|eukaryotic_cassette)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text)) {
+      return 'EXECUTED';
+    }
+    return 'MISSING';
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -1924,6 +1948,7 @@
     const viralSeq = viralSeqOf(text);
     const txtlSeq = txtlSeqOf(text);
     const inteinSeq = inteinSeqOf(text);
+    const transcriptStatus = transcriptFidelityStatusOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -1986,6 +2011,7 @@
       viralSeq,
       txtlSeq,
       inteinSeq,
+      transcriptStatus,
       promoters,
       genes,
       rbs,
@@ -2414,6 +2440,18 @@
         reason: 'La auditoría de inteínas no corre sin ese bloque y una inteína, un modo, una secuencia, una junta u otro campo con contenido.',
       }));
 
+    if (facts.transcriptStatus === 'EXECUTED') {
+      rows.push(entry('TranscriptFidelity', 45, EXECUTED, 0, { reason: 'Hay un bloque transcript_fidelity, mrna_fidelity o eukaryotic_cassette, un huésped eucariota con casete, o un huésped procariota con un intrón espliceosomal declarado.' }));
+    } else if (facts.transcriptStatus === 'NOT_HOST') {
+      rows.push(entry('TranscriptFidelity', 45, NOT_HOST, 0, { reason: 'El procesamiento nuclear del pre-ARNm no aplica a ' + (facts.hostToken || 'un huésped procariota') + ' sin un intrón espliceosomal declarado.' }));
+    } else {
+      rows.push(entry('TranscriptFidelity', 45, MISSING, LOW, {
+        missingField: 'transcript_fidelity',
+        where: 'un bloque `transcript_fidelity`, `mrna_fidelity` o `eukaryotic_cassette`, o un huésped eucariota con un casete (promotor y CDS/secuencia).',
+        reason: 'La auditoría de fidelidad del transcrito no corre sin ese bloque, sin un casete eucariota o sin un intrón espliceosomal en un huésped procariota.',
+      }));
+    }
+
     return rows;
   }
 
@@ -2673,6 +2711,12 @@
       where: 'un bloque `intein`, `intein_splicing`, `self_cleavage` o `split_intein` con `intein:` / `mode:` / `sequence:` / `c_extein:` / `plus1:` / `n_intein:` / `inducer:` / `temp:`.',
       literal: 'intein iCov {\n  intein: Mxe GyrA\n  mode: c_cleavage\n  c_extein: CFN\n  inducer: DTT\n}',
       skip: (facts) => facts.inteinSeq,
+    },
+    {
+      field: 'transcript_fidelity',
+      where: 'un bloque `transcript_fidelity`, `mrna_fidelity` o `eukaryotic_cassette` con una secuencia, o un huésped eucariota con un casete.',
+      literal: 'transcript_fidelity tCov {\n  host: HEK293\n  sequence: "ATGGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCTAA"\n}',
+      skip: (facts) => facts.transcriptStatus === 'EXECUTED' || facts.transcriptStatus === 'NOT_HOST',
     },
     {
       field: 'inducer',
