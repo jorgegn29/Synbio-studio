@@ -92,6 +92,52 @@ test('required sequons in E. coli or B. subtilis emit W-NGLY-HOST; eukaryotic ho
   assert.equal(codes(silentHost).includes('W-NGLY-HOST'), false);
 });
 
+test('E. coli strain names alone emit W-NGLY-HOST when glycosylation is required', () => {
+  const strains = [
+    'BL21',
+    'BL21(DE3)',
+    'BL21(DE3) pLysS',
+    'DH5alpha',
+    'DH5α',
+    'DH5a',
+    'Rosetta',
+    'MG1655',
+    'K-12',
+    'TOP10',
+    'JM109',
+    'HB101',
+    'XL1-Blue',
+    'DH10B',
+    'Origami',
+    'SHuffle',
+    'HMS174',
+    'Tuner',
+  ];
+  strains.forEach((strain) => {
+    assert.equal(core.hostClass(strain), 'prokaryote', strain);
+  });
+
+  ['strain', 'host', 'organism', 'chassis'].forEach((key) => {
+    const text = 'glycosylation {\n  ' + key + ': BL21\n  required: true\n  sequence: "MKNATGGG"\n}\n';
+    assert.equal(codes(text).includes('W-NGLY-HOST'), true, key);
+    assert.equal(core.parseSource(text).designs[0].host, 'BL21', key);
+  });
+
+  ['DH5alpha', 'Rosetta', 'MG1655'].forEach((strain) => {
+    const text = 'n_glycan {\n  strain: ' + strain + '\n  glycosylation: required\n  sequence: "MKNATGGG"\n}\n';
+    assert.equal(codes(text).includes('W-NGLY-HOST'), true, strain);
+  });
+
+  const hek = 'glycosylation {\n  strain: HEK293\n  required: true\n  sequence: "MKNATGGG"\n}\n';
+  assert.equal(core.hostClass('HEK293'), 'mammal');
+  assert.equal(codes(hek).includes('W-NGLY-HOST'), false);
+
+  const pgl = 'glycosylation {\n  strain: BL21\n  required: true\n  system: pgl\n  sequence: "MKNATGGG"\n}\n';
+  const campy = 'sequon {\n  strain: BL21(DE3)\n  glycosylation: required\n  system: Campylobacter jejuni\n  sequence: "MKNATGGG"\n}\n';
+  assert.equal(codes(pgl).includes('W-NGLY-HOST'), false);
+  assert.equal(codes(campy).includes('W-NGLY-HOST'), false);
+});
+
 test('Spanish host tokens with accents and plurals classify without exact string equality', () => {
   assert.equal(core.hostClass('E. coli'), 'prokaryote');
   assert.equal(core.hostClass('bacterias'), 'prokaryote');
@@ -265,6 +311,7 @@ test('coverage stays aligned with the engine and the source file declares the li
     CLEAN,
     'glycosylation { sequence: "MKNPTGGG" }',
     'n_glycan { host: E. coli required: true sequence: "MKNATGGG" }',
+    'glycosylation { strain: BL21 required: true sequence: "MKNATGGG" }',
     'gene: GFP',
     'cds: "ATGAAAAACGCGACCTAA"',
     'protein: "MKNATGGG"',

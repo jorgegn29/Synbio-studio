@@ -42,9 +42,14 @@
    - Huésped procariota estándar (E. coli, B. subtilis) que no hace
      N-glicosilación eucariota: aviso W-NGLY-HOST solo si el diseño
      declara sequones necesarios (`required: true` /
-     `glycosylation: required`). HEK293, CHO, levadura, Pichia y
-     planta no avisan. Un sistema de glicosilación bacteriana
-     (`pgl`, Campylobacter) tampoco avisa.
+     `glycosylation: required`). Las cepas de E. coli se reconocen
+     por tokens (`BL21`, `BL21(DE3)`, `BL21(DE3) pLysS`, `DH5alpha`,
+     `DH5α`, `DH5a`, `Rosetta`, `MG1655`, `K-12`, `TOP10`, `JM109`,
+     `HB101`, `XL1-Blue`, y las equivalentes de DisulfideRedox y
+     NDegron) en `host:`, `strain:`, `organism:` y `chassis:`.
+     HEK293, CHO, levadura, Pichia y planta no avisan. Un sistema
+     de glicosilación bacteriana (`pgl`, Campylobacter) tampoco
+     avisa. Un huésped eucariota no se clasifica como E. coli.
    - Sitios esperados (`expected_sites:` / `sites:`) que no aparecen
      como sequon válido: W-NGLY-MISSING.
    - Sequon válido dentro de una etiqueta o un enlazador declarados,
@@ -424,7 +429,8 @@
     if (/\b(plant|plants|planta|plantas|arabidopsis|nicotiana|benthamiana|thaliana)\b/.test(t)) {
       return 'plant';
     }
-    if (/\b(e coli|escherichia|ecoli|b subtilis|bacillus subtilis|subtilis|bacteria|bacterias|bacterial|procariota|procariotas|prokaryote|prokaryotic)\b/.test(t)) {
+    if (/\b(bl21|k 12|k12|dh5alpha|dh5a|dh5|mg1655|dh10b|top10|jm109|hb101|xl1|origami|shuffle|rosetta|cydisco|hms174|tuner)\b/.test(t)
+      || /\b(e coli|escherichia|ecoli|b subtilis|bacillus subtilis|subtilis|bacteria|bacterias|bacterial|procariota|procariotas|prokaryote|prokaryotic)\b/.test(t)) {
       return 'prokaryote';
     }
     return 'unknown';
