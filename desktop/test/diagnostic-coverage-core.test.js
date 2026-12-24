@@ -131,6 +131,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  aav aCov { payload_bp: 3200 backbone_bp: 5200 cloning_strain: Stbl3 cloning_temp: 30 elements: ITR, CMV, GFP }',
     '  tx_tl txCov { system: myTXTL template: circular promoter: J23100 terminator: B0015 temp: 29 }',
     '  intein iCov { intein: Mxe GyrA mode: c_cleavage c_extein: CFN inducer: DTT }',
+    '  transcript_fidelity tCov { host: HEK293 sequence: "ATGGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCTAA" }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -356,6 +357,27 @@ test('intein-splicing coverage matches the engine for a declared block and stays
     assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'InteinSplicing'), [], text);
     assert.equal(row(core.evaluate(text), 'InteinSplicing').status, core.MISSING, text);
   });
+});
+
+test('transcript-fidelity coverage matches the engine for a declared block, stays missing without eukaryotic context, and is not applicable to E. coli', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'transcript_fidelity { host: HEK293 sequence: "ATGGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCTAA" }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const generic = 'cds: "ATGGCCGCCGCCGCCGCCGCCGCCGCCTAA"\nhost: HEK293\n';
+  const ecoli = 'circuit Quiet {\n  organism: E_coli\n  promoter: pLac\n  gene: GFP\n}\n';
+  const commented = '// transcript_fidelity { host: HEK293 sequence: "ATGGCCGCCTAA" }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-RNA'), true);
+  assert.equal(row(core.evaluate(block), 'TranscriptFidelity').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'TranscriptFidelity').rule, 45);
+
+  [silent, generic, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'TranscriptFidelity'), [], text);
+    assert.equal(row(core.evaluate(text), 'TranscriptFidelity').status, core.MISSING, text);
+  });
+
+  assert.deepEqual(diag.runDiagnostics(ecoli).filter((item) => item.source === 'TranscriptFidelity'), []);
+  assert.equal(row(core.evaluate(ecoli), 'TranscriptFidelity').status, core.NOT_HOST);
 });
 
 test('an intein-splicing catalog reference that resolves to spaces or separators is not EJECUTADA', () => {

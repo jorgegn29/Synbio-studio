@@ -181,6 +181,13 @@
       rounded value with the limit. Not a neural-network predictor
       and no secretion-efficiency model. No peptide, no marker. The
       sequence is not rewritten.
+   ㊺ Transcript fidelity (E-RNA / W-RNA / I-RNA): local heuristic audit
+      of eukaryotic nuclear pre-mRNA processing. Cryptic donor–acceptor
+      pairs, premature polyadenylation, 5'UTR uORFs and Kozak context.
+      Opens on a transcript_fidelity, mrna_fidelity or eukaryotic_cassette
+      block, on a eukaryotic host plus a cassette, or on a prokaryotic
+      host that declares a spliceosomal intron. Not rule 38 (IVT) and
+      not rule 44 (inteins). No MaxEntScan, no SpliceAI, no sequence rewrite.
    ㉔ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
@@ -1674,8 +1681,57 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function transcriptFidelityCore() {
+    if (typeof require === 'function') {
+      try { return require('./transcript-fidelity-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioTranscriptFidelity !== 'undefined') return SynBioTranscriptFidelity;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioTranscriptFidelity) return globalThis.SynBioTranscriptFidelity;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 45 — Coverage of the other sources. Reports what was not
+     RULE 45 — Transcript fidelity. Local audit of eukaryotic nuclear
+     pre-mRNA processing: paired cryptic splice sites, premature
+     polyadenylation, 5'UTR uORFs and Kozak context of the main ATG.
+     Opens on transcript_fidelity, mrna_fidelity or eukaryotic_cassette,
+     on a eukaryotic host plus a cassette, or on a prokaryotic host
+     that declares a spliceosomal intron. Not rule 38 (IVT mRNA) and
+     not rule 44 (intein splicing). No MaxEntScan, no SpliceAI.
+     No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagTranscriptFidelity(code) {
+    const core = transcriptFidelityCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented transcript_fidelity block must stay silent.
+    if (!core || !core.hasDeclaredTranscriptFidelity(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-RNA: ${error.message}`,
+        source: 'TranscriptFidelity',
+        code: 'I-RNA',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'TranscriptFidelity',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 46 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -2936,7 +2992,10 @@ const BioDiagnostics = (function () {
     // Rule 44: intein splicing and self-cleavage. Silent unless an intein, intein_splicing, self_cleavage, or split_intein block is opened.
     markers.push(...diagInteinSplicing(code));
 
-    // Rule 45: coverage of the rules above. Does not change their markers.
+    // Rule 45: eukaryotic nuclear transcript fidelity. Silent unless an explicit fidelity block, a eukaryotic host plus cassette, or a prokaryotic spliceosomal intron is declared.
+    markers.push(...diagTranscriptFidelity(code));
+
+    // Rule 46: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences
@@ -3025,6 +3084,7 @@ const BioDiagnostics = (function () {
     diagViralPack,
     diagCellFreeTxTl,
     diagInteinSplicing,
+    diagTranscriptFidelity,
     diagCoverage,
   };
 
