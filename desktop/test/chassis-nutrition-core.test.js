@@ -435,7 +435,7 @@ test('diagnostics rule 25 publishes the gap and stays silent on the canvas', () 
   const row = quiet.inventory.find((item) => item.source === 'ChassisNutrition');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 25);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 38 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 39 calladas.');
   const declared = coverage.evaluate(src([
     'circuit Named {',
     '  strain: BL21',

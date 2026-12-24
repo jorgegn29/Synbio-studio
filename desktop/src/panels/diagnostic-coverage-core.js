@@ -1610,6 +1610,164 @@
     return txtlBodies(text).some((body) => txtlHasContent(body, text));
   }
 
+  function inteinSplicingCore() {
+    if (typeof SynBioInteinSplicing !== 'undefined' && SynBioInteinSplicing.hasDeclaredIntein) return SynBioInteinSplicing;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioInteinSplicing && globalThis.SynBioInteinSplicing.hasDeclaredIntein) {
+      return globalThis.SynBioInteinSplicing;
+    }
+    try {
+      const mod = require('./intein-splicing-core');
+      if (mod && mod.hasDeclaredIntein) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  const INT_FIELD_KEYS = {
+    intein: true, intein_name: true, name: true, system: true, type: true,
+    mode: true, reaction: true, mechanism: true,
+    sequence: true, protein: true, intein_seq: true, aa: true,
+    cds: true, dna: true, orf: true,
+    n_extein: true, n_extein_seq: true, nextein: true,
+    c_extein: true, c_extein_seq: true, cextein: true,
+    plus1: true, plus_1: true, residue_plus1: true,
+    c_extein_residue: true, junction: true,
+    minus1: true, minus_1: true, residue_minus1: true, n_extein_residue: true,
+    n_intein: true, intein_n: true, intn: true,
+    c_intein: true, intein_c: true, intc: true,
+    fragment: true, fragments: true, split: true,
+    inducer: true, buffer: true, cleavage: true, thiol: true,
+    ph: true, temp: true, temperature: true,
+    host: true, organism: true, strain: true, chassis: true,
+  };
+
+  const INT_OPEN_KEYS = {
+    intein: true, intein_name: true, name: true, system: true, type: true,
+    mode: true, reaction: true, mechanism: true,
+    sequence: true, protein: true, intein_seq: true, aa: true,
+    cds: true, dna: true, orf: true,
+    n_extein: true, n_extein_seq: true, nextein: true,
+    c_extein: true, c_extein_seq: true, cextein: true,
+    plus1: true, plus_1: true, residue_plus1: true,
+    c_extein_residue: true, junction: true,
+    minus1: true, minus_1: true, residue_minus1: true, n_extein_residue: true,
+    n_intein: true, intein_n: true, intn: true,
+    c_intein: true, intein_c: true, intc: true,
+    fragment: true, fragments: true, split: true,
+    inducer: true, buffer: true, cleavage: true, thiol: true,
+    temp: true, temperature: true,
+  };
+
+  function inteinBodies(text) {
+    const re = /^\s*(?:intein_splicing|self_cleavage|split_intein|intein)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      let quote = null;
+      for (let i = braceAt; i < src.length; i += 1) {
+        const ch = src[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          continue;
+        }
+        if (ch === '{') depth += 1;
+        else if (ch === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function inteinCleanToken(raw) {
+    return String(raw || '').trim().replace(/[,;]+$/g, '').replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  function inteinReadFields(body) {
+    const fields = [];
+    let i = 0;
+    const src = String(body || '');
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '{' || ch === '}' || ch === ',' || ch === ';' || /\s/.test(ch)) {
+        i += 1;
+        continue;
+      }
+      const start = i;
+      while (i < src.length && /[A-Za-z0-9_]/.test(src[i])) i += 1;
+      if (i === start) {
+        i += 1;
+        continue;
+      }
+      const key = src.slice(start, i).toLowerCase();
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      const assign = src[i];
+      if ((assign !== ':' && assign !== '=') || !INT_FIELD_KEYS[key]) {
+        while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}') i += 1;
+        continue;
+      }
+      i += 1;
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      if (src[i] === '"' || src[i] === "'") {
+        const quote = src[i];
+        i += 1;
+        const contentAt = i;
+        while (i < src.length && src[i] !== quote) i += 1;
+        const raw = src.slice(contentAt, i);
+        if (i < src.length && src[i] === quote) i += 1;
+        fields.push({ key: key, raw: raw });
+        continue;
+      }
+      const bareAt = i;
+      const keys = Object.keys(INT_FIELD_KEYS).join('|');
+      const nextField = new RegExp('^[ \\t]+(?:' + keys + ')\\s*[:=]', 'i');
+      while (i < src.length && src[i] !== '\n' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') {
+        if (/\s/.test(src[i]) && nextField.test(src.slice(i))) break;
+        i += 1;
+      }
+      const raw = src.slice(bareAt, i).trim().replace(/[;]+$/g, '');
+      fields.push({ key: key, raw: raw });
+    }
+    return fields;
+  }
+
+  function inteinDeclared(raw, catalog) {
+    const token = inteinCleanToken(raw);
+    const named = synthLookup(token, catalog);
+    let source = named != null ? named : token;
+    source = String(source || '').trim().replace(/^(dna|rna|protein|aa)\s*:\s*/i, '').trim();
+    return !!String(source || '').replace(/[|+\s,;\-]+/g, '');
+  }
+
+  function inteinHasContent(body, text) {
+    const catalog = synthCatalog(text);
+    const fields = inteinReadFields(body);
+    for (let i = 0; i < fields.length; i += 1) {
+      if (!INT_OPEN_KEYS[fields[i].key]) continue;
+      if (inteinDeclared(fields[i].raw, catalog)) return true;
+    }
+    return false;
+  }
+
+  function inteinSeqOf(text) {
+    const core = inteinSplicingCore();
+    if (core) return core.hasDeclaredIntein(text);
+    return inteinBodies(text).some((body) => inteinHasContent(body, text));
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -1765,6 +1923,7 @@
     const ndegronSeq = ndegronSeqOf(text);
     const viralSeq = viralSeqOf(text);
     const txtlSeq = txtlSeqOf(text);
+    const inteinSeq = inteinSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -1826,6 +1985,7 @@
       ndegronSeq,
       viralSeq,
       txtlSeq,
+      inteinSeq,
       promoters,
       genes,
       rbs,
@@ -2246,6 +2406,14 @@
         reason: 'La auditoría TX-TL no corre sin ese bloque y un sistema, un molde, una secuencia, un promotor u otro campo con contenido.',
       }));
 
+    rows.push(facts.inteinSeq
+      ? entry('InteinSplicing', 44, EXECUTED, 0, { reason: 'Hay un bloque intein, intein_splicing, self_cleavage o split_intein con una inteína, un modo, una secuencia, una junta u otro campo de inteína.' })
+      : entry('InteinSplicing', 44, MISSING, LOW, {
+        missingField: 'intein',
+        where: 'un bloque `intein`, `intein_splicing`, `self_cleavage` o `split_intein` con `intein:` / `mode:` / `sequence:` / `c_extein:` / `plus1:` / `n_intein:` / `inducer:` / `temp:`.',
+        reason: 'La auditoría de inteínas no corre sin ese bloque y una inteína, un modo, una secuencia, una junta u otro campo con contenido.',
+      }));
+
     return rows;
   }
 
@@ -2499,6 +2667,12 @@
       where: 'un bloque `tx_tl`, `txtl`, `cell_free` o `cellfree` con `system:` / `template:` / `sequence:` / `promoter:` / `protection:` / `temp:`.',
       literal: 'tx_tl {\n  system: myTXTL\n  template: circular\n  promoter: J23100\n  terminator: B0015\n  temp: 29\n}',
       skip: (facts) => facts.txtlSeq,
+    },
+    {
+      field: 'intein',
+      where: 'un bloque `intein`, `intein_splicing`, `self_cleavage` o `split_intein` con `intein:` / `mode:` / `sequence:` / `c_extein:` / `plus1:` / `n_intein:` / `inducer:` / `temp:`.',
+      literal: 'intein iCov {\n  intein: Mxe GyrA\n  mode: c_cleavage\n  c_extein: CFN\n  inducer: DTT\n}',
+      skip: (facts) => facts.inteinSeq,
     },
     {
       field: 'inducer',

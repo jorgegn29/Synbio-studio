@@ -164,6 +164,6 @@ test('coverage stays aligned with the engine and examples plus parts.json stay s
   const row = quiet.inventory.find((item) => item.source === 'ReporterOptics');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 39);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 38 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 39 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'ReporterOptics'), false);
 });
