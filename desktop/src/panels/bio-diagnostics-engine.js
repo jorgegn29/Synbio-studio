@@ -188,7 +188,17 @@
       block, on a eukaryotic host plus a cassette, or on a prokaryotic
       host that declares a spliceosomal intron. Not rule 38 (IVT) and
       not rule 44 (inteins). No MaxEntScan, no SpliceAI, no sequence rewrite.
-   ㉔ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
+   ㊻ N-glycan sequon (W-NGLY-* / I-NGLY): local audit of Asn-X-Ser/Thr
+      sequons written inside a glycosylation, n_glycan, sequon, or
+      nglycosylation block. Scans the protein (translating DNA/RNA when
+      prefixed or clearly nucleotide), reports valid sequon positions,
+      flags N-P-S/T, a required sequon in a standard prokaryotic host,
+      missing expected sites, a sequon in a declared tag when extra
+      glycosylation is unwanted, Cys adjacency, and invalid letters.
+      Not rule 36 (signal peptide) and not rule 45 (transcript fidelity).
+      No occupancy, glycan-type, or 3D accessibility prediction. No
+      sequence rewrite.
+   ㊼ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
       W-COV is below 0.8, or when a silence still has high false-green
@@ -1730,8 +1740,54 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function nGlycanSequonCore() {
+    if (typeof require === 'function') {
+      try { return require('./n-glycan-sequon-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioNGlycanSequon !== 'undefined') return SynBioNGlycanSequon;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioNGlycanSequon) return globalThis.SynBioNGlycanSequon;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 46 — Coverage of the other sources. Reports what was not
+     RULE 46 — N-glycan sequon. Local audit of Asn-X-Ser/Thr sites in
+     recombinant proteins. Opens only on a glycosylation, n_glycan,
+     sequon or nglycosylation block. Not rule 36 (signal peptide) and
+     not rule 45 (transcript fidelity). No occupancy, glycan type or
+     3D accessibility. No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagNGlycanSequon(code) {
+    const core = nGlycanSequonCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented glycosylation block must stay silent.
+    if (!core || !core.hasDeclaredNGlycan(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-NGLY: ${error.message}`,
+        source: 'NGlycanSequon',
+        code: 'I-NGLY',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'NGlycanSequon',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 47 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -2995,7 +3051,10 @@ const BioDiagnostics = (function () {
     // Rule 45: eukaryotic nuclear transcript fidelity. Silent unless an explicit fidelity block, a eukaryotic host plus cassette, or a prokaryotic spliceosomal intron is declared.
     markers.push(...diagTranscriptFidelity(code));
 
-    // Rule 46: coverage of the rules above. Does not change their markers.
+    // Rule 46: N-glycan sequons. Silent unless a glycosylation, n_glycan, sequon, or nglycosylation block is opened.
+    markers.push(...diagNGlycanSequon(code));
+
+    // Rule 47: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences
@@ -3085,6 +3144,7 @@ const BioDiagnostics = (function () {
     diagCellFreeTxTl,
     diagInteinSplicing,
     diagTranscriptFidelity,
+    diagNGlycanSequon,
     diagCoverage,
   };
 

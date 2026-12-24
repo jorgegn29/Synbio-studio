@@ -132,6 +132,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  tx_tl txCov { system: myTXTL template: circular promoter: J23100 terminator: B0015 temp: 29 }',
     '  intein iCov { intein: Mxe GyrA mode: c_cleavage c_extein: CFN inducer: DTT }',
     '  transcript_fidelity tCov { host: HEK293 sequence: "ATGGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCTAA" }',
+    '  glycosylation gCov { host: HEK293 sequence: "MKTAYIAKQRQISFVKSHFSRQ" }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -380,6 +381,33 @@ test('transcript-fidelity coverage matches the engine for a declared block, stay
   assert.equal(row(core.evaluate(ecoli), 'TranscriptFidelity').status, core.NOT_HOST);
 });
 
+test('n-glycan-sequon coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'glycosylation { host: HEK293 sequence: "MKTAYIAKQRQISFVKSHFSRQ" }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const generic = 'cds: "ATGAAAAACGCGACCTAA"\nprotein: "MKNATGGG"\n';
+  const commented = '// glycosylation { sequence: "MKNATGGG" }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-NGLY'), true);
+  assert.equal(row(core.evaluate(block), 'NGlycanSequon').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'NGlycanSequon').rule, 46);
+
+  [silent, generic, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'NGlycanSequon'), [], text);
+    assert.equal(row(core.evaluate(text), 'NGlycanSequon').status, core.MISSING, text);
+  });
+});
+
+test('an n-glycan-sequon catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\nglycosylation { sequence: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nn_glycan { sequence: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'NGlycanSequon');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
 test('an intein-splicing catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
   const emptyRef = 'sequence empty_ref = "   "\nintein { sequence: empty_ref }\n';
   const sepRef = 'sequence sep_ref = " + , | "\nsplit_intein { sequence: sep_ref }\n';
@@ -534,6 +562,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  mutagenesis mCov { site: "NDT" }',
     '  homology hCov { left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA" right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG" }',
     '  secretion sCov { peptide: "MKKLLLLLLLLAAAQA" pathway: sec }',
+    '  glycosylation gCov { host: HEK293 sequence: "MKTAYIAKQRQISFVKSHFSRQ" }',
     '  synbio.lock',
     '}',
   ].join('\n');

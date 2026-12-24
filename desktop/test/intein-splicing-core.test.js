@@ -260,7 +260,7 @@ test('coverage stays aligned with the engine and the source file declares the li
   const row = quiet.inventory.find((item) => item.source === 'InteinSplicing');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 44);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 39 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 40 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'InteinSplicing'), false);
 
   const overlap = 'cleavage { protease: TEV cargo: "GSSHHHHHH" }';

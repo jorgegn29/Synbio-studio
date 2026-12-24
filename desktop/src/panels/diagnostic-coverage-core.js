@@ -1792,6 +1792,154 @@
     return 'MISSING';
   }
 
+  function nGlycanSequonCore() {
+    if (typeof SynBioNGlycanSequon !== 'undefined' && SynBioNGlycanSequon.hasDeclaredNGlycan) {
+      return SynBioNGlycanSequon;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioNGlycanSequon && globalThis.SynBioNGlycanSequon.hasDeclaredNGlycan) {
+      return globalThis.SynBioNGlycanSequon;
+    }
+    try {
+      const mod = require('./n-glycan-sequon-core');
+      if (mod && mod.hasDeclaredNGlycan) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  const NGLY_FIELD_KEYS = {
+    sequence: true, protein: true, aa: true, cds: true, dna: true, rna: true,
+    orf: true, insert: true, seq: true,
+    host: true, organism: true, chassis: true, strain: true,
+    required: true, glycosylation: true, n_glycan: true,
+    expected_sites: true, sites: true, expected: true,
+    tag: true, linker: true, tag_pos: true, tag_position: true, terminus: true,
+    extra: true, unwanted: true, avoid: true, extra_glycosylation: true,
+    avoid_glycosylation: true, glycosylation_extra: true,
+    system: true, pgl: true, glycosylation_system: true, pathway: true,
+    name: true,
+  };
+
+  const NGLY_OPEN_KEYS = {
+    sequence: true, protein: true, aa: true, cds: true, dna: true, rna: true,
+    orf: true, insert: true, seq: true,
+    host: true, organism: true, chassis: true, strain: true,
+    required: true, glycosylation: true, n_glycan: true,
+    expected_sites: true, sites: true, expected: true,
+    tag: true, linker: true, tag_pos: true,
+    system: true, pgl: true, glycosylation_system: true,
+  };
+
+  function nGlycanBodies(text) {
+    const re = /^\s*(?:nglycosylation|n_glycan|glycosylation|sequon)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      let quote = null;
+      for (let i = braceAt; i < src.length; i += 1) {
+        const ch = src[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          continue;
+        }
+        if (ch === '{') depth += 1;
+        else if (ch === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function nGlycanCleanToken(raw) {
+    return String(raw || '').trim().replace(/[,;]+$/g, '').replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  function nGlycanReadFields(body) {
+    const fields = [];
+    let i = 0;
+    const src = String(body || '');
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '{' || ch === '}' || ch === ',' || ch === ';' || /\s/.test(ch)) {
+        i += 1;
+        continue;
+      }
+      const start = i;
+      while (i < src.length && /[A-Za-z0-9_]/.test(src[i])) i += 1;
+      if (i === start) {
+        i += 1;
+        continue;
+      }
+      const key = src.slice(start, i).toLowerCase();
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      const assign = src[i];
+      if ((assign !== ':' && assign !== '=') || !NGLY_FIELD_KEYS[key]) {
+        while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}') i += 1;
+        continue;
+      }
+      i += 1;
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      if (src[i] === '"' || src[i] === "'") {
+        const quote = src[i];
+        i += 1;
+        const contentAt = i;
+        while (i < src.length && src[i] !== quote) i += 1;
+        const raw = src.slice(contentAt, i);
+        if (i < src.length && src[i] === quote) i += 1;
+        fields.push({ key: key, raw: raw });
+        continue;
+      }
+      const bareAt = i;
+      const keys = Object.keys(NGLY_FIELD_KEYS).join('|');
+      const nextField = new RegExp('^[ \\t]+(?:' + keys + ')\\s*[:=]', 'i');
+      while (i < src.length && src[i] !== '\n' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') {
+        if (/\s/.test(src[i]) && nextField.test(src.slice(i))) break;
+        i += 1;
+      }
+      const raw = src.slice(bareAt, i).trim().replace(/[;]+$/g, '');
+      fields.push({ key: key, raw: raw });
+    }
+    return fields;
+  }
+
+  function nGlycanDeclared(raw, catalog) {
+    const token = nGlycanCleanToken(raw);
+    const named = synthLookup(token, catalog);
+    let source = named != null ? named : token;
+    source = String(source || '').trim().replace(/^(dna|rna|protein|aa)\s*:\s*/i, '').trim();
+    return !!String(source || '').replace(/[|+\s,;\-]+/g, '');
+  }
+
+  function nGlycanHasContent(body, text) {
+    const catalog = synthCatalog(text);
+    const fields = nGlycanReadFields(body);
+    for (let i = 0; i < fields.length; i += 1) {
+      if (!NGLY_OPEN_KEYS[fields[i].key]) continue;
+      if (nGlycanDeclared(fields[i].raw, catalog)) return true;
+    }
+    return false;
+  }
+
+  function nGlycanSeqOf(text) {
+    const core = nGlycanSequonCore();
+    if (core) return core.hasDeclaredNGlycan(text);
+    return nGlycanBodies(text).some((body) => nGlycanHasContent(body, text));
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -1949,6 +2097,7 @@
     const txtlSeq = txtlSeqOf(text);
     const inteinSeq = inteinSeqOf(text);
     const transcriptStatus = transcriptFidelityStatusOf(text);
+    const nGlycanSeq = nGlycanSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -2012,6 +2161,7 @@
       txtlSeq,
       inteinSeq,
       transcriptStatus,
+      nGlycanSeq,
       promoters,
       genes,
       rbs,
@@ -2452,6 +2602,14 @@
       }));
     }
 
+    rows.push(facts.nGlycanSeq
+      ? entry('NGlycanSequon', 46, EXECUTED, 0, { reason: 'Hay un bloque glycosylation, n_glycan, sequon o nglycosylation con una secuencia, un huésped, sitios, una etiqueta u otro campo de N-glicosilación.' })
+      : entry('NGlycanSequon', 46, MISSING, LOW, {
+        missingField: 'glycosylation',
+        where: 'un bloque `glycosylation`, `n_glycan`, `sequon` o `nglycosylation` con `sequence:` / `protein:` / `cds:` / `dna:` / `host:` / `sites:` / `tag:` / `required:`.',
+        reason: 'La auditoría de sequones de N-glicosilación no corre sin ese bloque y una secuencia, un huésped, sitios, una etiqueta u otro campo con contenido.',
+      }));
+
     return rows;
   }
 
@@ -2717,6 +2875,12 @@
       where: 'un bloque `transcript_fidelity`, `mrna_fidelity` o `eukaryotic_cassette` con una secuencia, o un huésped eucariota con un casete.',
       literal: 'transcript_fidelity tCov {\n  host: HEK293\n  sequence: "ATGGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCTAA"\n}',
       skip: (facts) => facts.transcriptStatus === 'EXECUTED' || facts.transcriptStatus === 'NOT_HOST',
+    },
+    {
+      field: 'glycosylation',
+      where: 'un bloque `glycosylation`, `n_glycan`, `sequon` o `nglycosylation` con `sequence:` / `protein:` / `host:` / `sites:` / `tag:` / `required:`.',
+      literal: 'glycosylation gCov {\n  host: HEK293\n  sequence: "MKTAYIAKQRQISFVKSHFSRQ"\n}',
+      skip: (facts) => facts.nGlycanSeq,
     },
     {
       field: 'inducer',
