@@ -1626,8 +1626,56 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function inteinSplicingCore() {
+    if (typeof require === 'function') {
+      try { return require('./intein-splicing-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioInteinSplicing !== 'undefined') return SynBioInteinSplicing;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioInteinSplicing) return globalThis.SynBioInteinSplicing;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 44 — Coverage of the other sources. Reports what was not
+     RULE 44 — Intein splicing and self-cleavage. Local audit of a
+     fixed table of inteins (Mxe GyrA, Ssp DnaB, Npu DnaE, Ssp DnaE,
+     Mtu RecA): junction residues, declared inducers, split fragments,
+     thiol redox and absurd temperature. Opens only on an intein,
+     intein_splicing, self_cleavage or split_intein block. Not rule 41
+     (exogenous proteases). No 3D structure, no kinetics.
+     No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagInteinSplicing(code) {
+    const core = inteinSplicingCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented intein block must stay silent.
+    if (!core || !core.hasDeclaredIntein(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-INT: ${error.message}`,
+        source: 'InteinSplicing',
+        code: 'I-INT',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'InteinSplicing',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 45 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -2885,7 +2933,10 @@ const BioDiagnostics = (function () {
     // Rule 43: cell-free TX-TL expression. Silent unless a tx_tl, txtl, cell_free, or cellfree block is opened.
     markers.push(...diagCellFreeTxTl(code));
 
-    // Rule 44: coverage of the rules above. Does not change their markers.
+    // Rule 44: intein splicing and self-cleavage. Silent unless an intein, intein_splicing, self_cleavage, or split_intein block is opened.
+    markers.push(...diagInteinSplicing(code));
+
+    // Rule 45: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences
@@ -2973,6 +3024,7 @@ const BioDiagnostics = (function () {
     diagNDegron,
     diagViralPack,
     diagCellFreeTxTl,
+    diagInteinSplicing,
     diagCoverage,
   };
 

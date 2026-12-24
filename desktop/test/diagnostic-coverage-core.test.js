@@ -130,6 +130,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  cleavage cCov { protease: TEV site: ENLYFQ cargo: "GSSHHHHHH" spacer: GGGGS host: E. coli }',
     '  aav aCov { payload_bp: 3200 backbone_bp: 5200 cloning_strain: Stbl3 cloning_temp: 30 elements: ITR, CMV, GFP }',
     '  tx_tl txCov { system: myTXTL template: circular promoter: J23100 terminator: B0015 temp: 29 }',
+    '  intein iCov { intein: Mxe GyrA mode: c_cleavage c_extein: CFN inducer: DTT }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -332,6 +333,36 @@ test('a cell-free TX-TL catalog reference that resolves to spaces or separators 
   const sepRef = 'sequence sep_ref = " + , | "\ntxtl { sequence: sep_ref }\n';
   [emptyRef, sepRef].forEach((text) => {
     const item = row(core.evaluate(text), 'CellFreeTxTl');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
+test('intein-splicing coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'intein { intein: Mxe GyrA mode: c_cleavage c_extein: CFN inducer: DTT }';
+  const junction = 'intein { intein: Npu DnaE plus1: P }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const commented = '// intein { intein: Mxe GyrA }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-INT'), true);
+  assert.equal(row(core.evaluate(block), 'InteinSplicing').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'InteinSplicing').rule, 44);
+
+  assert.equal(diag.runDiagnostics(junction).some((item) => item.code === 'W-INT-JUNCTION'), true);
+  assert.equal(row(core.evaluate(junction), 'InteinSplicing').status, core.EXECUTED);
+
+  [silent, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'InteinSplicing'), [], text);
+    assert.equal(row(core.evaluate(text), 'InteinSplicing').status, core.MISSING, text);
+  });
+});
+
+test('an intein-splicing catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\nintein { sequence: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nsplit_intein { sequence: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'InteinSplicing');
     assert.notEqual(item.status, core.EXECUTED, text);
     assert.equal(item.status, core.MISSING, text);
   });
