@@ -341,7 +341,7 @@ test('coverage stays aligned with the engine and the source file declares the li
   const row = quiet.inventory.find((item) => item.source === 'TranscriptFidelity');
   assert.equal(row.status, coverage.NOT_HOST);
   assert.equal(row.rule, 45);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 40 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 41 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'TranscriptFidelity'), false);
 
   const samples = [

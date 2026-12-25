@@ -198,7 +198,16 @@
       Not rule 36 (signal peptide) and not rule 45 (transcript fidelity).
       No occupancy, glycan-type, or 3D accessibility prediction. No
       sequence rewrite.
-   ㊼ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
+   ㊼ Toehold switch (W-TOE-* / I-TOE): local audit of a Green 2014
+      riboregulator written inside a toehold, toehold_switch,
+      toehold_sensor, or riboregulator_toehold block. Checks a declared
+      AUG, a recognizable Shine-Dalgarno, an in-frame stop in a
+      delimitable 21 nt linker, trigger complementarity of the 5' window,
+      a declared toehold length other than 12 nt, and invalid letters.
+      Not rule 29 (RBS spacing), not rule 19 (terminators), and not the
+      riboswitch folding of rna-structure-engine.js. No free-energy
+      calculation and no ON/OFF prediction. No sequence rewrite.
+   ㊽ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
       W-COV is below 0.8, or when a silence still has high false-green
@@ -1786,8 +1795,55 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function toeholdSwitchCore() {
+    if (typeof require === 'function') {
+      try { return require('./toehold-switch-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioToeholdSwitch !== 'undefined') return SynBioToeholdSwitch;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioToeholdSwitch) return globalThis.SynBioToeholdSwitch;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 47 — Coverage of the other sources. Reports what was not
+     RULE 47 — Toehold switch. Local audit of Green 2014 riboregulators.
+     Opens only on a toehold, toehold_switch, toehold_sensor or
+     riboregulator_toehold block. Not rule 29 (RbsSpacing), not rule 19
+     (terminators), and not the riboswitch analysis of
+     rna-structure-engine.js. No free energy and no ON/OFF prediction.
+     No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagToeholdSwitch(code) {
+    const core = toeholdSwitchCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented toehold block must stay silent.
+    if (!core || !core.hasDeclaredToehold(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-TOE: ${error.message}`,
+        source: 'ToeholdSwitch',
+        code: 'I-TOE',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'ToeholdSwitch',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 48 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -3054,7 +3110,10 @@ const BioDiagnostics = (function () {
     // Rule 46: N-glycan sequons. Silent unless a glycosylation, n_glycan, sequon, or nglycosylation block is opened.
     markers.push(...diagNGlycanSequon(code));
 
-    // Rule 47: coverage of the rules above. Does not change their markers.
+    // Rule 47: toehold switches. Silent unless a toehold, toehold_switch, toehold_sensor, or riboregulator_toehold block is opened.
+    markers.push(...diagToeholdSwitch(code));
+
+    // Rule 48: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences
@@ -3145,6 +3204,7 @@ const BioDiagnostics = (function () {
     diagInteinSplicing,
     diagTranscriptFidelity,
     diagNGlycanSequon,
+    diagToeholdSwitch,
     diagCoverage,
   };
 

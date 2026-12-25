@@ -1940,6 +1940,141 @@
     return nGlycanBodies(text).some((body) => nGlycanHasContent(body, text));
   }
 
+  function toeholdSwitchCore() {
+    if (typeof SynBioToeholdSwitch !== 'undefined' && SynBioToeholdSwitch.hasDeclaredToehold) {
+      return SynBioToeholdSwitch;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioToeholdSwitch && globalThis.SynBioToeholdSwitch.hasDeclaredToehold) {
+      return globalThis.SynBioToeholdSwitch;
+    }
+    try {
+      const mod = require('./toehold-switch-core');
+      if (mod && mod.hasDeclaredToehold) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  const TOEHOLD_FIELD_KEYS = {
+    switch: true, sequence: true, rna: true, trigger: true, toehold: true,
+    linker: true, cds: true, dna: true, name: true,
+  };
+
+  const TOEHOLD_OPEN_KEYS = {
+    switch: true, sequence: true, rna: true, trigger: true, toehold: true,
+    linker: true, cds: true, dna: true,
+  };
+
+  function toeholdBodies(text) {
+    const re = /^\s*(?:riboregulator_toehold|toehold_switch|toehold_sensor|toehold)(?:\s+[A-Za-z_][\w]*)?\s*\{/gim;
+    const bodies = [];
+    let match;
+    const src = String(text || '');
+    while ((match = re.exec(src))) {
+      const braceAt = match.index + match[0].lastIndexOf('{');
+      let depth = 0;
+      let end = src.length;
+      let quote = null;
+      for (let i = braceAt; i < src.length; i += 1) {
+        const ch = src[i];
+        if (quote) {
+          if (ch === quote) quote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          continue;
+        }
+        if (ch === '{') depth += 1;
+        else if (ch === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            end = i + 1;
+            break;
+          }
+        }
+      }
+      bodies.push(src.slice(braceAt, end));
+      re.lastIndex = end;
+    }
+    return bodies;
+  }
+
+  function toeholdCleanToken(raw) {
+    return String(raw || '').trim().replace(/[,;]+$/g, '').replace(/^["']+|["']+$/g, '').trim();
+  }
+
+  function toeholdReadFields(body) {
+    const fields = [];
+    let i = 0;
+    const src = String(body || '');
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '{' || ch === '}' || ch === ',' || ch === ';' || /\s/.test(ch)) {
+        i += 1;
+        continue;
+      }
+      const start = i;
+      while (i < src.length && /[A-Za-z0-9_]/.test(src[i])) i += 1;
+      if (i === start) {
+        i += 1;
+        continue;
+      }
+      const key = src.slice(start, i).toLowerCase();
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      const assign = src[i];
+      if ((assign !== ':' && assign !== '=') || !TOEHOLD_FIELD_KEYS[key]) {
+        while (i < src.length && src[i] !== '\n' && src[i] !== ',' && src[i] !== ';' && src[i] !== '}') i += 1;
+        continue;
+      }
+      i += 1;
+      while (i < src.length && /\s/.test(src[i])) i += 1;
+      if (src[i] === '"' || src[i] === "'") {
+        const quote = src[i];
+        i += 1;
+        const contentAt = i;
+        while (i < src.length && src[i] !== quote) i += 1;
+        const raw = src.slice(contentAt, i);
+        if (i < src.length && src[i] === quote) i += 1;
+        fields.push({ key: key, raw: raw });
+        continue;
+      }
+      const bareAt = i;
+      const keys = Object.keys(TOEHOLD_FIELD_KEYS).join('|');
+      const nextField = new RegExp('^[ \\t]+(?:' + keys + ')\\s*[:=]', 'i');
+      while (i < src.length && src[i] !== '\n' && src[i] !== ';' && src[i] !== '}' && src[i] !== '{') {
+        if (/\s/.test(src[i]) && nextField.test(src.slice(i))) break;
+        i += 1;
+      }
+      const raw = src.slice(bareAt, i).trim().replace(/[;]+$/g, '');
+      fields.push({ key: key, raw: raw });
+    }
+    return fields;
+  }
+
+  function toeholdDeclared(raw, catalog) {
+    const token = toeholdCleanToken(raw);
+    const named = synthLookup(token, catalog);
+    let source = named != null ? named : token;
+    source = String(source || '').trim().replace(/^(dna|rna)\s*:\s*/i, '').trim();
+    return !!String(source || '').replace(/[|+\s,;\-]+/g, '');
+  }
+
+  function toeholdHasContent(body, text) {
+    const catalog = synthCatalog(text);
+    const fields = toeholdReadFields(body);
+    for (let i = 0; i < fields.length; i += 1) {
+      if (!TOEHOLD_OPEN_KEYS[fields[i].key]) continue;
+      if (toeholdDeclared(fields[i].raw, catalog)) return true;
+    }
+    return false;
+  }
+
+  function toeholdSeqOf(text) {
+    const core = toeholdSwitchCore();
+    if (core) return core.hasDeclaredToehold(text);
+    return toeholdBodies(text).some((body) => toeholdHasContent(body, text));
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -2098,6 +2233,7 @@
     const inteinSeq = inteinSeqOf(text);
     const transcriptStatus = transcriptFidelityStatusOf(text);
     const nGlycanSeq = nGlycanSeqOf(text);
+    const toeholdSeq = toeholdSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -2162,6 +2298,7 @@
       inteinSeq,
       transcriptStatus,
       nGlycanSeq,
+      toeholdSeq,
       promoters,
       genes,
       rbs,
@@ -2610,6 +2747,14 @@
         reason: 'La auditoría de sequones de N-glicosilación no corre sin ese bloque y una secuencia, un huésped, sitios, una etiqueta u otro campo con contenido.',
       }));
 
+    rows.push(facts.toeholdSeq
+      ? entry('ToeholdSwitch', 47, EXECUTED, 0, { reason: 'Hay un bloque toehold, toehold_switch, toehold_sensor o riboregulator_toehold con un interruptor, un disparador, un toehold, un enlazador o un CDS.' })
+      : entry('ToeholdSwitch', 47, MISSING, LOW, {
+        missingField: 'toehold',
+        where: 'un bloque `toehold`, `toehold_switch`, `toehold_sensor` o `riboregulator_toehold` con `switch:` / `sequence:` / `rna:` / `trigger:` / `toehold:` / `linker:` / `cds:`.',
+        reason: 'La auditoría de toehold switches no corre sin ese bloque y un interruptor, un disparador, un toehold, un enlazador o un CDS con contenido.',
+      }));
+
     return rows;
   }
 
@@ -2881,6 +3026,12 @@
       where: 'un bloque `glycosylation`, `n_glycan`, `sequon` o `nglycosylation` con `sequence:` / `protein:` / `host:` / `sites:` / `tag:` / `required:`.',
       literal: 'glycosylation gCov {\n  host: HEK293\n  sequence: "MKTAYIAKQRQISFVKSHFSRQ"\n}',
       skip: (facts) => facts.nGlycanSeq,
+    },
+    {
+      field: 'toehold',
+      where: 'un bloque `toehold`, `toehold_switch`, `toehold_sensor` o `riboregulator_toehold` con `switch:` / `sequence:` / `rna:` / `trigger:` / `toehold:` / `linker:` / `cds:`.',
+      literal: 'toehold_switch tCov {\n  switch: "GGGAAACCCUUUAACCUUGGCCAACCUUGGAGGAGGAUGCCAAGGUUGG"\n  toehold: 12\n}',
+      skip: (facts) => facts.toeholdSeq,
     },
     {
       field: 'inducer',

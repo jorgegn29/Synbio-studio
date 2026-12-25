@@ -133,6 +133,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  intein iCov { intein: Mxe GyrA mode: c_cleavage c_extein: CFN inducer: DTT }',
     '  transcript_fidelity tCov { host: HEK293 sequence: "ATGGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCTAA" }',
     '  glycosylation gCov { host: HEK293 sequence: "MKTAYIAKQRQISFVKSHFSRQ" }',
+    '  toehold_switch tCov { switch: "GGGAAACCCUUUAACCUUGGCCAACCUUGGAGGAGGAUGCCAAGGUUGG" toehold: 12 }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -398,6 +399,33 @@ test('n-glycan-sequon coverage matches the engine for a declared block and stays
   });
 });
 
+test('toehold-switch coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'toehold_switch { switch: "GGGAAACCCUUUAACCUUGGCCAACCUUGGAGGAGGAUGCCAAGGUUGG" toehold: 12 }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const generic = 'riboswitch { sequence: "GGGAAACCCUUUAGGAGGAUGCCC" }\nrbs { sequence: "AGGAGGAUG" }\n';
+  const commented = '// toehold_switch { switch: "GGGAAACCCUUUAGGAGGAUGCCC" }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-TOE'), true);
+  assert.equal(row(core.evaluate(block), 'ToeholdSwitch').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'ToeholdSwitch').rule, 47);
+
+  [silent, generic, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'ToeholdSwitch'), [], text);
+    assert.equal(row(core.evaluate(text), 'ToeholdSwitch').status, core.MISSING, text);
+  });
+});
+
+test('a toehold-switch catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\ntoehold { switch: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\ntoehold_switch { sequence: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'ToeholdSwitch');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
 test('an n-glycan-sequon catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
   const emptyRef = 'sequence empty_ref = "   "\nglycosylation { sequence: empty_ref }\n';
   const sepRef = 'sequence sep_ref = " + , | "\nn_glycan { sequence: sep_ref }\n';
@@ -563,6 +591,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  homology hCov { left: "AAGTGCATATAGAGGGCATGCTTGAGCCGAGGAAAACAAA" right: "TAGGAACGCATATACCGGTAATTCTATGATTTACGGGTTG" }',
     '  secretion sCov { peptide: "MKKLLLLLLLLAAAQA" pathway: sec }',
     '  glycosylation gCov { host: HEK293 sequence: "MKTAYIAKQRQISFVKSHFSRQ" }',
+    '  toehold_switch tCov { switch: "GGGAAACCCUUUAACCUUGGCCAACCUUGGAGGAGGAUGCCAAGGUUGG" toehold: 12 }',
     '  synbio.lock',
     '}',
   ].join('\n');
