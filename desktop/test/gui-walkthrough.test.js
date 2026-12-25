@@ -159,7 +159,7 @@ test('canvas diagnostics are coverage only', () => {
   assert.equal(markers.some((item) => item.code === 'W-COV'), true);
   assert.equal(markers.some((item) => item.code === 'I-COV'), true);
   assert.match(appJs, /Sin problemas en las \$\{executedChecks\} comprobaciones ejecutadas; \$\{silentChecks\} calladas\./);
-  assert.equal(coverage.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 41 calladas.');
+  assert.equal(coverage.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 42 calladas.');
 });
 
 test('Export Manager writes the canvas repressilator as twelve parts and three inhibitions', () => {
@@ -327,7 +327,7 @@ test('both walkthroughs cite labels that still exist in the window', () => {
     }
     assert.match(doc, /12 partes/);
     assert.match(doc, /Importadas 12 partes \(SBOL Visual 3\.0 parser\) ✓/);
-    assert.match(doc, /Sin problemas en las 3 comprobaciones ejecutadas; 41 calladas\./);
+    assert.match(doc, /Sin problemas en las 3 comprobaciones ejecutadas; 42 calladas\./);
     assert.match(doc, /Diseño detectado: 12 componentes/);
     assert.match(doc, /synbio-export\.sbol\.xml/);
     assert.match(doc, /B0034_2/);
