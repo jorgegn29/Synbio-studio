@@ -284,3 +284,80 @@ test('the five opening block names all execute, and PhiC31 / TP901-1 canonical s
   assert.equal(core.CANON.tp901_attp.length >= 50, true);
   assert.equal(codes(tp).includes('I-REC'), true, messages(tp));
 });
+
+test('CDN is read from the canonical core even with flanking bases, and a short site does not invent a CDN mismatch', () => {
+  const flanked = 'integrase {\n  enzyme: Bxb1\n  attB: A' + ATTB + '\n  attP: ' + ATTP + '\n}\n';
+  assert.equal(codes(flanked).includes('E-REC'), false, messages(flanked));
+  assert.equal(codes(flanked).includes('I-REC'), true, messages(flanked));
+
+  const phi = 'integrase {\n  attB: ' + core.CANON.phic31_attb + '\n  attP: ' + core.CANON.phic31_attp + '\n}\n';
+  assert.equal(codes(phi).includes('E-REC'), false, messages(phi));
+  assert.equal(/TG/.test(messages(phi)) && /no comparten/.test(messages(phi)), false);
+
+  const short = 'integrase {\n  enzyme: Bxb1\n  attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATC\n  attP: ' + ATTP + '\n}\n';
+  assert.equal(codes(short).includes('E-REC'), true);
+  assert.match(messages(short), /38 pb/);
+  assert.equal(/no comparten/.test(messages(short)), false, messages(short));
+  assert.equal(/es palindrómico/.test(messages(short)), false, messages(short));
+});
+
+test('attB and attP names resolve with the declared enzyme, including qualified prefixes', () => {
+  const phi = 'integrase {\n  enzyme: PhiC31\n  attB: attB\n  attP: attP\n}\n';
+  const phiDesign = core.parseSource(phi).designs[0];
+  assert.equal(phiDesign.sites.attB.dna, core.CANON.phic31_attb);
+  assert.equal(phiDesign.sites.attP.dna, core.CANON.phic31_attp);
+  assert.equal(codes(phi).includes('I-REC'), true, messages(phi));
+
+  const late = 'integrase {\n  attB: attB\n  attP: attP\n  enzyme: PhiC31\n}\n';
+  assert.equal(core.parseSource(late).designs[0].sites.attB.dna, core.CANON.phic31_attb);
+
+  const tp = 'integrase {\n  enzyme: TP901-1\n  attB: attB\n  attP: attP\n}\n';
+  const tpDesign = core.parseSource(tp).designs[0];
+  assert.equal(tpDesign.sites.attB.length, core.CANON.tp901_attb.length);
+  assert.equal(tpDesign.sites.attP.length, 50);
+  assert.equal(codes(tp).includes('E-REC'), false, messages(tp));
+
+  const qual = 'integrase {\n  enzyme: PhiC31\n  attB: phic31_attb\n  attP: phic31_attp\n}\n';
+  assert.equal(core.parseSource(qual).designs[0].sites.attB.dna, core.CANON.phic31_attb);
+  assert.equal(core.parseSource(qual).designs[0].sites.attP.length, 39);
+  assert.equal(codes(qual).includes('I-REC'), true, messages(qual));
+
+  const tpQual = 'integrase {\n  enzyme: TP901-1\n  attB: tp901_attb\n  attP: tp901_attp\n}\n';
+  assert.equal(core.parseSource(tpQual).designs[0].sites.attP.dna, core.CANON.tp901_attp);
+  assert.equal(codes(tpQual).includes('I-REC'), true, messages(tpQual));
+});
+
+test('a lone minus polarity is kept, so an antiparallel inversion is not scored as +/+', () => {
+  const anti = 'recombinase {\n  enzyme: Bxb1\n  operation: inversion\n  attB: ' + ATTB + '\n  attP: ' + ATTP + '\n  attb_strand: -\n  attp_strand: +\n}\n';
+  const design = core.parseSource(anti).designs[0];
+  assert.equal(design.strandB, '-');
+  assert.equal(design.strandP, '+');
+  assert.equal(codes(anti).includes('E-REC'), false, messages(anti));
+  assert.equal(codes(anti).includes('I-REC'), true, messages(anti));
+
+  const lone = 'recombinase {\n  enzyme: Bxb1\n  operation: inversion\n  attB: ' + ATTB + '\n  attP: ' + ATTP + '\n  strand: -\n}\n';
+  assert.equal(core.parseSource(lone).designs[0].strand, '-');
+  assert.match(messages(lone), /-\/-/);
+});
+
+test('junction noncoding and non-coding are not treated as coding scars', () => {
+  ['noncoding', 'non-coding', 'non_coding', 'no_coding', 'no codificante'].forEach((junction) => {
+    const text = 'integrase {\n  enzyme: Bxb1\n  attB: ' + ATTB + '\n  attP: ' + ATTP + '\n  junction: ' + junction + '\n}\n';
+    assert.equal(core.parseSource(text).designs[0].inFrame, false, junction);
+    assert.equal(codes(text).includes('E-REC'), false, junction + ' ' + messages(text));
+    assert.equal(codes(text).includes('I-REC'), true, junction);
+  });
+  const coding = 'integrase {\n  enzyme: Bxb1\n  attB: ' + ATTB + '\n  attP: ' + ATTP + '\n  junction: coding\n}\n';
+  assert.equal(codes(coding).includes('E-REC'), true);
+});
+
+test('the right lox/FRT site length and the second RMCE CDN pair are checked', () => {
+  const right = 'recombinase {\n  enzyme: Cre\n  lox_left: loxP\n  lox_right: ATAACTTCGTATAATGTATGCTATACGAAGTTA\n}\n';
+  assert.equal(codes(right).includes('E-REC'), true);
+  assert.match(messages(right), /derecho/);
+  assert.match(messages(right), /33 pb/);
+
+  const rmce = 'rmce {\n  enzyme: Bxb1\n  attB: ' + ATTB + '\n  attP: ' + ATTP + '\n  attB2: ' + ATTB + '\n  attP2: ' + ATTP + '\n  cdn_b2: GT\n  cdn_p2: GA\n}\n';
+  assert.equal(codes(rmce).includes('E-REC'), true);
+  assert.match(messages(rmce), /attB2 \(GT\) y attP2 \(GA\)/);
+});

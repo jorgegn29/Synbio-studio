@@ -39,7 +39,11 @@
 
    Heurísticas declaradas:
    - CDN palindrómico (AT, TA, CG, GC): pierde la direccionalidad.
+     El CDN se lee en el núcleo canónico de la integrasa, aceptando
+     bases flanqueantes. Si el sitio es demasiado corto o el núcleo
+     no se localiza con certeza, no se inventa un desajuste de CDN.
    - attB y attP emparejados deben compartir el mismo CDN.
+     En RMCE también se compara el segundo par (`cdn_b2` / `cdn_p2`).
    - CDN y su complemento inverso (GT frente a AC) en el mismo
      constructo o RMCE colisionan.
    - Polaridad igual (repetición directa) favorece escisión;
@@ -435,9 +439,62 @@
     if (t === 'frt' || t === 'frtwt') return 'frt';
     if (t === 'f3' || t === 'frt3') return 'f3';
     if (t === 'f5' || t === 'frt5') return 'f5';
-    if (t === 'attb' || t === 'bxb1attb' || t === 'bxb1_attb') return 'bxb1_attb';
-    if (t === 'attp' || t === 'bxb1attp' || t === 'bxb1_attp') return 'bxb1_attp';
+    const qualified = /^(bxb1|phic31|phi|tp9011|tp901)(attb|attp|attl|attr)$/.exec(t.replace(/_/g, ''));
+    if (qualified) {
+      const enz = qualified[1] === 'phi' ? 'phic31' : qualified[1] === 'tp9011' ? 'tp901' : qualified[1];
+      return enz + '_' + qualified[2];
+    }
+    if (t === 'attb' || t === 'attp' || t === 'attl' || t === 'attr') return t;
     return '';
+  }
+
+  function canonFor(enzyme, role) {
+    if (!enzyme || enzyme.family !== 'serine') return '';
+    const side = (role === 'attP' || role === 'attP2' || role === 'attp') ? 'attp' : 'attb';
+    return CANON[enzyme.key + '_' + side] || '';
+  }
+
+  const CDN_POS = {
+    bxb1_attb: 18, bxb1_attp: 23,
+    phic31_attb: 21, phic31_attp: 18,
+    tp901_attb: 18, tp901_attp: 16,
+  };
+
+  function coreOf(key) {
+    const canon = CANON[key];
+    const at = CDN_POS[key];
+    if (!canon || at == null || at < 6 || at + 8 > canon.length) return null;
+    return {
+      key: key,
+      left: canon.slice(at - 6, at),
+      right: canon.slice(at + 2, at + 8),
+      cdn: canon.slice(at, at + 2),
+    };
+  }
+
+  function locateCdn(dna, enzyme) {
+    const src = compactDna(dna);
+    if (!src) return '';
+    const keys = enzyme && enzyme.family === 'serine'
+      ? [enzyme.key + '_attb', enzyme.key + '_attp']
+      : ['bxb1_attb', 'bxb1_attp', 'phic31_attb', 'phic31_attp', 'tp901_attb', 'tp901_attp'];
+    const found = [];
+    keys.forEach(function (key) {
+      const core = coreOf(key);
+      if (!core) return;
+      let from = 0;
+      while (from <= src.length - (core.left.length + 2 + core.right.length)) {
+        const at = src.indexOf(core.left, from);
+        if (at < 0) break;
+        const cdnAt = at + core.left.length;
+        if (src.slice(cdnAt + 2, cdnAt + 2 + core.right.length) === core.right) {
+          const cdn = src.slice(cdnAt, cdnAt + 2);
+          if (/^[ACGT]{2}$/.test(cdn) && found.indexOf(cdn) < 0) found.push(cdn);
+        }
+        from = at + 1;
+      }
+    });
+    return found.length === 1 ? found[0] : '';
   }
 
   function siteFrom(raw, catalog, enzyme, role) {
@@ -446,16 +503,11 @@
     const named = namedSite(resolved.text);
     let dna = resolved.dna;
     let variant = named;
-    if (named && CANON[named]) {
-      if (!/^[ACGT]+$/.test(dna) || dna.length < 8) dna = CANON[named];
-    } else if (enzyme && enzyme.family === 'serine' && (!/^[ACGT]+$/.test(dna) || dna.length < 8)) {
-      const key = enzyme.key + '_' + (role === 'attP' || role === 'attP2' ? 'attp' : 'attb');
-      if (CANON[key] && blobOf(resolved.text).replace(/\s+/g, '') === role.toLowerCase()) {
-        dna = CANON[key];
-      }
-    }
-    if (enzyme && enzyme.family === 'serine' && named && (named === 'bxb1_attb' || named === 'bxb1_attp' || named === 'phic31_attb')) {
-      dna = CANON[named] || dna;
+    if (named && CANON[named] && (!/^[ACGT]+$/.test(dna) || dna.length < 8)) {
+      dna = CANON[named];
+    } else if ((named === 'attb' || named === 'attp' || named === 'attl' || named === 'attr') && enzyme) {
+      const canon = canonFor(enzyme, named === 'attp' || named === 'attr' ? 'attP' : 'attB');
+      if (canon && (!/^[ACGT]+$/.test(dna) || dna.length < 8)) dna = canon;
     }
     const letters = dna.replace(/[^ACGT]/g, '');
     return {
@@ -467,31 +519,62 @@
     };
   }
 
+  function resolveGenericSites(design) {
+    if (!design.enzyme || design.enzyme.family !== 'serine') return;
+    Object.keys(design.sites).forEach(function (role) {
+      const site = design.sites[role];
+      if (!site) return;
+      const named = site.named || namedSite(site.raw);
+      if (named && CANON[named] && site.length < 8) {
+        site.dna = CANON[named];
+        site.length = site.dna.length;
+        site.named = named;
+        return;
+      }
+      if (named === 'attb' || named === 'attp' || named === 'attl' || named === 'attr' || named === 'attB' || named === 'attP') {
+        const canon = canonFor(design.enzyme, role);
+        if (canon && site.length < 8) {
+          site.dna = canon;
+          site.length = canon.length;
+          site.named = design.enzyme.key + ((role.indexOf('attP') === 0 || role.indexOf('attR') === 0) ? '_attp' : '_attb');
+        }
+      }
+    });
+  }
+
   function cdnOf(site, declared, enzyme) {
     if (declared && /^[ACGT]{2}$/.test(compactDna(declared))) return compactDna(declared);
-    if (!site) return enzyme && enzyme.cdn ? enzyme.cdn : '';
-    const dna = site.dna || '';
-    const names = Object.keys(CANON);
-    for (let i = 0; i < names.length; i += 1) {
-      if (dna === CANON[names[i]] && enzyme && enzyme.cdn && names[i].indexOf(enzyme.key) === 0) {
-        return enzyme.cdn;
-      }
+    if (!site) return '';
+    if (site.named && CDN_POS[site.named] != null && site.dna === CANON[site.named]) {
+      return CANON[site.named].slice(CDN_POS[site.named], CDN_POS[site.named] + 2);
     }
-    if (site.named && enzyme && enzyme.cdn && site.named.indexOf(enzyme.key) === 0) return enzyme.cdn;
-    if (dna.length >= 2 && /^[ACGT]+$/.test(dna)) {
-      const mid = Math.floor((dna.length - 2) / 2);
-      return dna.slice(mid, mid + 2);
-    }
-    return enzyme && enzyme.cdn ? enzyme.cdn : '';
+    return locateCdn(site.dna, enzyme);
   }
 
   function polarityOf(raw) {
     const original = String(raw || '').trim();
     if (original === '-' || original === '−') return '-';
+    if (original === '+') return '+';
     const t = blobOf(raw);
     if (!t) return '+';
     if (t === 'minus' || t === 'reverse' || t === 'rev' || t === 'neg' || t === 'rc' || t.indexOf('invert') >= 0) return '-';
     return '+';
+  }
+
+  function strandDeclared(raw) {
+    const t = String(raw || '').trim();
+    if (!t) return false;
+    if (/^[+\-−\s\/,]+$/.test(t) && /[+\-−]/.test(t)) return true;
+    return !!declaredContent(t);
+  }
+
+  function codingJunction(raw) {
+    const t = blobOf(raw);
+    if (!t) return false;
+    if (/\b(non coding|noncoding|no coding|nocoding|no codificante|nocodificante|non codificante)\b/.test(t)) return false;
+    if (t.indexOf('non') === 0 && t.indexOf('coding') >= 0) return false;
+    if (t === 'coding' || t === 'codificante' || t.indexOf('coding') >= 0 || t.indexOf('codificante') >= 0) return true;
+    return false;
   }
 
   function operationOf(raw, kind) {
@@ -638,10 +721,13 @@
       let opened = false;
       fields.forEach(function (field) {
         const resolved = resolveValue(field.raw, catalog);
-        if (resolved.empty && field.key !== 'in_frame' && field.key !== 'coding' && field.key !== 'unidirectional' && field.key !== 'irreversible') {
+        const strandKey = field.key === 'strand' || field.key === 'orientation' || field.key === 'polarity' || field.key === 'strands'
+          || field.key === 'attb_strand' || field.key === 'attp_strand' || field.key === 'attl_strand' || field.key === 'attr_strand';
+        if (resolved.empty && !strandKey && field.key !== 'in_frame' && field.key !== 'coding' && field.key !== 'unidirectional' && field.key !== 'irreversible') {
           return;
         }
-        if (OPEN_KEYS[field.key] || declaredContent(resolved.text) || field.key === 'in_frame' || field.key === 'junction') {
+        if (strandKey && !strandDeclared(field.raw) && resolved.empty) return;
+        if (OPEN_KEYS[field.key] || declaredContent(resolved.text) || strandKey || field.key === 'in_frame' || field.key === 'junction') {
           opened = true;
         }
         if ((field.key === 'enzyme' || field.key === 'integrase' || field.key === 'recombinase' || field.key === 'system') && !design.enzymeRaw) {
@@ -693,15 +779,15 @@
           return;
         }
         if (field.key === 'strand' || field.key === 'orientation' || field.key === 'polarity' || field.key === 'strands') {
-          design.strand = resolved.text;
+          design.strand = cleanToken(field.raw) || resolved.text;
           return;
         }
         if (field.key === 'attb_strand') {
-          design.strandB = polarityOf(resolved.text);
+          design.strandB = polarityOf(cleanToken(field.raw) || resolved.text);
           return;
         }
         if (field.key === 'attp_strand') {
-          design.strandP = polarityOf(resolved.text);
+          design.strandP = polarityOf(cleanToken(field.raw) || resolved.text);
           return;
         }
         if (field.key === 'rdf') design.rdf = resolved.text;
@@ -731,7 +817,7 @@
         }
         if (field.key === 'junction') {
           design.junction = resolved.text;
-          if (blobOf(resolved.text).indexOf('coding') >= 0 || blobOf(resolved.text).indexOf('codificante') >= 0) design.inFrame = true;
+          if (codingJunction(resolved.text)) design.inFrame = true;
           return;
         }
         if (field.key === 'frame') {
@@ -754,6 +840,7 @@
         design.enzyme = ENZYMES.flp;
         design.enzymeRaw = design.enzymeRaw || 'Flp';
       }
+      resolveGenericSites(design);
       if (!opened) continue;
       designs.push(design);
     }
@@ -822,6 +909,19 @@
             + GHOSH + ' ' + LIMIT,
           line,
           { cdnB: cdnB, cdnP: cdnP },
+        ));
+      }
+      const cdnB2 = attB2 ? cdnOf(attB2, design.cdnB2, enzyme) : (design.cdnB2 || '');
+      const cdnP2 = attP2 ? cdnOf(attP2, design.cdnP2, enzyme) : (design.cdnP2 || '');
+      if (cdnB2 && cdnP2 && cdnB2 !== cdnP2) {
+        out.push(diagnostic(
+          'E-REC',
+          'error',
+          'E-REC: attB2 (' + cdnB2 + ') y attP2 (' + cdnP2 + ') del ' + where
+            + ' no comparten el mismo dinucleótido central; la religación no cierra. '
+            + GHOSH + ' ' + LIMIT,
+          line,
+          { cdnB2: cdnB2, cdnP2: cdnP2 },
         ));
       }
 
@@ -963,15 +1063,18 @@
         ? frtVariant(left) : loxVariant(left);
       const rightVar = right && (right.role.indexOf('frt') === 0 || (design.enzyme && design.enzyme.key === 'flp'))
         ? frtVariant(right) : loxVariant(right);
-      if (left && left.length > 0 && left.length < LOX_LEN && /^[ACGT]+$/.test(left.dna)) {
+      [left, right].forEach(function (site, idx) {
+        if (!site || site.length <= 0 || site.length >= LOX_LEN || !/^[ACGT]+$/.test(site.dna)) return;
+        if (idx === 1 && site === left) return;
         out.push(diagnostic(
           'E-REC',
           'error',
-          'E-REC: el sitio lox/FRT del ' + where + ' mide ' + Math.round(left.length)
+          'E-REC: el sitio lox/FRT ' + (idx === 0 ? 'izquierdo' : 'derecho') + ' del ' + where
+            + ' mide ' + Math.round(site.length)
             + ' pb; el sitio funcional mide ' + LOX_LEN + ' pb. ' + LEE + ' ' + LIMIT,
           line,
         ));
-      }
+      });
       if (leftVar && rightVar && leftVar !== rightVar) {
         const pair = [leftVar, rightVar].sort().join('x');
         if (pair === 'lox511xloxp' || pair === 'loxp x lox511'.replace(/ /g, '') || (leftVar === 'loxp' && rightVar === 'lox511') || (leftVar === 'lox511' && rightVar === 'loxp')) {
