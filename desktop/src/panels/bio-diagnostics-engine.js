@@ -215,7 +215,17 @@
       site_recombination block with real content. Not rule 28
       (Golden Gate) and not rule 35 (homology arms). No 3D synapse
       model and no wet-lab validation. No sequence rewrite.
-   ㊾ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
+   ㊾ Hammerhead ribozyme (W-HHR-* / I-HHR): local audit of a declared
+      hammerhead catalytic core and cleavage triplet. Checks CUGANGA
+      and GAAA in the declared ribozyme strand, a declared or
+      unambiguously readable cleavage triplet against NUH/NHH, declared
+      stem complementarity including GU pairs, and invalid letters.
+      Opens only on a hammerhead, hammerhead_ribozyme,
+      ribozyme_hammerhead or hhr block with real content. Not rule 47
+      (toehold switches), not rule 19 (terminators), and not the
+      folding of rna-structure-engine.js. No free-energy calculation
+      and no cleavage-rate prediction. No sequence rewrite.
+   ㊿ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
       W-COV is below 0.8, or when a silence still has high false-green
@@ -1898,8 +1908,55 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function hammerheadRibozymeCore() {
+    if (typeof require === 'function') {
+      try { return require('./hammerhead-ribozyme-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioHammerheadRibozyme !== 'undefined') return SynBioHammerheadRibozyme;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioHammerheadRibozyme) return globalThis.SynBioHammerheadRibozyme;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 49 — Coverage of the other sources. Reports what was not
+     RULE 49 — Hammerhead ribozyme. Local audit of the catalytic core
+     and the cleavage triplet. Opens only on a hammerhead,
+     hammerhead_ribozyme, ribozyme_hammerhead or hhr block. Not rule 47
+     (ToeholdSwitch), not rule 19 (terminators), and not the folding of
+     rna-structure-engine.js. No free energy and no cleavage rate.
+     No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagHammerheadRibozyme(code) {
+    const core = hammerheadRibozymeCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented hammerhead block must stay silent.
+    if (!core || !core.hasDeclaredHammerhead(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-HHR: ${error.message}`,
+        source: 'HammerheadRibozyme',
+        code: 'I-HHR',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'HammerheadRibozyme',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 50 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -3172,7 +3229,10 @@ const BioDiagnostics = (function () {
     // Rule 48: recombinase circuit. Silent unless a recombinase, integrase, landing_pad, rmce, or site_recombination block is opened.
     markers.push(...diagRecombinaseCircuit(code));
 
-    // Rule 49: coverage of the rules above. Does not change their markers.
+    // Rule 49: hammerhead ribozyme. Silent unless a hammerhead, hammerhead_ribozyme, ribozyme_hammerhead, or hhr block is opened.
+    markers.push(...diagHammerheadRibozyme(code));
+
+    // Rule 50: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences

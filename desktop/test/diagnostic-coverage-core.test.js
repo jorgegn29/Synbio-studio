@@ -135,6 +135,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  glycosylation gCov { host: HEK293 sequence: "MKTAYIAKQRQISFVKSHFSRQ" }',
     '  toehold_switch tCov { switch: "GGGAAACCCUUUAACCUUGGCCAACCUUGGAGGAGGAUGCCAAGGUUGG" toehold: 12 }',
     '  integrase rCov { enzyme: Bxb1 operation: integration attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT attP: GGTTTGTCTGGTCAACCACCGCGGTCTCAGTGGTGTACGGTACAAACC }',
+    '  hammerhead hCov { sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC" cleavage: GUC }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -444,6 +445,33 @@ test('recombinase-circuit coverage matches the engine for a declared block and s
   });
 });
 
+test('hammerhead-ribozyme coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'hammerhead { sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC" cleavage: GUC }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const generic = 'ribozyme { sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC" }\n';
+  const commented = '// hammerhead { sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC" }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-HHR'), true);
+  assert.equal(row(core.evaluate(block), 'HammerheadRibozyme').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'HammerheadRibozyme').rule, 49);
+
+  [silent, generic, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'HammerheadRibozyme'), [], text);
+    assert.equal(row(core.evaluate(text), 'HammerheadRibozyme').status, core.MISSING, text);
+  });
+});
+
+test('a hammerhead-ribozyme catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\nhammerhead { sequence: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nhhr { rna: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'HammerheadRibozyme');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
 test('a recombinase-circuit catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
   const emptyRef = 'sequence empty_ref = "   "\nintegrase { attB: empty_ref }\n';
   const sepRef = 'sequence sep_ref = " + , | "\nlanding_pad { attP: sep_ref }\n';
@@ -621,6 +649,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  glycosylation gCov { host: HEK293 sequence: "MKTAYIAKQRQISFVKSHFSRQ" }',
     '  toehold_switch tCov { switch: "GGGAAACCCUUUAACCUUGGCCAACCUUGGAGGAGGAUGCCAAGGUUGG" toehold: 12 }',
     '  integrase rCov { enzyme: Bxb1 operation: integration attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT attP: GGTTTGTCTGGTCAACCACCGCGGTCTCAGTGGTGTACGGTACAAACC }',
+    '  hammerhead hCov { sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC" cleavage: GUC }',
     '  synbio.lock',
     '}',
   ].join('\n');
