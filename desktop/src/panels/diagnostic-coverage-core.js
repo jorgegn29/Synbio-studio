@@ -1954,6 +1954,20 @@
     return null;
   }
 
+  function recombinaseCircuitCore() {
+    if (typeof SynBioRecombinaseCircuit !== 'undefined' && SynBioRecombinaseCircuit.hasDeclaredRecombinase) {
+      return SynBioRecombinaseCircuit;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioRecombinaseCircuit && globalThis.SynBioRecombinaseCircuit.hasDeclaredRecombinase) {
+      return globalThis.SynBioRecombinaseCircuit;
+    }
+    try {
+      const mod = require('./recombinase-circuit-core');
+      if (mod && mod.hasDeclaredRecombinase) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
   const TOEHOLD_FIELD_KEYS = {
     switch: true, sequence: true, rna: true, trigger: true, toehold: true,
     linker: true, cds: true, dna: true, name: true,
@@ -2073,6 +2087,13 @@
     const core = toeholdSwitchCore();
     if (core) return core.hasDeclaredToehold(text);
     return toeholdBodies(text).some((body) => toeholdHasContent(body, text));
+  }
+
+  function recombinaseSeqOf(text) {
+    const core = recombinaseCircuitCore();
+    if (core) return core.hasDeclaredRecombinase(text);
+    return /^\s*(?:site_recombination|landing_pad|recombinase|integrase|rmce)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text)
+      && /(?:enzyme|integrase|recombinase|attB|attP|attL|attR|lox|frt|operation)\s*[:=]/i.test(text);
   }
 
   function degenerateHasSite(body) {
@@ -2234,6 +2255,7 @@
     const transcriptStatus = transcriptFidelityStatusOf(text);
     const nGlycanSeq = nGlycanSeqOf(text);
     const toeholdSeq = toeholdSeqOf(text);
+    const recombinaseSeq = recombinaseSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -2299,6 +2321,7 @@
       transcriptStatus,
       nGlycanSeq,
       toeholdSeq,
+      recombinaseSeq,
       promoters,
       genes,
       rbs,
@@ -2755,6 +2778,14 @@
         reason: 'La auditoría de toehold switches no corre sin ese bloque y un interruptor, un disparador, un toehold, un enlazador o un CDS con contenido.',
       }));
 
+    rows.push(facts.recombinaseSeq
+      ? entry('RecombinaseCircuit', 48, EXECUTED, 0, { reason: 'Hay un bloque recombinase, integrase, landing_pad, rmce o site_recombination con una enzima, un sitio, una operación u otro campo de recombinación.' })
+      : entry('RecombinaseCircuit', 48, MISSING, LOW, {
+        missingField: 'recombinase',
+        where: 'un bloque `recombinase`, `integrase`, `landing_pad`, `rmce` o `site_recombination` con `enzyme:` / `attB:` / `attP:` / `lox:` / `frt:` / `operation:` / `rdf:`.',
+        reason: 'La auditoría de recombinasas sitio-específicas no corre sin ese bloque y una enzima, un sitio, una operación u otro campo con contenido.',
+      }));
+
     return rows;
   }
 
@@ -3032,6 +3063,12 @@
       where: 'un bloque `toehold`, `toehold_switch`, `toehold_sensor` o `riboregulator_toehold` con `switch:` / `sequence:` / `rna:` / `trigger:` / `toehold:` / `linker:` / `cds:`.',
       literal: 'toehold_switch tCov {\n  switch: "GGGAAACCCUUUAACCUUGGCCAACCUUGGAGGAGGAUGCCAAGGUUGG"\n  toehold: 12\n}',
       skip: (facts) => facts.toeholdSeq,
+    },
+    {
+      field: 'recombinase',
+      where: 'un bloque `recombinase`, `integrase`, `landing_pad`, `rmce` o `site_recombination` con `enzyme:` / `attB:` / `attP:` / `lox:` / `frt:` / `operation:`.',
+      literal: 'integrase rCov {\n  enzyme: Bxb1\n  operation: integration\n  attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT\n  attP: GGTTTGTCTGGTCAACCACCGCGGTCTCAGTGGTGTACGGTACAAACC\n}',
+      skip: (facts) => facts.recombinaseSeq,
     },
     {
       field: 'inducer',

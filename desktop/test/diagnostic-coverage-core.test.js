@@ -134,6 +134,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  transcript_fidelity tCov { host: HEK293 sequence: "ATGGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCGCCTAA" }',
     '  glycosylation gCov { host: HEK293 sequence: "MKTAYIAKQRQISFVKSHFSRQ" }',
     '  toehold_switch tCov { switch: "GGGAAACCCUUUAACCUUGGCCAACCUUGGAGGAGGAUGCCAAGGUUGG" toehold: 12 }',
+    '  integrase rCov { enzyme: Bxb1 operation: integration attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT attP: GGTTTGTCTGGTCAACCACCGCGGTCTCAGTGGTGTACGGTACAAACC }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -426,6 +427,33 @@ test('a toehold-switch catalog reference that resolves to spaces or separators i
   });
 });
 
+test('recombinase-circuit coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'integrase { enzyme: Bxb1 operation: integration attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT attP: GGTTTGTCTGGTCAACCACCGCGGTCTCAGTGGTGTACGGTACAAACC }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const generic = 'sequence: "GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT"\n';
+  const commented = '// recombinase { enzyme: Bxb1 attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-REC'), true);
+  assert.equal(row(core.evaluate(block), 'RecombinaseCircuit').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'RecombinaseCircuit').rule, 48);
+
+  [silent, generic, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'RecombinaseCircuit'), [], text);
+    assert.equal(row(core.evaluate(text), 'RecombinaseCircuit').status, core.MISSING, text);
+  });
+});
+
+test('a recombinase-circuit catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\nintegrase { attB: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nlanding_pad { attP: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'RecombinaseCircuit');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
 test('an n-glycan-sequon catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
   const emptyRef = 'sequence empty_ref = "   "\nglycosylation { sequence: empty_ref }\n';
   const sepRef = 'sequence sep_ref = " + , | "\nn_glycan { sequence: sep_ref }\n';
@@ -592,6 +620,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  secretion sCov { peptide: "MKKLLLLLLLLAAAQA" pathway: sec }',
     '  glycosylation gCov { host: HEK293 sequence: "MKTAYIAKQRQISFVKSHFSRQ" }',
     '  toehold_switch tCov { switch: "GGGAAACCCUUUAACCUUGGCCAACCUUGGAGGAGGAUGCCAAGGUUGG" toehold: 12 }',
+    '  integrase rCov { enzyme: Bxb1 operation: integration attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT attP: GGTTTGTCTGGTCAACCACCGCGGTCTCAGTGGTGTACGGTACAAACC }',
     '  synbio.lock',
     '}',
   ].join('\n');

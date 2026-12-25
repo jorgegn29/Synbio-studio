@@ -283,7 +283,7 @@ test('coverage stays aligned with the engine and the source file declares the li
   const row = quiet.inventory.find((item) => item.source === 'ViralPack');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 42);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 41 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 42 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'ViralPack'), false);
 
   const overlap = 'cleavage { protease: TEV cargo: "GSSHHHHHH" }';

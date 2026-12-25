@@ -207,7 +207,15 @@
       Not rule 29 (RBS spacing), not rule 19 (terminators), and not the
       riboswitch folding of rna-structure-engine.js. No free-energy
       calculation and no ON/OFF prediction. No sequence rewrite.
-   ㊽ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
+   ㊽ Recombinase circuit (E-REC / W-REC / I-REC): local audit of
+      site-specific recombinases, serine integrases and landing pads.
+      CDN algebra, strand versus intent, RDF directionality, site
+      length and spacing, lox/FRT variants, and the recombinant scar.
+      Opens only on a recombinase, integrase, landing_pad, rmce or
+      site_recombination block with real content. Not rule 28
+      (Golden Gate) and not rule 35 (homology arms). No 3D synapse
+      model and no wet-lab validation. No sequence rewrite.
+   ㊾ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
       W-COV is below 0.8, or when a silence still has high false-green
@@ -1842,8 +1850,56 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function recombinaseCircuitCore() {
+    if (typeof require === 'function') {
+      try { return require('./recombinase-circuit-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioRecombinaseCircuit !== 'undefined') return SynBioRecombinaseCircuit;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioRecombinaseCircuit) return globalThis.SynBioRecombinaseCircuit;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 48 — Coverage of the other sources. Reports what was not
+     RULE 48 — Recombinase circuit. Local audit of site-specific
+     recombinases, serine integrases and landing pads: CDN algebra,
+     strand versus intent, RDF, geometry, lox/FRT variants and the
+     recombinant scar. Opens only on a recombinase, integrase,
+     landing_pad, rmce or site_recombination block. Not rule 28
+     (Golden Gate) and not rule 35 (homology arms). No sequence
+     is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagRecombinaseCircuit(code) {
+    const core = recombinaseCircuitCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented recombinase block must stay silent.
+    if (!core || !core.hasDeclaredRecombinase(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-REC: ${error.message}`,
+        source: 'RecombinaseCircuit',
+        code: 'I-REC',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'RecombinaseCircuit',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 49 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -3113,7 +3169,10 @@ const BioDiagnostics = (function () {
     // Rule 47: toehold switches. Silent unless a toehold, toehold_switch, toehold_sensor, or riboregulator_toehold block is opened.
     markers.push(...diagToeholdSwitch(code));
 
-    // Rule 48: coverage of the rules above. Does not change their markers.
+    // Rule 48: recombinase circuit. Silent unless a recombinase, integrase, landing_pad, rmce, or site_recombination block is opened.
+    markers.push(...diagRecombinaseCircuit(code));
+
+    // Rule 49: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences
@@ -3205,6 +3264,7 @@ const BioDiagnostics = (function () {
     diagTranscriptFidelity,
     diagNGlycanSequon,
     diagToeholdSwitch,
+    diagRecombinaseCircuit,
     diagCoverage,
   };
 
