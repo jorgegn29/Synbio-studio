@@ -2096,6 +2096,27 @@
       && /(?:enzyme|integrase|recombinase|attB|attP|attL|attR|lox|frt|operation)\s*[:=]/i.test(text);
   }
 
+  function hammerheadRibozymeCore() {
+    if (typeof SynBioHammerheadRibozyme !== 'undefined' && SynBioHammerheadRibozyme.hasDeclaredHammerhead) {
+      return SynBioHammerheadRibozyme;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioHammerheadRibozyme && globalThis.SynBioHammerheadRibozyme.hasDeclaredHammerhead) {
+      return globalThis.SynBioHammerheadRibozyme;
+    }
+    try {
+      const mod = require('./hammerhead-ribozyme-core');
+      if (mod && mod.hasDeclaredHammerhead) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  function hammerheadSeqOf(text) {
+    const core = hammerheadRibozymeCore();
+    if (core) return core.hasDeclaredHammerhead(text);
+    return /^\s*(?:hammerhead_ribozyme|ribozyme_hammerhead|hammerhead|hhr)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text)
+      && /(?:sequence|rna|ribozyme|substrate|target|cleavage|cleavage_site|stem1|stem2|stem3)\s*[:=]/i.test(text);
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -2256,6 +2277,7 @@
     const nGlycanSeq = nGlycanSeqOf(text);
     const toeholdSeq = toeholdSeqOf(text);
     const recombinaseSeq = recombinaseSeqOf(text);
+    const hammerheadSeq = hammerheadSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -2322,6 +2344,7 @@
       nGlycanSeq,
       toeholdSeq,
       recombinaseSeq,
+      hammerheadSeq,
       promoters,
       genes,
       rbs,
@@ -2786,6 +2809,14 @@
         reason: 'La auditoría de recombinasas sitio-específicas no corre sin ese bloque y una enzima, un sitio, una operación u otro campo con contenido.',
       }));
 
+    rows.push(facts.hammerheadSeq
+      ? entry('HammerheadRibozyme', 49, EXECUTED, 0, { reason: 'Hay un bloque hammerhead, hammerhead_ribozyme, ribozyme_hammerhead o hhr con una secuencia, un sustrato, un sitio de corte o un tallo.' })
+      : entry('HammerheadRibozyme', 49, MISSING, LOW, {
+        missingField: 'hammerhead',
+        where: 'un bloque `hammerhead`, `hammerhead_ribozyme`, `ribozyme_hammerhead` o `hhr` con `sequence:` / `rna:` / `ribozyme:` / `substrate:` / `target:` / `cleavage:` / `cleavage_site:` / `stem1:` / `stem2:` / `stem3:`.',
+        reason: 'La auditoría de ribozimas hammerhead no corre sin ese bloque y una secuencia, un sustrato, un sitio de corte o un tallo con contenido.',
+      }));
+
     return rows;
   }
 
@@ -3069,6 +3100,12 @@
       where: 'un bloque `recombinase`, `integrase`, `landing_pad`, `rmce` o `site_recombination` con `enzyme:` / `attB:` / `attP:` / `lox:` / `frt:` / `operation:`.',
       literal: 'integrase rCov {\n  enzyme: Bxb1\n  operation: integration\n  attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT\n  attP: GGTTTGTCTGGTCAACCACCGCGGTCTCAGTGGTGTACGGTACAAACC\n}',
       skip: (facts) => facts.recombinaseSeq,
+    },
+    {
+      field: 'hammerhead',
+      where: 'un bloque `hammerhead`, `hammerhead_ribozyme`, `ribozyme_hammerhead` o `hhr` con `sequence:` / `rna:` / `ribozyme:` / `substrate:` / `cleavage:` / `stem1:`.',
+      literal: 'hammerhead hCov {\n  sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC"\n  cleavage: GUC\n}',
+      skip: (facts) => facts.hammerheadSeq,
     },
     {
       field: 'inducer',
