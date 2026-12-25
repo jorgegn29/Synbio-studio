@@ -49,10 +49,13 @@
      derivados). Si no se puede delimitar, no se avisa. Ese 21-mer
      no se exige como única secuencia válida.
    - W-TOE-TRIGGER: si hay interruptor y disparador, el disparador
-     no es complementario inverso del extremo 5' del interruptor en
-     la ventana del toehold más la invasión del tallo que se pueda
-     alinear. Se informan desajustes. Si falta el disparador, no se
-     inventa el aviso.
+     no contiene el complementario inverso de la región sensora 5'
+     (toehold a + tallo b). La ventana no pasa de esa región: 12+18
+     = 30 nt canónicos, o la longitud de toehold declarada + 18 nt.
+     Un líder T7 GGG u otros flancos no alargan la ventana. Se
+     informan desajustes. Si el disparador es más corto que la
+     longitud de toehold declarada, se avisa. Si falta el
+     disparador, no se inventa el aviso.
    - W-TOE-LEN: si la longitud del toehold está declarada y no es
      12 nt, se avisa citando el diseño canónico, sin afirmar que
      otra longitud sea imposible. Si no está declarada, no se
@@ -83,6 +86,7 @@
   const LIMIT = 'Heurística local: no calcula energía libre, no predice ON/OFF, no diseña la secuencia y no modela la cinética de desplazamiento de hebra. Sin red. No reescribe la secuencia.';
   const LINKER_21 = 'AACCUGGCGGCAGCGCAAAAG';
   const CANON_TOEHOLD = 12;
+  const CANON_STEM = 18;
   const CANON_LINKER = 21;
 
   const CITE = {
@@ -382,14 +386,17 @@
     const sw = String(switchRna || '');
     const trg = String(triggerRna || '');
     if (!sw || !trg) return { ok: true, mismatches: [], window: 0 };
-    let window = Math.min(sw.length, trg.length);
-    if (toeholdLen && toeholdLen > 0) {
-      window = Math.min(sw.length, Math.max(toeholdLen, Math.min(trg.length, sw.length)));
-      if (trg.length < toeholdLen) window = Math.min(sw.length, trg.length);
-    }
+    const declaredToehold = toeholdLen && toeholdLen > 0 ? toeholdLen : 0;
+    const sensorToehold = declaredToehold || CANON_TOEHOLD;
+    const sensorMax = Math.min(sw.length, sensorToehold + CANON_STEM);
+    const window = Math.min(sensorMax, trg.length);
     const prefix = sw.slice(0, window);
     const expect = reverseComplement(prefix);
     const mismatches = [];
+    if (declaredToehold && trg.length < declaredToehold) {
+      mismatches.push({ position: trg.length + 1, trigger: '-', expected: 'ventana incompleta' });
+      return { ok: false, mismatches: mismatches, window: window, expected: expect };
+    }
     const direct = trg.slice(0, window);
     for (let i = 0; i < window; i += 1) {
       if (direct.charAt(i) !== expect.charAt(i)) {
@@ -401,20 +408,12 @@
       }
     }
     if (!mismatches.length && trg.length >= window) {
-      if (toeholdLen && trg.length < toeholdLen) {
-        return {
-          ok: false,
-          mismatches: [{ position: trg.length + 1, trigger: '-', expected: expect.charAt(trg.length) || '?' }],
-          window: window,
-          expected: expect,
-        };
-      }
       return { ok: true, mismatches: [], window: window, expected: expect };
     }
-    const embedded = findWindow(trg, expect);
-    if (embedded >= 0) return { ok: true, mismatches: [], window: window, expected: expect };
-    if (toeholdLen && trg.length < toeholdLen) {
-      mismatches.push({ position: trg.length + 1, trigger: '-', expected: 'ventana incompleta' });
+    const sensorExpect = reverseComplement(sw.slice(0, sensorMax));
+    const embedded = findWindow(trg, sensorExpect);
+    if (embedded >= 0 && trg.length >= sensorMax) {
+      return { ok: true, mismatches: [], window: sensorMax, expected: sensorExpect };
     }
     return { ok: false, mismatches: mismatches, window: window, expected: expect };
   }
@@ -662,6 +661,8 @@
     LIMIT: LIMIT,
     GREEN: GREEN,
     LINKER_21: LINKER_21,
+    CANON_TOEHOLD: CANON_TOEHOLD,
+    CANON_STEM: CANON_STEM,
     SD_MOTIFS: SD_MOTIFS,
   };
 });

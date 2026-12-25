@@ -314,3 +314,53 @@ test('a verified 21 nt linker inside the switch can be delimited for in-frame st
   const silent = 'toehold {\n  switch: "' + undelimitableMutant + '"\n}\n';
   assert.equal(codes(silent).includes('W-TOE-STOP'), false);
 });
+
+test('a cognate trigger with a T7 GGG leader does not emit a false W-TOE-TRIGGER', () => {
+  const text = [
+    'toehold_switch {',
+    '  switch: "' + SWITCH + '"',
+    '  trigger: "GGG' + TRIGGER + '"',
+    '  toehold: 12',
+    '}',
+  ].join('\n');
+  assert.equal(TRIGGER.length, 30);
+  assert.equal(codes(text).includes('W-TOE-TRIGGER'), false, messages(text));
+});
+
+test('a cognate trigger embedded in a long target RNA does not emit a false W-TOE-TRIGGER', () => {
+  const longTarget = 'AUGCAUGCAUGCAUGC' + TRIGGER + 'GCUAGCUAGCUAGCUAGCUAGCUAGCUAGCUA';
+  assert.equal(longTarget.length >= 60 && longTarget.length <= 100, true);
+  const text = [
+    'toehold {',
+    '  switch: "' + SWITCH + '"',
+    '  trigger: "' + longTarget + '"',
+    '}',
+  ].join('\n');
+  assert.equal(codes(text).includes('W-TOE-TRIGGER'), false, messages(text));
+});
+
+test('a long RNA without the cognate complement still emits W-TOE-TRIGGER', () => {
+  const decoy = 'AUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGCAUGC';
+  assert.equal(decoy.length >= 60, true);
+  assert.equal(decoy.indexOf(TRIGGER) < 0, true);
+  const text = 'toehold_switch {\n  switch: "' + SWITCH + '"\n  trigger: "' + decoy + '"\n  toehold: 12\n}\n';
+  assert.equal(codes(text).includes('W-TOE-TRIGGER'), true);
+});
+
+test('a declared toehold of 15 nt uses a 33 nt sensor window and still accepts flanking bases', () => {
+  const sensor33 = reverseComplement(SWITCH.slice(0, 33));
+  assert.equal(sensor33.length, 33);
+  const flanked = 'GGG' + sensor33 + 'AAAA';
+  const ok = [
+    'toehold_switch {',
+    '  switch: "' + SWITCH + '"',
+    '  trigger: "' + flanked + '"',
+    '  toehold: 15',
+    '}',
+  ].join('\n');
+  assert.equal(codes(ok).includes('W-TOE-TRIGGER'), false, messages(ok));
+  assert.equal(codes(ok).includes('W-TOE-LEN'), true);
+
+  const short = 'toehold {\n  switch: "' + SWITCH + '"\n  trigger: "' + TRIGGER.slice(0, 8) + '"\n  toehold: 12\n}\n';
+  assert.equal(codes(short).includes('W-TOE-TRIGGER'), true);
+});
