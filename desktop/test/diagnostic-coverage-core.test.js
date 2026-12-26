@@ -137,6 +137,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  integrase rCov { enzyme: Bxb1 operation: integration attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT attP: GGTTTGTCTGGTCAACCACCGCGGTCTCAGTGGTGTACGGTACAAACC }',
     '  hammerhead hCov { sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC" cleavage: GUC }',
     '  pegrna pCov { spacer: "GGCCCAGACTGAGCACGTGA" pbs: "CGTGCTCAGTCTG" rtt: "ACGTACATCA" target: "GGCCCAGACTGAGCACGTGATGGACGTACGTA" edit: "TGT" }',
+    '  cbe beCov { editor: BE4max spacer: "TTTATTCGTGGATTTATTTA" position: 7 cas: SpCas9 pam: NGG }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -480,6 +481,33 @@ test('prime-editing pegRNA coverage matches the engine for a declared block and 
   });
 });
 
+test('base-editor window coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'cbe { editor: BE4max spacer: "TTTATTCGTGGATTTATTTA" position: 7 cas: SpCas9 pam: NGG }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const generic = 'sgrna { spacer: "TTTATTCGTGGATTTATTTA" }\n';
+  const commented = '// cbe { editor: BE4max spacer: "TTTATTCGTGGATTTATTTA" position: 7 }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-BE'), true);
+  assert.equal(row(core.evaluate(block), 'BaseEditorWindow').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'BaseEditorWindow').rule, 51);
+
+  [silent, generic, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'BaseEditorWindow'), [], text);
+    assert.equal(row(core.evaluate(text), 'BaseEditorWindow').status, core.MISSING, text);
+  });
+});
+
+test('a base-editor catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\ncbe { spacer: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nabe { spacer: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'BaseEditorWindow');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
 test('a prime-editing pegRNA catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
   const emptyRef = 'sequence empty_ref = "   "\npegrna { pbs: empty_ref }\n';
   const sepRef = 'sequence sep_ref = " + , | "\nprime_edit { rtt: sep_ref }\n';
@@ -679,6 +707,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  integrase rCov { enzyme: Bxb1 operation: integration attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT attP: GGTTTGTCTGGTCAACCACCGCGGTCTCAGTGGTGTACGGTACAAACC }',
     '  hammerhead hCov { sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC" cleavage: GUC }',
     '  pegrna pCov { spacer: "GGCCCAGACTGAGCACGTGA" pbs: "CGTGCTCAGTCTG" rtt: "ACGTACATCA" target: "GGCCCAGACTGAGCACGTGATGGACGTACGTA" edit: "TGT" }',
+    '  cbe beCov { editor: BE4max spacer: "TTTATTCGTGGATTTATTTA" position: 7 cas: SpCas9 pam: NGG }',
     '  synbio.lock',
     '}',
   ].join('\n');

@@ -2138,6 +2138,27 @@
       && /(?:pbs|primer_binding_site|rtt|rt_template|edit|target|spacer|nicking_sgrna|system)\s*[:=]/i.test(text);
   }
 
+  function baseEditorWindowCore() {
+    if (typeof SynBioBaseEditorWindow !== 'undefined' && SynBioBaseEditorWindow.hasDeclaredBaseEditor) {
+      return SynBioBaseEditorWindow;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioBaseEditorWindow && globalThis.SynBioBaseEditorWindow.hasDeclaredBaseEditor) {
+      return globalThis.SynBioBaseEditorWindow;
+    }
+    try {
+      const mod = require('./base-editor-window-core');
+      if (mod && mod.hasDeclaredBaseEditor) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  function baseEditorSeqOf(text) {
+    const core = baseEditorWindowCore();
+    if (core) return core.hasDeclaredBaseEditor(text);
+    return /^\s*(?:base_editing|base_editor|cbe|abe)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text)
+      && /(?:spacer|protospacer|guide|sequence|editor|variant|window|editing_window|position|target_pos|edit|pam|cas)\s*[:=]/i.test(text);
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -2300,6 +2321,7 @@
     const recombinaseSeq = recombinaseSeqOf(text);
     const hammerheadSeq = hammerheadSeqOf(text);
     const pegRnaSeq = pegRnaSeqOf(text);
+    const baseEditorSeq = baseEditorSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -2368,6 +2390,7 @@
       recombinaseSeq,
       hammerheadSeq,
       pegRnaSeq,
+      baseEditorSeq,
       promoters,
       genes,
       rbs,
@@ -2848,6 +2871,14 @@
         reason: 'La auditoría del pegRNA de prime editing no corre sin ese bloque y un PBS, una RTT, una edición, una diana, un espaciador o un nick con contenido.',
       }));
 
+    rows.push(facts.baseEditorSeq
+      ? entry('BaseEditorWindow', 51, EXECUTED, 0, { reason: 'Hay un bloque base_editor, base_editing, cbe o abe con un protospacer, un editor, una ventana, una posición, una edición, un PAM o una Cas.' })
+      : entry('BaseEditorWindow', 51, MISSING, LOW, {
+        missingField: 'base_editor',
+        where: 'un bloque `base_editor`, `base_editing`, `cbe` o `abe` con `spacer:` / `protospacer:` / `editor:` / `window:` / `position:` / `edit:` / `pam:` / `cas:`.',
+        reason: 'La auditoría de la ventana de un editor de bases no corre sin ese bloque y un protospacer, un editor, una ventana, una posición, una edición, un PAM o una Cas con contenido.',
+      }));
+
     return rows;
   }
 
@@ -3143,6 +3174,12 @@
       where: 'un bloque `pegrna`, `prime_editing`, `prime_edit` o `pegRNA` con `pbs:` / `rtt:` / `edit:` / `target:` / `spacer:`.',
       literal: 'pegrna pCov {\n  spacer: "GGCCCAGACTGAGCACGTGA"\n  pbs: "CGTGCTCAGTCTG"\n  rtt: "ACGTACATCA"\n  target: "GGCCCAGACTGAGCACGTGATGGACGTACGTA"\n  edit: "TGT"\n}',
       skip: (facts) => facts.pegRnaSeq,
+    },
+    {
+      field: 'base_editor',
+      where: 'un bloque `base_editor`, `base_editing`, `cbe` o `abe` con `spacer:` / `editor:` / `window:` / `position:` / `edit:` / `pam:` / `cas:`.',
+      literal: 'cbe beCov {\n  editor: BE4max\n  spacer: "TTTATTCGTGGATTTATTTA"\n  position: 7\n  cas: SpCas9\n  pam: NGG\n}',
+      skip: (facts) => facts.baseEditorSeq,
     },
     {
       field: 'inducer',

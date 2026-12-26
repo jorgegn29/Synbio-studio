@@ -234,7 +234,18 @@
       prime_editing, prime_edit or pegRNA block with real content. Not
       rule 30 (CrisprGuide spacer geometry). No efficiency calculation
       and no genomic off-target prediction. No sequence rewrite.
-   51 Diagnostic coverage (W-COV / I-COV): an inventory of the sources
+   51 Base-editor window (W-BE-* / I-BE): local audit of a declared
+      CBE or ABE editing window. Counts protospacer position 1 as the
+      PAM-distal 5' end. Checks whether the declared target base sits
+      inside the window described for the declared editor, bystander
+      C (CBE) or A (ABE) bases inside that window, the GC context of
+      a CBE target when the 5' neighbour is declared, a declared PAM
+      against a declared Cas variant, and invalid letters. Opens only
+      on a base_editor, base_editing, cbe or abe block with real
+      content. Not rule 30 (CrisprGuide spacer geometry) and not rule
+      50 (PrimeEditingPegRna). No efficiency calculation and no
+      genomic off-target prediction. No sequence rewrite.
+   52 Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
       W-COV is below 0.8, or when a silence still has high false-green
@@ -2011,8 +2022,55 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function baseEditorWindowCore() {
+    if (typeof require === 'function') {
+      try { return require('./base-editor-window-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioBaseEditorWindow !== 'undefined') return SynBioBaseEditorWindow;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioBaseEditorWindow) return globalThis.SynBioBaseEditorWindow;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 51 — Coverage of the other sources. Reports what was not
+     RULE 51 — Base-editor window. Local audit of the editing window
+     of a declared CBE or ABE. Opens only on a base_editor,
+     base_editing, cbe or abe block. Not rule 30 (CrisprGuide spacer
+     geometry) and not rule 50 (PrimeEditingPegRna). No efficiency
+     calculation and no genomic off-target prediction.
+     No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagBaseEditorWindow(code) {
+    const core = baseEditorWindowCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented base-editor block must stay silent.
+    if (!core || !core.hasDeclaredBaseEditor(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-BE: ${error.message}`,
+        source: 'BaseEditorWindow',
+        code: 'I-BE',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'BaseEditorWindow',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 52 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -3291,7 +3349,10 @@ const BioDiagnostics = (function () {
     // Rule 50: prime-editing pegRNA. Silent unless a pegrna, prime_editing, prime_edit, or pegRNA block is opened.
     markers.push(...diagPrimeEditingPegRna(code));
 
-    // Rule 51: coverage of the rules above. Does not change their markers.
+    // Rule 51: base-editor window. Silent unless a base_editor, base_editing, cbe, or abe block is opened.
+    markers.push(...diagBaseEditorWindow(code));
+
+    // Rule 52: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences
