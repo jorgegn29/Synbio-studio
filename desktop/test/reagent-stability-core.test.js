@@ -789,7 +789,7 @@ test('diagnostics rule 26 publishes the expiry and stays silent without a reagen
   const row = quiet.inventory.find((item) => item.source === 'ReagentStability');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 26);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 43 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 44 calladas.');
   const declared = coverage.evaluate('circuit Named {\n  reagents {\n  }\n}');
   assert.equal(declared.inventory.find((item) => item.source === 'ReagentStability').status, coverage.EXECUTED);
 

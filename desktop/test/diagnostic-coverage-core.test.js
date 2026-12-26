@@ -136,6 +136,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  toehold_switch tCov { switch: "GGGAAACCCUUUAACCUUGGCCAACCUUGGAGGAGGAUGCCAAGGUUGG" toehold: 12 }',
     '  integrase rCov { enzyme: Bxb1 operation: integration attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT attP: GGTTTGTCTGGTCAACCACCGCGGTCTCAGTGGTGTACGGTACAAACC }',
     '  hammerhead hCov { sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC" cleavage: GUC }',
+    '  pegrna pCov { spacer: "GGCCCAGACTGAGCACGTGA" pbs: "CGTGCTCAGTCTG" rtt: "ACGTACATCA" target: "GGCCCAGACTGAGCACGTGATGGACGTACGTA" edit: "TGT" }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -462,6 +463,33 @@ test('hammerhead-ribozyme coverage matches the engine for a declared block and s
   });
 });
 
+test('prime-editing pegRNA coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'pegrna { spacer: "GGCCCAGACTGAGCACGTGA" pbs: "CGTGCTCAGTCTG" rtt: "ACGTACATCA" target: "GGCCCAGACTGAGCACGTGATGGACGTACGTA" edit: "TGT" }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const generic = 'sgrna { spacer: "GGCCCAGACTGAGCACGTGA" }\n';
+  const commented = '// pegrna { pbs: "CGTGCTCAGTCTG" rtt: "ACGTACATCA" }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-PEG'), true);
+  assert.equal(row(core.evaluate(block), 'PrimeEditingPegRna').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'PrimeEditingPegRna').rule, 50);
+
+  [silent, generic, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'PrimeEditingPegRna'), [], text);
+    assert.equal(row(core.evaluate(text), 'PrimeEditingPegRna').status, core.MISSING, text);
+  });
+});
+
+test('a prime-editing pegRNA catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\npegrna { pbs: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nprime_edit { rtt: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'PrimeEditingPegRna');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
 test('a hammerhead-ribozyme catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
   const emptyRef = 'sequence empty_ref = "   "\nhammerhead { sequence: empty_ref }\n';
   const sepRef = 'sequence sep_ref = " + , | "\nhhr { rna: sep_ref }\n';
@@ -650,6 +678,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  toehold_switch tCov { switch: "GGGAAACCCUUUAACCUUGGCCAACCUUGGAGGAGGAUGCCAAGGUUGG" toehold: 12 }',
     '  integrase rCov { enzyme: Bxb1 operation: integration attB: GGCTTGTCGACGACGGCGGTCTCCGTCGTCAGGATCAT attP: GGTTTGTCTGGTCAACCACCGCGGTCTCAGTGGTGTACGGTACAAACC }',
     '  hammerhead hCov { sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC" cleavage: GUC }',
+    '  pegrna pCov { spacer: "GGCCCAGACTGAGCACGTGA" pbs: "CGTGCTCAGTCTG" rtt: "ACGTACATCA" target: "GGCCCAGACTGAGCACGTGATGGACGTACGTA" edit: "TGT" }',
     '  synbio.lock',
     '}',
   ].join('\n');

@@ -430,6 +430,6 @@ test('examples and parts.json stay silent, and the module does not fetch', () =>
   const row = quiet.inventory.find((item) => item.source === 'HomologyArm');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 35);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 43 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 44 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'HomologyArm'), false);
 });

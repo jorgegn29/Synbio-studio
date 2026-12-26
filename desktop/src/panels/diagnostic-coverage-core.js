@@ -2117,6 +2117,27 @@
       && /(?:sequence|rna|ribozyme|substrate|target|cleavage|cleavage_site|stem1|stem2|stem3)\s*[:=]/i.test(text);
   }
 
+  function primeEditingPegRnaCore() {
+    if (typeof SynBioPrimeEditingPegRna !== 'undefined' && SynBioPrimeEditingPegRna.hasDeclaredPegRna) {
+      return SynBioPrimeEditingPegRna;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioPrimeEditingPegRna && globalThis.SynBioPrimeEditingPegRna.hasDeclaredPegRna) {
+      return globalThis.SynBioPrimeEditingPegRna;
+    }
+    try {
+      const mod = require('./prime-editing-pegrna-core');
+      if (mod && mod.hasDeclaredPegRna) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  function pegRnaSeqOf(text) {
+    const core = primeEditingPegRnaCore();
+    if (core) return core.hasDeclaredPegRna(text);
+    return /^\s*(?:prime_editing|prime_edit|pegrna)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text)
+      && /(?:pbs|primer_binding_site|rtt|rt_template|edit|target|spacer|nicking_sgrna|system)\s*[:=]/i.test(text);
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -2278,6 +2299,7 @@
     const toeholdSeq = toeholdSeqOf(text);
     const recombinaseSeq = recombinaseSeqOf(text);
     const hammerheadSeq = hammerheadSeqOf(text);
+    const pegRnaSeq = pegRnaSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -2345,6 +2367,7 @@
       toeholdSeq,
       recombinaseSeq,
       hammerheadSeq,
+      pegRnaSeq,
       promoters,
       genes,
       rbs,
@@ -2817,6 +2840,14 @@
         reason: 'La auditoría de ribozimas hammerhead no corre sin ese bloque y una secuencia, un sustrato, un sitio de corte o un tallo con contenido.',
       }));
 
+    rows.push(facts.pegRnaSeq
+      ? entry('PrimeEditingPegRna', 50, EXECUTED, 0, { reason: 'Hay un bloque pegrna, prime_editing, prime_edit o pegRNA con un PBS, una RTT, una edición, una diana, un espaciador o un nick.' })
+      : entry('PrimeEditingPegRna', 50, MISSING, LOW, {
+        missingField: 'pegrna',
+        where: 'un bloque `pegrna`, `prime_editing`, `prime_edit` o `pegRNA` con `pbs:` / `rtt:` / `rt_template:` / `edit:` / `target:` / `spacer:` / `nicking_sgrna:` / `system:`.',
+        reason: 'La auditoría del pegRNA de prime editing no corre sin ese bloque y un PBS, una RTT, una edición, una diana, un espaciador o un nick con contenido.',
+      }));
+
     return rows;
   }
 
@@ -3106,6 +3137,12 @@
       where: 'un bloque `hammerhead`, `hammerhead_ribozyme`, `ribozyme_hammerhead` o `hhr` con `sequence:` / `rna:` / `ribozyme:` / `substrate:` / `cleavage:` / `stem1:`.',
       literal: 'hammerhead hCov {\n  sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC"\n  cleavage: GUC\n}',
       skip: (facts) => facts.hammerheadSeq,
+    },
+    {
+      field: 'pegrna',
+      where: 'un bloque `pegrna`, `prime_editing`, `prime_edit` o `pegRNA` con `pbs:` / `rtt:` / `edit:` / `target:` / `spacer:`.',
+      literal: 'pegrna pCov {\n  spacer: "GGCCCAGACTGAGCACGTGA"\n  pbs: "CGTGCTCAGTCTG"\n  rtt: "ACGTACATCA"\n  target: "GGCCCAGACTGAGCACGTGATGGACGTACGTA"\n  edit: "TGT"\n}',
+      skip: (facts) => facts.pegRnaSeq,
     },
     {
       field: 'inducer',
