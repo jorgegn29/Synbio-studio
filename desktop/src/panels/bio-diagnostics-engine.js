@@ -225,7 +225,16 @@
       (toehold switches), not rule 19 (terminators), and not the
       folding of rna-structure-engine.js. No free-energy calculation
       and no cleavage-rate prediction. No sequence rewrite.
-   ㊿ Diagnostic coverage (W-COV / I-COV): an inventory of the sources
+   ㊿ Prime-editing pegRNA (W-PEG-* / I-PEG): local audit of a declared
+      pegRNA. Checks PBS and RTT lengths against the windows Anzalone
+      2019 tested or recommended, PBS complementarity to the declared
+      binding site or the nick-proximal target, whether the RTT contains
+      the declared edit, whether an edit leaves an NGG PAM recleavable,
+      a declared PE3 nick, and invalid letters. Opens only on a pegrna,
+      prime_editing, prime_edit or pegRNA block with real content. Not
+      rule 30 (CrisprGuide spacer geometry). No efficiency calculation
+      and no genomic off-target prediction. No sequence rewrite.
+   51 Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
       W-COV is below 0.8, or when a silence still has high false-green
@@ -1955,8 +1964,55 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function primeEditingPegRnaCore() {
+    if (typeof require === 'function') {
+      try { return require('./prime-editing-pegrna-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioPrimeEditingPegRna !== 'undefined') return SynBioPrimeEditingPegRna;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioPrimeEditingPegRna) return globalThis.SynBioPrimeEditingPegRna;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 50 — Coverage of the other sources. Reports what was not
+     RULE 50 — Prime-editing pegRNA. Local audit of the PBS, the RTT,
+     the encoded edit and, when declared, the PE3 nicking guide.
+     Opens only on a pegrna, prime_editing, prime_edit or pegRNA
+     block. Not rule 30 (CrisprGuide spacer geometry). No efficiency
+     calculation and no genomic off-target prediction.
+     No sequence is rewritten.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagPrimeEditingPegRna(code) {
+    const core = primeEditingPegRnaCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented pegRNA block must stay silent.
+    if (!core || !core.hasDeclaredPegRna(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-PEG: ${error.message}`,
+        source: 'PrimeEditingPegRna',
+        code: 'I-PEG',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'PrimeEditingPegRna',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 51 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -3232,7 +3288,10 @@ const BioDiagnostics = (function () {
     // Rule 49: hammerhead ribozyme. Silent unless a hammerhead, hammerhead_ribozyme, ribozyme_hammerhead, or hhr block is opened.
     markers.push(...diagHammerheadRibozyme(code));
 
-    // Rule 50: coverage of the rules above. Does not change their markers.
+    // Rule 50: prime-editing pegRNA. Silent unless a pegrna, prime_editing, prime_edit, or pegRNA block is opened.
+    markers.push(...diagPrimeEditingPegRna(code));
+
+    // Rule 51: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences

@@ -204,7 +204,7 @@ test('coverage stays aligned with the engine and the source file declares the li
   const row = quiet.inventory.find((item) => item.source === 'HammerheadRibozyme');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 49);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 43 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 44 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'HammerheadRibozyme'), false);
 
   const samples = [
