@@ -75,6 +75,9 @@
      Cas12a/Cpf1: TTN en 5' (Zetsche 2015, FnCpf1). Si falta el
      PAM o la Cas, no se inventa el aviso.
    - W-BE-CHARS: carácter fuera de A/C/G/U/T.
+   - W-BE-POS: `position:` declarado que no es un entero
+     positivo. `0`, un negativo o un decimal no se leen como
+     otra posición.
    - I-BE: resumen cuando no hay avisos.
 
    Literatura:
@@ -101,7 +104,7 @@
 
    Diagnósticos (source BaseEditorWindow):
    - W-BE-WINDOW, W-BE-TARGET, W-BE-BYSTANDER, W-BE-CONTEXT,
-     W-BE-PAM, W-BE-CHARS
+     W-BE-PAM, W-BE-CHARS, W-BE-POS
    - I-BE: resumen cuando no hay avisos.
 
    Límites: no calcula eficiencia, no predice off-targets
@@ -435,17 +438,30 @@
     const bits = [];
     if (design.kind === 'cbe' || design.kind === 'abe') bits.push(design.kind);
     if (design.editor) bits.push(design.editor.text);
-    if (design.edit) bits.push(design.edit.text);
     return bits.join(' ').toUpperCase().replace(/[^A-Z0-9.]+/g, ' ');
+  }
+
+  function editChemistry(raw) {
+    const text = String(raw || '');
+    const cbe = /C\s*(?:→|->|>)\s*T/i.test(text)
+      || /C\s+to\s+T/i.test(text)
+      || /C_to_T/i.test(text);
+    const abe = /A\s*(?:→|->|>)\s*G/i.test(text)
+      || /A\s+to\s+G/i.test(text)
+      || /A_to_G/i.test(text);
+    if (cbe && !abe) return 'cbe';
+    if (abe && !cbe) return 'abe';
+    return '';
   }
 
   function classifyEditor(design) {
     const token = editorToken(design);
+    const chemistry = design.edit ? editChemistry(design.edit.text) : '';
     const cbeHit = /\b(CBE|BE[1234]|BE4MAX|ANCBE4MAX|APOBEC|CYTIDINE|CITIDINA)\b/.test(token)
-      || /C\s*TO\s*T|C\s*>\s*T/.test(token)
+      || chemistry === 'cbe'
       || design.kind === 'cbe';
     const abeHit = /\b(ABE|ABEMAX|ABE7\.10|ABE7\.9|ABE7\.8|ABE6\.3|TADA|ADENINE|ADENINA)\b/.test(token)
-      || /A\s*TO\s*G|A\s*>\s*G/.test(token)
+      || chemistry === 'abe'
       || design.kind === 'abe';
     if (cbeHit && !abeHit) return 'cbe';
     if (abeHit && !cbeHit) return 'abe';
@@ -511,11 +527,18 @@
     return literatureWindow(design);
   }
 
-  function parsePosition(design, spacer) {
-    if (design.position) {
-      const n = parseInt(String(design.position.text || '').replace(/[^\d]/g, ''), 10);
-      if (isFinite(n) && n >= 1) return n;
+  function declaredPosition(design) {
+    if (!design.position) return { present: false, value: 0, invalid: false, raw: '' };
+    const raw = String(design.position.text || '').trim();
+    if (/^[1-9]\d*$/.test(raw)) {
+      return { present: true, value: parseInt(raw, 10), invalid: false, raw: raw };
     }
+    return { present: true, value: 0, invalid: true, raw: raw };
+  }
+
+  function parsePosition(design, spacer) {
+    const declared = declaredPosition(design);
+    if (declared.present) return declared.invalid ? 0 : declared.value;
     const edit = design.edit ? String(design.edit.text || '') : '';
     const marked = /[CAUT](\d{1,2})/i.exec(edit);
     if (marked) return parseInt(marked[1], 10);
@@ -576,8 +599,21 @@
     const spacer = design.spacer ? lettersOnly(design.spacer.dna) : '';
     const klass = classifyEditor(design);
     const win = windowOf(design);
+    const declaredPos = declaredPosition(design);
     const pos = parsePosition(design, spacer);
     const base = editableBase(klass);
+
+    if (declaredPos.invalid) {
+      out.push(diagnostic(
+        'W-BE-POS',
+        'warning',
+        'W-BE-POS: la posición declarada del ' + where + ' («' + declaredPos.raw
+          + '») no es un entero positivo. Un valor ≤ 0, un signo o un decimal no se leen como otra posición. '
+          + NUMBERING + ' ' + LIMIT,
+        line,
+        { position: declaredPos.raw },
+      ));
+    }
 
     const charSources = [];
     ['spacer', 'target'].forEach(function (key) {

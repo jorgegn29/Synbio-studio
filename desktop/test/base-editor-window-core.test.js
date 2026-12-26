@@ -253,6 +253,53 @@ test('the opening block names all execute', () => {
   });
 });
 
+test('edit arrows classify CBE and ABE without an editor field', () => {
+  const cbeSpacer = 'TTTTTTCTTTTTTTTTTTTT';
+  ['C→T', 'C->T', 'C>T', 'C to T'].forEach((edit) => {
+    ['base_editor', 'base_editing'].forEach((kind) => {
+      const text = kind + ' x {\n  edit: "' + edit + '"\n  spacer: "' + cbeSpacer + '"\n  position: 2\n}\n';
+      const found = codes(text);
+      assert.equal(found.includes('I-BE'), false, edit + ' ' + kind + ' ' + messages(text));
+      assert.equal(found.includes('W-BE-WINDOW'), true, edit + ' ' + kind + ' ' + messages(text));
+      assert.equal(found.includes('W-BE-TARGET'), true, edit + ' ' + kind + ' ' + messages(text));
+    });
+  });
+
+  const abeSpacer = 'GGGGGGGAGGGGGGGGGGGG';
+  ['A→G', 'A->G', 'A>G', 'A to G'].forEach((edit) => {
+    ['base_editor', 'base_editing'].forEach((kind) => {
+      const text = kind + ' y {\n  edit: "' + edit + '"\n  spacer: "' + abeSpacer + '"\n  position: 2\n}\n';
+      const found = codes(text);
+      assert.equal(found.includes('I-BE'), false, edit + ' ' + kind + ' ' + messages(text));
+      assert.equal(found.includes('W-BE-WINDOW'), true, edit + ' ' + kind + ' ' + messages(text));
+      assert.equal(found.includes('W-BE-TARGET'), true, edit + ' ' + kind + ' ' + messages(text));
+    });
+  });
+
+  const bystander = 'base_editor z {\n  edit: "C→T"\n  spacer: "TTTCTTCGTGGATTTATTTA"\n  position: 7\n}\n';
+  assert.equal(codes(bystander).includes('W-BE-BYSTANDER'), true, messages(bystander));
+  assert.equal(codes(bystander).includes('I-BE'), false, messages(bystander));
+
+  const gc = 'base_editing g {\n  edit: "C->T"\n  spacer: "TTTATGCGTCGATTTATTTA"\n  position: 7\n}\n';
+  assert.equal(codes(gc).includes('W-BE-CONTEXT'), true, messages(gc));
+  assert.equal(codes(gc).includes('I-BE'), false, messages(gc));
+});
+
+test('position must be a positive integer and invalid values warn instead of being rewritten', () => {
+  ['-7', '0', '7.0'].forEach((raw) => {
+    const text = CLEAN.replace('position: 7', 'position: ' + raw);
+    const found = codes(text);
+    assert.equal(found.includes('W-BE-POS'), true, raw + ' ' + messages(text));
+    assert.equal(found.includes('I-BE'), false, raw + ' ' + messages(text));
+    assert.match(messages(text), /entero positivo/);
+    assert.equal(found.includes('W-BE-WINDOW'), false, raw + ' ' + messages(text));
+  });
+
+  const ok = CLEAN.replace('position: 7', 'position: 7');
+  assert.equal(codes(ok).includes('W-BE-POS'), false, messages(ok));
+  assert.equal(codes(ok).includes('I-BE'), true, messages(ok));
+});
+
 test('rule 30 and rule 50 still ignore a base-editor block', () => {
   const diag = require('../src/panels/bio-diagnostics-engine.js');
   assert.equal(diag.runDiagnostics(CLEAN).some((item) => item.source === 'CrisprGuide'), false);
