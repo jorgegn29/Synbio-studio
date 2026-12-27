@@ -525,6 +525,160 @@ test('keeps two diagnostics records when the same text produces different marker
   assert.equal(second.store.records.length, 2);
 });
 
+function fillCap(store, startSeed) {
+  let next = store;
+  for (let i = 0; i < core.RECORD_CAP; i++) {
+    next = core.recordSimulation(next, simPayload({
+      config: { ...sim.config(), seed: startSeed + i },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 12, 0, i)).toISOString(),
+    })).store;
+  }
+  return next;
+}
+
+test('an older-timestamped new record survives the record cap', () => {
+  const storage = memoryStorage();
+  const filled = fillCap(core.emptyStore(), 100);
+  core.save(storage, filled);
+  const persisted = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 7 },
+    recordedAt: '2020-01-01T00:00:00.000Z',
+  }));
+  assert.equal(persisted.saved, true);
+  const loaded = core.load(storage);
+  assert.equal(loaded.store.records.some((row) => row.id === persisted.record.id), true);
+  assert.equal(loaded.store.records.length, core.RECORD_CAP);
+});
+
+test('an older-timestamped new record survives quota eviction', () => {
+  const probe = memoryStorage();
+  core.persistSimulation(probe, simPayload({ config: { ...sim.config(), seed: 3 } }));
+  const one = probe.dump()[core.STORAGE_KEY].length;
+  const storage = quotaStorage(one * 3 + 40);
+  core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 11 },
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  }));
+  core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 12 },
+    recordedAt: '2026-12-27T13:00:00.000Z',
+  }));
+  const persisted = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 13 },
+    recordedAt: '2020-01-01T00:00:00.000Z',
+  }));
+  assert.equal(persisted.saved, true);
+  assert.equal(core.load(storage).store.records.some((row) => row.id === persisted.record.id), true);
+});
+
+test('a quota smaller than one record leaves the previous value intact and returns failure', () => {
+  const storage = quotaStorage(20);
+  const before = storage.getItem(core.STORAGE_KEY);
+  const persisted = core.persistSimulation(storage, simPayload());
+  assert.equal(persisted.saved, false);
+  assert.match(String(persisted.error), /intacta|no cabe|guardar/i);
+  assert.equal(storage.getItem(core.STORAGE_KEY), before);
+});
+
+test('evidence under tight quota keeps the new link and both records', () => {
+  const first = core.recordSimulation(core.emptyStore(), simPayload({ recordedAt: '2026-12-27T10:00:00.000Z' }));
+  const second = core.recordSimulation(first.store, simPayload({
+    config: { ...sim.config(), seed: 9 },
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }));
+  const packed = memoryStorage();
+  core.save(packed, second.store);
+  const base = packed.dump()[core.STORAGE_KEY].length;
+  const storage = quotaStorage(base + 400);
+  storage.setItem(core.STORAGE_KEY, packed.dump()[core.STORAGE_KEY]);
+  const declared = core.persistEvidence(storage, {
+    from: first.record.id,
+    to: second.record.id,
+    relation: 'supports',
+    declaredAt: '2026-12-27T12:00:00.000Z',
+  });
+  if (declared.saved) {
+    const loaded = core.load(storage);
+    assert.equal(loaded.store.evidence.some((link) => link.id === declared.link.id), true);
+    assert.equal(loaded.store.records.some((row) => row.id === first.record.id), true);
+    assert.equal(loaded.store.records.some((row) => row.id === second.record.id), true);
+  } else {
+    assert.equal(storage.getItem(core.STORAGE_KEY), packed.dump()[core.STORAGE_KEY]);
+  }
+});
+
+test('a duplicate under quota is not evicted by its own persist call', () => {
+  const storage = memoryStorage();
+  const first = core.persistSimulation(storage, simPayload());
+  const raw = storage.getItem(core.STORAGE_KEY);
+  const tight = quotaStorage(raw.length);
+  tight.setItem(core.STORAGE_KEY, raw);
+  const again = core.persistSimulation(tight, simPayload({ recordedAt: '2026-12-27T15:00:00.000Z' }));
+  assert.equal(again.duplicate, true);
+  assert.equal(again.saved, true);
+  assert.equal(core.load(tight).store.records.some((row) => row.id === first.record.id), true);
+});
+
+test('finished simulation does not attach diagnostics that cannot be saved under quota', () => {
+  const markers = Array.from({ length: 40 }, (_, i) => ({
+    code: `W-${i}`,
+    severity: 'warning',
+    message: `aviso ${i} ${'x'.repeat(80)}`,
+  }));
+  const diagStore = core.recordDiagnostics(core.emptyStore(), {
+    project: 'repressilator',
+    sourceText: 'circuit repressilator { gene: lacI }',
+    markers,
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const simStore = core.recordSimulation(core.emptyStore(), simPayload());
+  const diagSize = JSON.stringify(diagStore.store).length;
+  const simSize = JSON.stringify(simStore.store).length;
+  assert.ok(diagSize > simSize);
+  const storage = quotaStorage(Math.floor((diagSize + simSize) / 2));
+  const finished = core.recordFinishedSimulation(storage, {
+    ...simPayload({ source: 'repressilator · parámetros estimados por SimEngine a partir de partes' }),
+    derivedFromEditor: true,
+    editorSourceText: 'circuit repressilator { gene: lacI }',
+    editorFileName: 'repressilator.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics() { return markers; },
+  });
+  const loaded = core.load(storage);
+  if (finished.saved) {
+    const deps = finished.record.dependencies || [];
+    assert.equal(deps.every((dep) => dep.kind !== 'diagnostics-record' || loaded.store.records.some((row) => row.id === dep.ref)), true);
+  }
+  assert.equal(loaded.store.records.some((row) => row.tool === 'simulation-studio'), finished.saved);
+});
+
+test('corrupt and future-version storage are not silently overwritten', () => {
+  const corruptRaw = '{not json';
+  const corrupt = memoryStorage({ [core.STORAGE_KEY]: corruptRaw });
+  const recovered = core.persistSimulation(corrupt, simPayload());
+  assert.equal(recovered.saved, true);
+  assert.equal(corrupt.getItem(core.BACKUP_KEY), corruptRaw);
+  assert.equal(core.load(corrupt).corrupt, false);
+
+  const blocked = memoryStorage({
+    [core.STORAGE_KEY]: '{still broken',
+    [core.BACKUP_KEY]: '{older backup',
+  });
+  const refused = core.persistSimulation(blocked, simPayload());
+  assert.equal(refused.saved, false);
+  assert.equal(blocked.getItem(core.STORAGE_KEY), '{still broken');
+  assert.equal(blocked.getItem(core.BACKUP_KEY), '{older backup');
+
+  const futureRaw = JSON.stringify({ schema: core.SCHEMA, schemaVersion: 99, records: [], evidence: [] });
+  const future = memoryStorage({ [core.STORAGE_KEY]: futureRaw });
+  const futureSave = core.persistSimulation(future, simPayload());
+  assert.equal(futureSave.saved, false);
+  assert.equal(future.getItem(core.STORAGE_KEY), futureRaw);
+});
+
 test('does not compare runs of the same model across different projects', () => {
   const first = core.recordSimulation(core.emptyStore(), simPayload({ project: 'alpha' }));
   const second = core.recordSimulation(first.store, simPayload({

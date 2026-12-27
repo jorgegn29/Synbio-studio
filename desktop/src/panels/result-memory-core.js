@@ -20,6 +20,8 @@
   const VERSION = 1;
   const SCHEMA = 'synbio-result-memory';
   const STORAGE_KEY = 'synbio-result-memory';
+  const BACKUP_KEY = `${STORAGE_KEY}.corrupt`;
+  const NOTICE_KEY = `${STORAGE_KEY}.notice`;
   const RECORD_CAP = 200;
   const EVIDENCE_CAP = 400;
   const RELATIONS = ['supports', 'contradicts', 'contextualizes'];
@@ -208,16 +210,40 @@
     return next;
   }
 
-  function capRecords(store) {
+  function asIdSet(value) {
+    if (value instanceof Set) return value;
+    return new Set(Array.isArray(value) ? value.filter(Boolean) : []);
+  }
+
+  function capRecords(store, protectRecordIds, protectEvidenceIds) {
+    const protectRecords = asIdSet(protectRecordIds);
+    const protectEvidence = asIdSet(protectEvidenceIds);
     const next = cloneStore(store);
-    if (next.records.length <= RECORD_CAP) return next;
-    const ordered = next.records
-      .slice()
-      .sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
-    const evicted = new Set(ordered.slice(0, ordered.length - RECORD_CAP).map((record) => record.id));
-    next.records = ordered.slice(-RECORD_CAP);
-    next.evidence = next.evidence.slice(-EVIDENCE_CAP);
-    return pruneEvicted(next, evicted);
+    if (next.records.length > RECORD_CAP) {
+      const ordered = next.records
+        .slice()
+        .sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
+      const dropCount = ordered.length - RECORD_CAP;
+      const unprotected = ordered.filter((record) => !protectRecords.has(record.id));
+      if (unprotected.length < dropCount) {
+        next.capFailed = true;
+        return next;
+      }
+      const evicted = new Set(unprotected.slice(0, dropCount).map((record) => record.id));
+      next.records = ordered.filter((record) => !evicted.has(record.id));
+      pruneEvicted(next, evicted);
+    }
+    if (next.evidence.length > EVIDENCE_CAP) {
+      const dropCount = next.evidence.length - EVIDENCE_CAP;
+      const unprotected = next.evidence.filter((link) => !protectEvidence.has(link.id));
+      if (unprotected.length < dropCount) {
+        next.capFailed = true;
+        return next;
+      }
+      const drop = new Set(unprotected.slice(0, dropCount).map((link) => link.id));
+      next.evidence = next.evidence.filter((link) => !drop.has(link.id));
+    }
+    return next;
   }
 
   function cloneStore(store) {
@@ -258,7 +284,7 @@
       return { store: next, record: duplicate, duplicate: true };
     }
     next.records.push(record);
-    return { store: capRecords(next), record, duplicate: false };
+    return { store: capRecords(next, [record.id]), record, duplicate: false };
   }
 
   function simulationInput(input) {
@@ -658,11 +684,85 @@
     return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || /quota/i.test(message);
   }
 
-  function save(storage, store) {
-    if (!storage || typeof storage.setItem !== 'function') {
-      return { ok: false, error: 'storage-unavailable' };
+  function rememberNotice(storage, message) {
+    if (!storage || typeof storage.setItem !== 'function' || !message) return;
+    try { storage.setItem(NOTICE_KEY, String(message)); } catch (_) { /* notice is best-effort */ }
+  }
+
+  function readNotice(storage) {
+    if (!storage || typeof storage.getItem !== 'function') return '';
+    try { return String(storage.getItem(NOTICE_KEY) || ''); } catch (_) { return ''; }
+  }
+
+  function backupCorrupt(storage, raw) {
+    let existing = null;
+    try { existing = storage.getItem(BACKUP_KEY); } catch (error) {
+      return { ok: false, error: 'No se pudo leer la copia de la memoria corrupta. No se sobrescribió.' };
     }
-    let next = capRecords(store);
+    if (existing != null && existing !== '' && existing !== raw) {
+      return { ok: false, error: 'Ya existe una copia de seguridad distinta de la memoria corrupta. No se sobrescribió.' };
+    }
+    try {
+      storage.setItem(BACKUP_KEY, String(raw));
+      return { ok: true };
+    } catch (_) {
+      return { ok: false, error: 'No se pudo guardar la copia de la memoria corrupta. No se sobrescribió.' };
+    }
+  }
+
+  function prepareWrite(storage) {
+    if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
+      return { ok: false, error: 'storage-unavailable', store: emptyStore() };
+    }
+    let raw;
+    try { raw = storage.getItem(STORAGE_KEY); } catch (error) {
+      return { ok: false, error: error && error.message, store: emptyStore() };
+    }
+    if (raw == null || raw === '') return { ok: true, store: emptyStore(), raw, corrupt: false };
+    const loaded = parseStore(raw);
+    if (loaded.unsupportedVersion != null) {
+      return {
+        ok: false,
+        error: 'La memoria local usa una versión de esquema no admitida. No se sobrescribió.',
+        store: emptyStore(),
+        unsupportedVersion: loaded.unsupportedVersion,
+      };
+    }
+    if (loaded.corrupt) {
+      const backup = backupCorrupt(storage, raw);
+      if (!backup.ok) return { ...backup, store: emptyStore(), corrupt: true };
+      return {
+        ok: true,
+        store: emptyStore(),
+        raw,
+        corrupt: true,
+        backedUp: true,
+        notice: 'La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.',
+      };
+    }
+    return { ok: true, store: loaded.store, raw, corrupt: false };
+  }
+
+  function protectedPresent(store, protect) {
+    const records = new Set((store.records || []).map((record) => record.id));
+    const evidence = new Set((store.evidence || []).map((link) => link.id));
+    for (const id of protect.recordIds) if (!records.has(id)) return false;
+    for (const id of protect.evidenceIds) if (!evidence.has(id)) return false;
+    return true;
+  }
+
+  function save(storage, store, options) {
+    if (!storage || typeof storage.setItem !== 'function') {
+      return { ok: false, error: 'No se pudo guardar la memoria local.' };
+    }
+    const protect = {
+      recordIds: asIdSet(options && options.protectRecordIds),
+      evidenceIds: asIdSet(options && options.protectEvidenceIds),
+    };
+    let next = capRecords(store, protect.recordIds, protect.evidenceIds);
+    if (next.capFailed || !protectedPresent(next, protect)) {
+      return { ok: false, error: 'No se pudo guardar: el elemento protegido no cabe en el límite de la memoria.', dropped: 0 };
+    }
     const attempt = (payload) => {
       storage.setItem(STORAGE_KEY, JSON.stringify(payload));
     };
@@ -674,13 +774,31 @@
         return { ok: false, error: error && error.message, store: next };
       }
       let dropped = 0;
-      while (next.records.length) {
+      while (true) {
+        const candidates = next.records
+          .filter((record) => !protect.recordIds.has(record.id))
+          .sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
+        if (!candidates.length) {
+          return {
+            ok: false,
+            error: 'No se pudo guardar: no cabe ni siquiera conservando el elemento protegido. La memoria anterior se dejó intacta.',
+            dropped,
+            quota: true,
+          };
+        }
         next = cloneStore(next);
-        next.records.sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
-        const evictedId = next.records[0] && next.records[0].id;
-        next.records.shift();
+        const evictedId = candidates[0].id;
+        next.records = next.records.filter((record) => record.id !== evictedId);
         dropped += 1;
-        next = pruneEvicted(next, evictedId ? [evictedId] : []);
+        next = pruneEvicted(next, [evictedId]);
+        if (!next.records.length) {
+          return {
+            ok: false,
+            error: 'No se pudo guardar: no cabe ni siquiera conservando el elemento protegido. La memoria anterior se dejó intacta.',
+            dropped,
+            quota: true,
+          };
+        }
         try {
           attempt(next);
           return { ok: true, store: next, dropped, quota: true };
@@ -690,50 +808,120 @@
           }
         }
       }
-      try {
-        attempt(emptyStore());
-        return { ok: true, store: emptyStore(), dropped, quota: true };
-      } catch (finalError) {
-        return { ok: false, error: finalError && finalError.message, store: emptyStore(), quota: true };
-      }
     }
   }
 
-  function persistRecord(storage, mutator) {
+  function persistRecord(storage, mutator, locate) {
     try {
-      const loaded = load(storage);
-      const result = mutator(loaded.store);
-      const saved = save(storage, result.store);
+      const prepared = prepareWrite(storage);
+      if (!prepared.ok) {
+        return {
+          store: prepared.store || emptyStore(),
+          record: null,
+          link: null,
+          duplicate: false,
+          saved: false,
+          dropped: 0,
+          corrupt: !!prepared.corrupt,
+          unsupportedVersion: prepared.unsupportedVersion,
+          error: prepared.error,
+        };
+      }
+      const result = mutator(prepared.store);
+      const located = locate(prepared.store, result);
+      if (result.duplicate) {
+        if (!located) {
+          return { ...result, saved: false, dropped: 0, error: 'El elemento duplicado no está en la memoria guardada.' };
+        }
+        if (prepared.notice) rememberNotice(storage, prepared.notice);
+        return {
+          ...result,
+          record: result.record || located,
+          link: result.link || (located && located.from ? located : result.link),
+          saved: true,
+          dropped: 0,
+          corrupt: !!prepared.corrupt,
+          error: null,
+          store: prepared.store,
+          notice: prepared.notice || '',
+        };
+      }
+      const protect = {
+        protectRecordIds: [],
+        protectEvidenceIds: [],
+      };
+      if (result.record && result.record.id) protect.protectRecordIds.push(result.record.id);
+      if (result.link) {
+        protect.protectEvidenceIds.push(result.link.id);
+        protect.protectRecordIds.push(result.link.from, result.link.to);
+      }
+      const saved = save(storage, result.store, protect);
+      if (!saved.ok) {
+        return {
+          ...result,
+          saved: false,
+          dropped: saved.dropped || 0,
+          quota: !!saved.quota,
+          corrupt: !!prepared.corrupt,
+          error: saved.error,
+          store: prepared.store,
+        };
+      }
+      const stored = locate(saved.store, result);
+      if (!stored) {
+        return {
+          ...result,
+          saved: false,
+          dropped: saved.dropped || 0,
+          error: 'El elemento no quedó en la memoria guardada.',
+          store: saved.store,
+        };
+      }
+      const notices = [];
+      if (prepared.notice) notices.push(prepared.notice);
+      if (saved.dropped) notices.push(`Se descartaron ${saved.dropped} registro${saved.dropped === 1 ? '' : 's'} anterior${saved.dropped === 1 ? '' : 'es'} para hacer sitio.`);
+      if (notices.length) rememberNotice(storage, notices.join(' '));
       return {
         ...result,
-        saved: saved.ok,
+        record: result.record ? stored : result.record,
+        link: result.link ? stored : result.link,
+        saved: true,
         quota: !!saved.quota,
         dropped: saved.dropped || 0,
-        corrupt: loaded.corrupt,
-        error: saved.ok ? null : saved.error,
-        store: saved.store || result.store,
+        corrupt: !!prepared.corrupt,
+        error: null,
+        store: saved.store,
+        notice: notices.join(' '),
       };
     } catch (error) {
       return {
         store: emptyStore(),
         record: null,
+        link: null,
         duplicate: false,
         saved: false,
+        dropped: 0,
         error: error && error.message,
       };
     }
   }
 
   function persistSimulation(storage, input) {
-    return persistRecord(storage, (store) => recordSimulation(store, input));
+    return persistRecord(storage, (store) => recordSimulation(store, input), (store, result) => (
+      result.record && byId(store, result.record.id)
+    ));
   }
 
   function persistDiagnostics(storage, input) {
-    return persistRecord(storage, (store) => recordDiagnostics(store, input));
+    return persistRecord(storage, (store) => recordDiagnostics(store, input), (store, result) => (
+      result.record && byId(store, result.record.id)
+    ));
   }
 
   function persistEvidence(storage, input) {
-    return persistRecord(storage, (store) => declareEvidence(store, input));
+    return persistRecord(storage, (store) => declareEvidence(store, input), (store, result) => (
+      result.link && (store.evidence || []).find((link) => link.id === result.link.id)
+    ));
   }
 
   function derivesFromEditor(snapshot) {
@@ -746,6 +934,7 @@
     try {
       let diagnosticsRecordId = null;
       let diagnosticsFingerprint = '';
+      let diagnosticsDropped = 0;
       if (derivesFromEditor(snap) && hooks && typeof hooks.runDiagnostics === 'function') {
         const markers = hooks.runDiagnostics(String(snap.editorSourceText)) || [];
         const diag = persistDiagnostics(storage, {
@@ -755,12 +944,13 @@
           fileName: snap.editorFileName,
           reason: 'computation',
         });
-        if (diag.saved && diag.record && diag.record.id) {
+        diagnosticsDropped = diag.dropped || 0;
+        if (diag.saved && diag.record && diag.record.id && byId(diag.store, diag.record.id)) {
           diagnosticsRecordId = diag.record.id;
           diagnosticsFingerprint = diag.record.outputFingerprint || '';
         }
       }
-      return persistSimulation(storage, {
+      const saved = persistSimulation(storage, {
         project: snap.project,
         source: snap.source,
         model: snap.model,
@@ -773,6 +963,15 @@
         diagnosticsFingerprint,
         recordedAt: snap.recordedAt,
       });
+      if (saved.saved && diagnosticsRecordId && saved.record && !byId(saved.store, diagnosticsRecordId)) {
+        saved.record = byId(saved.store, saved.record.id) || saved.record;
+      }
+      saved.dropped = (saved.dropped || 0) + diagnosticsDropped;
+      saved.diagnosticsDropped = diagnosticsDropped;
+      if (saved.dropped) {
+        rememberNotice(storage, `Se descartaron ${saved.dropped} registro${saved.dropped === 1 ? '' : 's'} anterior${saved.dropped === 1 ? '' : 'es'} para hacer sitio.`);
+      }
+      return saved;
     } catch (error) {
       return { saved: false, error: error && error.message, record: null, duplicate: false };
     }
@@ -782,7 +981,11 @@
     VERSION,
     SCHEMA,
     STORAGE_KEY,
+    BACKUP_KEY,
+    NOTICE_KEY,
     RECORD_CAP,
+    readNotice,
+    rememberNotice,
     RELATIONS,
     sha256,
     canonicalize,

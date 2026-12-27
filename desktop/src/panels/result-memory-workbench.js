@@ -353,9 +353,18 @@
     const records = visibleRecords(store);
     const times = (store.records || []).map((record) => record.recordedAt).sort();
     if (!state.until && times.length) state.until = times[times.length - 1];
+    const notices = [];
+    if (loaded.unsupportedVersion != null) {
+      notices.push('La memoria local usa una versión de esquema no admitida. No se sobrescribe.');
+    } else if (loaded.corrupt) {
+      notices.push('El almacenamiento local está corrupto. La próxima escritura guardará una copia de seguridad si es posible; si no, no se sobrescribirá.');
+    }
+    const remembered = C.readNotice ? C.readNotice(storage()) : '';
+    if (remembered) notices.push(remembered);
+    if (state.notice) notices.push(state.notice);
     $('#rmStatus').innerHTML = state.error
       ? `<p class="rm-error" role="alert">${esc(state.error)}</p>`
-      : `<p role="status">${esc(loaded.corrupt ? 'El almacenamiento local estaba corrupto o tenía otra versión. Se abrió una memoria vacía.' : state.notice)}</p>`;
+      : `<p role="status">${esc(notices.join(' '))}</p>`;
     const empty = !(store.records || []).length;
     $('#rmMain').innerHTML = empty
       ? `<section class="rm-card"><h2>Sin registros</h2><p>No hay ejecuciones guardadas. Ejecuta Simulation Studio o registra los diagnósticos del editor. Esta vista no muestra datos de ejemplo.</p></section>`
@@ -395,6 +404,8 @@
     state.notice = result.duplicate
       ? 'Esos diagnósticos ya estaban registrados para la misma huella de entrada y de salida.'
       : 'Diagnósticos registrados. Las llamadas en vivo del editor no se guardan solas.';
+    if (result.dropped) state.notice += ` Se descartaron ${result.dropped} registro${result.dropped === 1 ? '' : 's'} anterior${result.dropped === 1 ? '' : 'es'} para hacer sitio.`;
+    if (result.notice) state.notice += ` ${result.notice}`;
     state.selected = result.record?.id || state.selected;
   }
 
@@ -420,6 +431,7 @@
         const result = C.persistEvidence(storage(), { from: state.selected, to, relation, note });
         if (!result.saved) throw new Error(result.error || 'No se pudo guardar la evidencia.');
         state.notice = result.duplicate ? 'Esa evidencia ya estaba declarada.' : 'Evidencia declarada.';
+        if (result.dropped) state.notice += ` Se descartaron ${result.dropped} registro${result.dropped === 1 ? '' : 's'} anterior${result.dropped === 1 ? '' : 'es'} para hacer sitio.`;
       }
     } catch (error) {
       state.error = error.message;
@@ -473,9 +485,15 @@
 
   function recordSimulationRun(snapshot, result) {
     try {
-      return C.recordFinishedSimulation(storage(), snapshot, result, {
+      const saved = C.recordFinishedSimulation(storage(), snapshot, result, {
         runDiagnostics: (sourceText) => (global.BioDiagnostics?.runDiagnostics ? global.BioDiagnostics.runDiagnostics(sourceText) : []),
       });
+      if (saved && saved.dropped) {
+        C.rememberNotice?.(storage(), `Se descartaron ${saved.dropped} registro${saved.dropped === 1 ? '' : 's'} anterior${saved.dropped === 1 ? '' : 'es'} para hacer sitio.`);
+      } else if (saved && saved.saved === false && saved.error) {
+        C.rememberNotice?.(storage(), saved.error);
+      }
+      return saved;
     } catch (error) {
       return { saved: false, error: error && error.message };
     }
