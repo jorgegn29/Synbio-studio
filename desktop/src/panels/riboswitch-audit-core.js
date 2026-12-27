@@ -103,9 +103,14 @@
      también es bacteria. `cricetulus` es eucariota;
      `griseus` no, porque *Streptomyces griseus* es una
      bacteria. Los sufijos largos `bacillus`, `rhizobium`,
-     `bacteria`, `bacterias`, `bacterium` y `bacterial`
-     reconocen nombres compuestos. `bacterium`,
-     `prokaryote` y `procariota` cuentan como bacteria.
+     `bacteria`, `bacterias`, `bacterium`, `bacterial`,
+     `bacteriano`, `bacteriana` y `bacteriales` reconocen
+     nombres compuestos. `bacteria` también cuenta como
+     prefijo, así que `bacteriano` y `huésped bacteriano`
+     siguen siendo bacteria. `Halobacterium` y
+     `Methanobacterium` no se clasifican: son arqueas.
+     `bacterium`, `prokaryote` y `procariota` cuentan
+     como bacteria.
      En tetraciclina no se emite
      W-RS-SD salvo que se declare un huésped bacteriano: esos
      riboswitches se usan sobre todo en eucariotas. Los
@@ -671,7 +676,10 @@
       if (mode === 'start' && token.indexOf(stem) === 0 && /^[a-z0-9]{1,16}$/.test(token.slice(stem.length))) return true;
       if (mode === 'dh5' && /^dh5(?:alpha|a|\d+[a-z]?)?$/.test(token)) return true;
       if (mode === 'prefix' && stem.length >= 5 && token.indexOf(stem) === 0) return true;
-      if (mode === 'suffix' && stem.length >= 8 && token.length > stem.length && token.slice(-stem.length) === stem) return true;
+      if (mode === 'suffix' && stem.length >= 8 && token.length > stem.length && token.slice(-stem.length) === stem) {
+        if (stem === 'bacterium' && (token === 'halobacterium' || token === 'methanobacterium')) continue;
+        return true;
+      }
     }
     return false;
   }
@@ -713,8 +721,10 @@
     const bacterial = [
       ['escherichia', 'word'], ['ecoli', 'word'], ['coli', 'word'], ['k12', 'word'],
       ['mg1655', 'word'], ['bl21', 'start'], ['bacillus', 'suffix'], ['pseudomonas', 'word'],
-      ['bacteria', 'suffix'], ['bacterias', 'suffix'], ['bacterium', 'suffix'],
-      ['bacterial', 'suffix'], ['cyanobacter', 'prefix'], ['cianobacter', 'prefix'],
+      ['bacteria', 'prefix'], ['bacteria', 'suffix'], ['bacterias', 'suffix'], ['bacterium', 'suffix'],
+      ['bacterial', 'suffix'], ['bacteriano', 'suffix'], ['bacteriana', 'suffix'],
+      ['bacterianos', 'suffix'], ['bacterianas', 'suffix'], ['bacteriales', 'suffix'],
+      ['cyanobacter', 'prefix'], ['cianobacter', 'prefix'],
       ['prokaryot', 'prefix'], ['procariot', 'prefix'], ['subtilis', 'word'],
       ['putida', 'word'], ['natriegens', 'word'],
       ['glutamicum', 'word'], ['lactococcus', 'word'], ['lactobacillus', 'word'],

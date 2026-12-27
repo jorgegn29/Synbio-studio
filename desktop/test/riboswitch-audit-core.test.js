@@ -463,20 +463,24 @@ test('restored host spellings classify in the module and the diagnostics engine'
     'Alphaproteobacteria', 'Gammaproteobacteria',
     'mycoplasmas', 'vibrios', 'salmonellae', 'K 12', 'Nissle1917', 'JM109DE3',
     'BL21DE3pLysS', 'BL21Rosetta', 'BL21DE3', 'DH10B', 'TOP10F\'', 'Streptomyces griseus',
+    'bacteriano', 'bacteriana', 'bacterianos', 'bacterianas', 'bacteriales',
+    'célula bacteriana', 'huésped bacteriano', 'proteobacteriano',
   ];
   bacteria.forEach((host) => {
     const text = tet(host);
     assert.equal(moduleHas(text, 'W-RS-SD'), true, host + ' ' + messages(text));
   });
-  ['cyanobacteria', 'L. plantarum', 'S. lactis', 'Geobacillus', 'Bradyrhizobium', 'K 12', 'BL21DE3pLysS', 'Nissle1917'].forEach((host) => {
+  ['cyanobacteria', 'L. plantarum', 'S. lactis', 'Geobacillus', 'Bradyrhizobium', 'K 12', 'BL21DE3pLysS', 'Nissle1917', 'huésped bacteriano', 'proteobacteriano'].forEach((host) => {
     assert.equal(engineHas(tet(host), 'W-RS-SD'), true, host);
   });
 
-  ['Serratia marcescens', 'Rathayibacter', 'lactis', 'cholerae'].forEach((host) => {
+  ['Serratia marcescens', 'Rathayibacter', 'lactis', 'cholerae', 'Halobacterium', 'Methanobacterium'].forEach((host) => {
     assert.equal(moduleHas(tet(host), 'W-RS-SD'), false, host + ' ' + messages(tet(host)));
   });
   assert.equal(engineHas(tet('Serratia marcescens'), 'W-RS-SD'), false);
   assert.equal(engineHas(tet('lactis'), 'W-RS-SD'), false);
+  assert.equal(engineHas(tet('Halobacterium'), 'W-RS-SD'), false);
+  assert.equal(engineHas(tet('Methanobacterium'), 'W-RS-SD'), false);
 });
 
 test('repression and activation mechanism words keep arrow polarity', () => {
