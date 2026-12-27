@@ -172,14 +172,34 @@
     return record;
   }
 
+  function isObject(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+  }
+
   function findDuplicate(store, record) {
     const list = store && Array.isArray(store.records) ? store.records : [];
     return list.find((item) => (
       item.tool === record.tool
       && item.project === record.project
       && item.inputFingerprint === record.inputFingerprint
-      && (record.tool === 'diagnostics' || item.outputFingerprint === record.outputFingerprint)
+      && item.outputFingerprint === record.outputFingerprint
     )) || null;
+  }
+
+  function pruneDangling(store) {
+    const next = store;
+    const ids = new Set(next.records.map((record) => record.id));
+    next.records = next.records.map((record) => {
+      const dependencies = (record.dependencies || []).filter((dep) => (
+        dep.kind !== 'diagnostics-record' || ids.has(dep.ref)
+      ));
+      if (dependencies.length === (record.dependencies || []).length) return record;
+      const trimmed = { ...record, dependencies };
+      trimmed.digest = digestOf(trimmed);
+      return trimmed;
+    });
+    next.evidence = next.evidence.filter((link) => ids.has(link.from) && ids.has(link.to)).slice(-EVIDENCE_CAP);
+    return next;
   }
 
   function capRecords(store) {
@@ -190,18 +210,22 @@
         .sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)))
         .slice(-RECORD_CAP);
     }
-    const ids = new Set(next.records.map((record) => record.id));
-    next.evidence = next.evidence.filter((link) => ids.has(link.from) && ids.has(link.to)).slice(-EVIDENCE_CAP);
-    return next;
+    return pruneDangling(next);
   }
 
   function cloneStore(store) {
     const source = store && typeof store === 'object' ? store : emptyStore();
+    const records = Array.isArray(source.records)
+      ? source.records.filter(isObject).map((record) => ({ ...payloadOf(record), digest: text(record.digest) }))
+      : [];
+    const evidence = Array.isArray(source.evidence)
+      ? source.evidence.filter(isObject).map(normalizeEvidence)
+      : [];
     return {
       schema: SCHEMA,
       schemaVersion: VERSION,
-      records: Array.isArray(source.records) ? source.records.map((record) => ({ ...payloadOf(record), digest: text(record.digest) })) : [],
-      evidence: Array.isArray(source.evidence) ? source.evidence.map(normalizeEvidence) : [],
+      records,
+      evidence,
     };
   }
 
@@ -257,7 +281,7 @@
         kind: 'diagnostics-record',
         ref: text(source.diagnosticsRecordId),
         fingerprint: text(source.diagnosticsFingerprint),
-        label: 'Diagnósticos del editor al terminar el cálculo',
+        label: 'Diagnósticos del circuito del que procede la simulación',
       });
     }
     return {
@@ -464,7 +488,7 @@
   }
 
   function sameModel(a, b) {
-    return a && b && a.tool === b.tool && a.model === b.model;
+    return a && b && a.tool === b.tool && a.model === b.model && a.project === b.project;
   }
 
   function deterministicEvidence(store, id) {
@@ -604,6 +628,9 @@
     if (!Array.isArray(parsed.records) || !Array.isArray(parsed.evidence)) {
       return { store: emptyStore(), corrupt: true, empty: true };
     }
+    if (parsed.records.some((record) => !isObject(record)) || parsed.evidence.some((link) => !isObject(link))) {
+      return { store: emptyStore(), corrupt: true, empty: true };
+    }
     return { store: cloneStore(parsed), corrupt: false, empty: parsed.records.length === 0 };
   }
 
@@ -645,8 +672,7 @@
         next.records.sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
         next.records.shift();
         dropped += 1;
-        const ids = new Set(next.records.map((record) => record.id));
-        next.evidence = next.evidence.filter((link) => ids.has(link.from) && ids.has(link.to));
+        next = pruneDangling(next);
         try {
           attempt(next);
           return { ok: true, store: next, dropped, quota: true };
@@ -702,6 +728,46 @@
     return persistRecord(storage, (store) => declareEvidence(store, input));
   }
 
+  function derivesFromEditor(snapshot) {
+    return !!(snapshot && snapshot.derivedFromEditor && String(snapshot.editorSourceText || '').length);
+  }
+
+  function recordFinishedSimulation(storage, snapshot, result, hooks) {
+    const snap = snapshot || {};
+    const output = result || {};
+    try {
+      let diagnosticsRecordId = null;
+      let diagnosticsFingerprint = '';
+      if (derivesFromEditor(snap) && hooks && typeof hooks.runDiagnostics === 'function') {
+        const markers = hooks.runDiagnostics(String(snap.editorSourceText)) || [];
+        const diag = persistDiagnostics(storage, {
+          project: snap.project,
+          sourceText: snap.editorSourceText,
+          markers,
+          fileName: snap.editorFileName,
+          reason: 'computation',
+        });
+        diagnosticsRecordId = diag.record && diag.record.id ? diag.record.id : null;
+        diagnosticsFingerprint = diag.record && diag.record.outputFingerprint ? diag.record.outputFingerprint : '';
+      }
+      return persistSimulation(storage, {
+        project: snap.project,
+        source: snap.source,
+        model: snap.model,
+        config: snap.config,
+        metrics: output.metrics,
+        targetFraction: output.targetFraction,
+        sensitivity: output.sensitivity,
+        cellforgeReference: snap.cellforgeReference || null,
+        diagnosticsRecordId,
+        diagnosticsFingerprint,
+        recordedAt: snap.recordedAt,
+      });
+    } catch (error) {
+      return { saved: false, error: error && error.message, record: null, duplicate: false };
+    }
+  }
+
   return {
     VERSION,
     SCHEMA,
@@ -732,6 +798,8 @@
     persistSimulation,
     persistDiagnostics,
     persistEvidence,
+    recordFinishedSimulation,
+    derivesFromEditor,
     summarizeMarker,
     plain,
   };

@@ -27,7 +27,7 @@
 .rm-muted { color: #8aa0b5; }
 .rm-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; margin: 12px 0; }
 .rm-fields label { display: flex; flex-direction: column; gap: 6px; color: #bbcddd; font-size: 12px; min-width: 0; }
-.rm-kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px; font-size: 12px; }
+.rm-kv { display: grid; grid-template-columns: minmax(120px, 180px) 1fr; gap: 6px 10px; font-size: 12px; margin: 0 0 12px; }
 .rm-kv dt { color: #8aa0b5; }
 .rm-kv dd { margin: 0; color: #e9f3ff; word-break: break-word; }
 @container result-memory (max-width: 860px) { .rm-layout { grid-template-columns: minmax(0, 1fr); } .rm-body { padding: 10px; } }

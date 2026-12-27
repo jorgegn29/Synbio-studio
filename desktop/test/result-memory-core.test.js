@@ -88,7 +88,7 @@ test('does not store full trajectories even if a caller passes them', () => {
   assert.equal(result.record.metrics.variants, undefined);
 });
 
-test('deduplicates diagnostics and identical simulation results by input fingerprint', () => {
+test('deduplicates diagnostics only when input and output fingerprints match', () => {
   let store = core.emptyStore();
   const first = core.recordDiagnostics(store, {
     project: 'p1',
@@ -284,4 +284,172 @@ test('Simulation Studio still keeps session history and records after a finished
   assert.equal(source.includes('state.history.push'), true);
   assert.equal(source.includes('recordSimulationRun'), true);
   assert.equal(source.includes('cellforgeReference'), true);
+  assert.equal(source.includes('launchSnapshot'), true);
+});
+
+test('does not attach editor diagnostics when the simulation is the example model', () => {
+  const storage = memoryStorage();
+  let diagnosticsCalls = 0;
+  const result = core.recordFinishedSimulation(storage, {
+    ...simPayload(),
+    derivedFromEditor: false,
+    editorSourceText: 'circuit otro { gene: gfp }',
+    editorFileName: 'otro.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics() {
+      diagnosticsCalls += 1;
+      return [{ code: 'W-GC', severity: 'warning', message: 'GC alto' }];
+    },
+  });
+  assert.equal(diagnosticsCalls, 0);
+  assert.equal(result.record.dependencies.length, 0);
+  assert.equal(core.load(storage).store.records.length, 1);
+  assert.equal(core.load(storage).store.records[0].tool, 'simulation-studio');
+});
+
+test('attaches diagnostics only when the simulation derives from that editor source', () => {
+  const storage = memoryStorage();
+  const sourceText = 'circuit repressilator { gene: lacI }';
+  const result = core.recordFinishedSimulation(storage, {
+    ...simPayload({ source: 'repressilator · parámetros estimados por SimEngine a partir de partes' }),
+    derivedFromEditor: true,
+    editorSourceText: sourceText,
+    editorFileName: 'repressilator.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics(text) {
+      assert.equal(text, sourceText);
+      return [{ code: 'I-OK', severity: 'info', message: 'ok' }];
+    },
+  });
+  const store = core.load(storage).store;
+  assert.equal(store.records.length, 2);
+  assert.equal(result.record.dependencies[0].kind, 'diagnostics-record');
+  assert.equal(core.provenance(store, result.record.id).dependencies[0].present, true);
+});
+
+test('records the launch snapshot even if later context would differ', () => {
+  const storage = memoryStorage();
+  const snapshot = {
+    project: 'alpha',
+    source: 'ejemplo',
+    model: { ...sim.defaults },
+    config: sim.config(),
+    cellforgeReference: { model: 'e_coli_core', fingerprint: 'launch-fp', objective: 'biomass' },
+    derivedFromEditor: false,
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  };
+  const recorded = core.recordFinishedSimulation(storage, snapshot, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  });
+  assert.equal(recorded.record.project, 'alpha');
+  assert.equal(recorded.record.dependencies[0].fingerprint, 'launch-fp');
+  const later = core.recordFinishedSimulation(storage, {
+    ...snapshot,
+    project: 'beta',
+    cellforgeReference: { model: 'e_coli_core', fingerprint: 'later-fp', objective: 'biomass' },
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }, {
+    metrics: { peak: 13, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  });
+  assert.equal(later.record.project, 'beta');
+  assert.equal(core.load(storage).store.records.find((row) => row.project === 'alpha').dependencies[0].fingerprint, 'launch-fp');
+});
+
+test('cap eviction prunes dangling diagnostics dependencies without reporting corruption', () => {
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'repressilator',
+    sourceText: 'circuit x {}',
+    markers: [{ code: 'I-OK', severity: 'info', message: 'ok' }],
+    recordedAt: '2026-12-27T09:00:00.000Z',
+  });
+  let store = diag.store;
+  for (let i = 0; i < core.RECORD_CAP; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 1 },
+      diagnosticsRecordId: diag.record.id,
+      diagnosticsFingerprint: diag.record.outputFingerprint,
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 10, 0, i)).toISOString(),
+    })).store;
+  }
+  assert.equal(store.records.length, core.RECORD_CAP);
+  assert.equal(store.records.some((row) => row.id === diag.record.id), false);
+  assert.equal(store.records.every((row) => (row.dependencies || []).every((dep) => dep.kind !== 'diagnostics-record')), true);
+  assert.equal(core.verifyStore(store).ok, true);
+});
+
+test('quota eviction also prunes dangling diagnostics dependencies', () => {
+  const storage = quotaStorage(2200);
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'repressilator',
+    sourceText: 'circuit x {}',
+    markers: [],
+    recordedAt: '2026-12-27T09:00:00.000Z',
+  });
+  let store = core.recordSimulation(diag.store, simPayload({
+    diagnosticsRecordId: diag.record.id,
+    diagnosticsFingerprint: diag.record.outputFingerprint,
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  })).store;
+  for (let i = 0; i < 8; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 2 },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 11, 0, i)).toISOString(),
+    })).store;
+  }
+  const saved = core.save(storage, store);
+  assert.equal(saved.ok, true);
+  const loaded = core.load(storage);
+  assert.equal(loaded.corrupt, false);
+  assert.equal(core.verifyStore(loaded.store).ok, true);
+  assert.equal(loaded.store.records.every((row) => (row.dependencies || []).every((dep) => dep.kind !== 'diagnostics-record' || loaded.store.records.some((item) => item.id === dep.ref))), true);
+});
+
+test('treats non-object records and null evidence as corrupt storage', () => {
+  const badRecords = memoryStorage({
+    [core.STORAGE_KEY]: JSON.stringify({ schema: core.SCHEMA, schemaVersion: 1, records: ['nope'], evidence: [] }),
+  });
+  assert.equal(core.load(badRecords).corrupt, true);
+  assert.equal(core.load(badRecords).store.records.length, 0);
+
+  const badEvidence = memoryStorage({
+    [core.STORAGE_KEY]: JSON.stringify({ schema: core.SCHEMA, schemaVersion: 1, records: [], evidence: [null] }),
+  });
+  assert.equal(core.load(badEvidence).corrupt, true);
+});
+
+test('keeps two diagnostics records when the same text produces different markers', () => {
+  const first = core.recordDiagnostics(core.emptyStore(), {
+    project: 'p1',
+    sourceText: 'circuit same {}',
+    markers: [{ code: 'W-GC', severity: 'warning', message: 'GC alto' }],
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const second = core.recordDiagnostics(first.store, {
+    project: 'p1',
+    sourceText: 'circuit same {}',
+    markers: [{ code: 'E-LEN', severity: 'error', message: 'demasiado corto' }],
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  });
+  assert.equal(second.duplicate, false);
+  assert.equal(second.store.records.length, 2);
+});
+
+test('does not compare runs of the same model across different projects', () => {
+  const first = core.recordSimulation(core.emptyStore(), simPayload({ project: 'alpha' }));
+  const second = core.recordSimulation(first.store, simPayload({
+    project: 'beta',
+    config: { ...sim.config(), amplitude: 2 },
+    metrics: { peak: 20, peakTime: 70, final: 11, auc: 1100, crossing: 30 },
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  }));
+  const evidence = core.evidenceFor(second.store, second.record.id);
+  assert.equal(evidence.deterministic.length, 0);
 });

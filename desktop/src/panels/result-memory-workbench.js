@@ -25,6 +25,8 @@
   let meshes = [];
   let raycaster = null;
   let pointer = null;
+  let graphCenter = { x: 0, y: 0, z: 0 };
+  let graphExtent = 8;
 
   const isOpen = () => $('#toolPanelContainer')?.dataset.workspacePerspective === 'result-memory';
 
@@ -71,12 +73,60 @@
     return relation;
   }
 
+  function formatDate(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value || '');
+    return date.toLocaleString();
+  }
+
+  function formatDisplay(value) {
+    if (value === null || value === undefined || value === '') return 'ninguno';
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      if (Number.isInteger(value)) return String(value);
+      return String(Math.round(value * 1e4) / 1e4);
+    }
+    if (typeof value === 'boolean') return value ? 'sí' : 'no';
+    if (Array.isArray(value)) return value.map(formatDisplay).join(', ');
+    if (typeof value === 'object') return Object.keys(value).map((key) => `${key}: ${formatDisplay(value[key])}`).join(' · ');
+    return String(value);
+  }
+
+  function flattenRows(value, prefix, rows) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      rows.push([prefix || 'valor', formatDisplay(value)]);
+      return rows;
+    }
+    Object.keys(value).sort().forEach((key) => {
+      const path = prefix ? `${prefix}.${key}` : key;
+      const item = value[key];
+      if (Array.isArray(item)) {
+        item.forEach((entry, index) => {
+          if (entry && typeof entry === 'object') flattenRows(entry, `${path}[${index}]`, rows);
+          else rows.push([`${path}[${index}]`, formatDisplay(entry)]);
+        });
+      } else if (item && typeof item === 'object') flattenRows(item, path, rows);
+      else rows.push([path, formatDisplay(item)]);
+    });
+    return rows;
+  }
+
+  function disposeObject(object) {
+    if (!object) return;
+    if (object.geometry) object.geometry.dispose?.();
+    const material = object.material;
+    if (Array.isArray(material)) material.forEach((item) => item.dispose?.());
+    else material?.dispose?.();
+  }
+
   function disposeGraph() {
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     meshes = [];
+    if (world) world.traverse(disposeObject);
+    if (scene) scene.traverse(disposeObject);
     if (renderer) {
       renderer.dispose?.();
+      renderer.forceContextLoss?.();
       renderer.domElement?.remove();
     }
     renderer = null;
@@ -91,18 +141,34 @@
     projects.forEach((project, pIndex) => {
       const group = records.filter((record) => record.project === project);
       const angle = (pIndex / Math.max(projects.length, 1)) * Math.PI * 2;
-      const cx = Math.cos(angle) * (projects.length > 1 ? 6 : 0);
-      const cz = Math.sin(angle) * (projects.length > 1 ? 6 : 0);
+      const cluster = projects.length > 1 ? 8 : 0;
+      const cx = Math.cos(angle) * cluster;
+      const cz = Math.sin(angle) * cluster;
+      const radius = Math.max(2.2, group.length * 0.7);
       group.forEach((record, index) => {
-        const local = (index - (group.length - 1) / 2) * 1.4;
+        const theta = group.length === 1 ? 0 : (index / group.length) * Math.PI * 2;
         positions.set(record.id, {
-          x: cx + Math.cos(angle + Math.PI / 2) * local,
-          y: (index - (group.length - 1) / 2) * 0.35,
-          z: cz + Math.sin(angle + Math.PI / 2) * local,
+          x: cx + Math.cos(theta) * (group.length === 1 ? 0 : radius),
+          y: (index - (group.length - 1) / 2) * 0.55,
+          z: cz + Math.sin(theta) * (group.length === 1 ? 0 : radius),
         });
       });
     });
     return positions;
+  }
+
+  function frameCamera() {
+    if (!camera) return;
+    const distance = Math.max(8, graphExtent * 2.4) / state.zoom;
+    camera.position.set(graphCenter.x, graphCenter.y + graphExtent * 0.35, graphCenter.z + distance);
+    camera.lookAt(graphCenter.x, graphCenter.y, graphCenter.z);
+  }
+
+  function fallbackToList(host, message) {
+    disposeGraph();
+    state.view = 'list';
+    state.notice = message;
+    render();
   }
 
   function mountGraph(host, store) {
@@ -113,16 +179,22 @@
     const records = visibleRecords(store);
     if (!records.length) return;
     if (!THREE) {
-      host.innerHTML = `<p class="rm-muted">${esc('Three.js no está cargado. Usa la lista accesible.')}</p>`;
+      fallbackToList(host, 'Three.js no está cargado. Usa la lista accesible.');
       return;
     }
     const canvas = document.createElement('canvas');
     canvas.setAttribute('aria-hidden', 'true');
     host.appendChild(canvas);
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      if (!renderer.getContext()) throw new Error('WebGL no disponible');
+    } catch (_) {
+      fallbackToList(host, 'WebGL no está disponible. Se muestra la lista accesible.');
+      return;
+    }
     renderer.setPixelRatio(Math.min(global.devicePixelRatio || 1, 2));
     scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+    camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
     world = new THREE.Group();
     scene.add(world);
     scene.add(new THREE.AmbientLight(0xffffff, 0.85));
@@ -130,11 +202,26 @@
     light.position.set(4, 8, 6);
     scene.add(light);
     const positions = layoutNodes(records);
+    const coords = [...positions.values()];
+    const xs = coords.map((item) => item.x);
+    const ys = coords.map((item) => item.y);
+    const zs = coords.map((item) => item.z);
+    graphCenter = {
+      x: (Math.min(...xs) + Math.max(...xs)) / 2,
+      y: (Math.min(...ys) + Math.max(...ys)) / 2,
+      z: (Math.min(...zs) + Math.max(...zs)) / 2,
+    };
+    graphExtent = Math.max(
+      Math.max(...xs) - Math.min(...xs),
+      Math.max(...ys) - Math.min(...ys),
+      Math.max(...zs) - Math.min(...zs),
+      4,
+    );
     const graph = C.graph(store, { until: state.until });
     meshes = records.map((record) => {
       const color = record.tool === 'diagnostics' ? 0xffbd79 : 0x71e3cd;
       const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(record.id === state.selected ? 0.42 : 0.32, 18, 18),
+        new THREE.SphereGeometry(record.id === state.selected ? 0.48 : 0.36, 18, 18),
         new THREE.MeshStandardMaterial({ color, emissive: record.id === state.selected ? 0x224444 : 0x000000 }),
       );
       const pos = positions.get(record.id) || { x: 0, y: 0, z: 0 };
@@ -168,8 +255,7 @@
       if (!renderer) return;
       resize();
       world.rotation.set(state.pitch, state.yaw, 0);
-      camera.position.set(0, 2.2, 14 / state.zoom);
-      camera.lookAt(0, 0, 0);
+      frameCamera();
       renderer.render(scene, camera);
       frame = requestAnimationFrame(draw);
     };
@@ -222,10 +308,12 @@
     const compareId = state.compare && others.some((item) => item.id === state.compare) ? state.compare : (others[0] && others[0].id);
     const diff = compareId ? C.diffRuns(store, compareId, record.id) : null;
     const integrity = prov.integrity;
+    const paramRows = flattenRows(record.parameters, '', []);
+    const metricRows = flattenRows(record.metrics, '', []);
     return `<section class="rm-card"><h3>${esc(toolLabel(record.tool))}</h3>
       ${kv([
         ['Proyecto', record.project],
-        ['Fecha', record.recordedAt],
+        ['Fecha', formatDate(record.recordedAt)],
         ['Modelo', record.model],
         ['Semilla', record.seed == null ? 'ninguna' : String(record.seed)],
         ['Huella de entrada', record.inputFingerprint],
@@ -237,19 +325,21 @@
       <h3>Procedencia</h3>
       ${prov.dependencies.length ? `<ul>${prov.dependencies.map((dep) => `<li>${esc(dep.kind)} · ${esc(dep.label || dep.ref)} · ${dep.present ? 'presente' : 'referencia ausente'}${dep.fingerprint ? ` · ${esc(dep.fingerprint)}` : ''}</li>`).join('')}</ul>` : '<p>Este registro no declara dependencias.</p>'}
       ${prov.dependents.length ? `<p>Registros que dependen de este: ${esc(prov.dependents.map((item) => item.id).join(', '))}</p>` : ''}
-      <h3>Parámetros y métricas</h3>
-      <pre>${esc(JSON.stringify({ parameters: record.parameters, metrics: record.metrics }, null, 2))}</pre>
+      <h3>Parámetros</h3>
+      ${kv(paramRows)}
+      <h3>Métricas</h3>
+      ${kv(metricRows)}
       ${record.diagnostics.length ? `<h3>Diagnósticos asociados</h3><ul>${record.diagnostics.map((item) => `<li>${esc(item.severity)} ${esc(item.code)} · ${esc(item.message)}</li>`).join('')}</ul>` : ''}
       <h3>Diferencias</h3>
-      ${others.length ? `<label>Comparar con <select data-rm="compare">${others.map((item) => `<option value="${esc(item.id)}" ${item.id === compareId ? 'selected' : ''}>${esc(toolLabel(item.tool))} · ${esc(item.recordedAt)}</option>`).join('')}</select></label>
-        ${diff && diff.lines.length ? `<ul>${diff.lines.map((line) => `<li>${esc(line.text)}</li>`).join('')}</ul>` : '<p>No hay diferencias en los campos guardados.</p>'}` : '<p>Hace falta otro registro para comparar.</p>'}
+      ${others.length ? `<label>Comparar con <select data-rm="compare">${others.map((item) => `<option value="${esc(item.id)}" ${item.id === compareId ? 'selected' : ''}>${esc(toolLabel(item.tool))} · ${esc(formatDate(item.recordedAt))}</option>`).join('')}</select></label>
+        ${diff && diff.lines.length ? `<ul>${diff.lines.map((line) => `<li>${esc(String(line.text).replace(/-?\d+\.\d{5,}/g, (n) => formatDisplay(Number(n))))}</li>`).join('')}</ul>` : '<p>No hay diferencias en los campos guardados.</p>'}` : '<p>Hace falta otro registro para comparar.</p>'}
       <h3>Evidencia</h3>
       ${evidence.declared.length || evidence.deterministic.length ? `<ul>
         ${evidence.declared.map((item) => `<li>Declarada · ${esc(relationLabel(item.relation))} · ${esc(item.from)} → ${esc(item.to)}${item.note ? ` · ${esc(item.note)}` : ''}</li>`).join('')}
         ${evidence.deterministic.map((item) => `<li>Comparación · ${esc(relationLabel(item.relation))} · ${esc(item.text)}</li>`).join('')}
-      </ul>` : '<p>No hay evidencia declarada ni una comparación determinista con otro registro del mismo modelo.</p>'}
+      </ul>` : '<p>No hay evidencia declarada ni una comparación determinista con otro registro del mismo modelo y proyecto.</p>'}
       ${others.length ? `<div class="rm-fields">
-        <label>Otro registro<select data-rm="evidence-to">${others.map((item) => `<option value="${esc(item.id)}">${esc(toolLabel(item.tool))} · ${esc(item.recordedAt)}</option>`).join('')}</select></label>
+        <label>Otro registro<select data-rm="evidence-to">${others.map((item) => `<option value="${esc(item.id)}">${esc(toolLabel(item.tool))} · ${esc(formatDate(item.recordedAt))}</option>`).join('')}</select></label>
         <label>Relación<select data-rm="evidence-relation"><option value="supports">apoya</option><option value="contradicts">contradice</option><option value="contextualizes">contextualiza</option></select></label>
         <label>Nota<input data-rm="evidence-note" maxlength="400" placeholder="Opcional"></label>
       </div><button data-rm="declare">Declarar evidencia</button>` : ''}
@@ -274,13 +364,13 @@
           <button data-rm="view-list" ${state.view === 'list' ? 'disabled' : ''}>Lista accesible</button>
         </div>
         <label>Historia hasta <input data-rm="until" type="range" min="0" max="${Math.max(times.length - 1, 0)}" value="${Math.max(times.indexOf(state.until), 0)}"></label>
-        <p class="rm-muted">${esc(state.until || '')} · ${records.length} registro${records.length === 1 ? '' : 's'} visibles</p>
+        <p class="rm-muted">${esc(formatDate(state.until) || '')} · ${records.length} registro${records.length === 1 ? '' : 's'} visibles</p>
         <div class="rm-layout">
           <div>
             <div id="rmScene" class="rm-scene" ${state.view === 'list' ? 'hidden' : ''} role="img" aria-label="Grafo tridimensional de procedencia agrupado por proyecto"></div>
-            <div class="rm-card" ${state.view === 'graph' ? '' : ''}>
+            <div class="rm-card">
               <h3>Lista de registros</h3>
-              <div class="rm-list" role="listbox" aria-label="Registros de ejecuciones">${records.map((record) => `<button type="button" role="option" data-rm-select="${esc(record.id)}" aria-selected="${record.id === state.selected ? 'true' : 'false'}">${esc(toolLabel(record.tool))} · ${esc(record.project)} · ${esc(record.recordedAt)}</button>`).join('')}</div>
+              <div class="rm-list" role="listbox" aria-label="Registros de ejecuciones">${records.map((record) => `<button type="button" role="option" data-rm-select="${esc(record.id)}" aria-selected="${record.id === state.selected ? 'true' : 'false'}">${esc(toolLabel(record.tool))} · ${esc(record.project)} · ${esc(formatDate(record.recordedAt))}</button>`).join('')}</div>
             </div>
           </div>
           <div id="rmDetail">${detailView(store)}</div>
@@ -303,7 +393,7 @@
     });
     if (!result.saved) throw new Error(result.error || 'No se pudieron guardar los diagnósticos.');
     state.notice = result.duplicate
-      ? 'Esos diagnósticos ya estaban registrados para la misma huella de entrada.'
+      ? 'Esos diagnósticos ya estaban registrados para la misma huella de entrada y de salida.'
       : 'Diagnósticos registrados. Las llamadas en vivo del editor no se guardan solas.';
     state.selected = result.record?.id || state.selected;
   }
@@ -362,7 +452,7 @@
     panel.dataset.workspacePerspective = 'result-memory';
     panel.classList.add('rm-host');
     panel.style.display = 'flex';
-    panel.innerHTML = `<div class="rm-shell"><header class="rm-header"><div><small>SYNBIO STUDIO / MEMORIA LOCAL</small><h2>Memoria de resultados</h2></div><div class="rm-actions"><button class="rm-primary" data-rm="record-diagnostics">Registrar diagnósticos del editor</button><button data-rm="close" aria-label="Cerrar memoria de resultados">×</button></div></header><main class="rm-body"><section class="rm-hero"><small>PROCEDENCIA DE CÁLCULOS LOCALES</small><h1>De dónde sale un resultado, qué cambió y qué evidencia hay.</h1><p>Registro local de ejecuciones de Simulation Studio y de diagnósticos pedidos o tomados al terminar un cálculo. No sustituye a Mapa Vivo, Results Hub, Lab Run Center ni Lab Notebook. El SHA-256 detecta cambios accidentales; no es una firma. No se guardan trayectorias completas. CellForge, Fold Studio y Systems Foundry no son fuentes de esta memoria; si Simulation Studio guarda una referencia CellForge, esa referencia aparece como dependencia.</p></section><div id="rmStatus" aria-live="polite"></div><div id="rmMain"></div></main></div>`;
+    panel.innerHTML = `<div class="rm-shell"><header class="rm-header"><div><small>SYNBIO STUDIO / MEMORIA LOCAL</small><h2>Memoria de resultados</h2></div><div class="rm-actions"><button class="rm-primary" data-rm="record-diagnostics">Registrar diagnósticos del editor</button><button data-rm="close" aria-label="Cerrar memoria de resultados">×</button></div></header><main class="rm-body"><section class="rm-hero"><small>PROCEDENCIA DE CÁLCULOS LOCALES</small><h1>De dónde sale un resultado, qué cambió y qué evidencia hay.</h1><p>Registro local de ejecuciones de Simulation Studio y de diagnósticos pedidos o tomados al terminar un cálculo cuando la simulación procede de ese circuito. No sustituye a Mapa Vivo, Results Hub, Lab Run Center ni Lab Notebook. El SHA-256 detecta cambios accidentales; no es una firma. No se guardan trayectorias completas. CellForge, Fold Studio y Systems Foundry no son fuentes de esta memoria; si Simulation Studio guarda una referencia CellForge, esa referencia aparece como dependencia.</p></section><div id="rmStatus" aria-live="polite"></div><div id="rmMain"></div></main></div>`;
     $('.rm-shell').addEventListener('click', action);
     $('.rm-shell').addEventListener('change', onChange);
     render();
@@ -381,28 +471,10 @@
     return true;
   }
 
-  function recordSimulationRun(payload) {
+  function recordSimulationRun(snapshot, result) {
     try {
-      const sourceText = editorSource();
-      let diagnosticsRecordId = null;
-      let diagnosticsFingerprint = '';
-      if (sourceText && global.BioDiagnostics?.runDiagnostics) {
-        const markers = global.BioDiagnostics.runDiagnostics(sourceText) || [];
-        const diag = C.persistDiagnostics(storage(), {
-          project: currentProject(),
-          sourceText,
-          markers,
-          fileName: global._synbioState?.activeFile?.name || '',
-          reason: 'computation',
-        });
-        diagnosticsRecordId = diag.record?.id || null;
-        diagnosticsFingerprint = diag.record?.outputFingerprint || '';
-      }
-      return C.persistSimulation(storage(), {
-        ...payload,
-        project: payload.project || currentProject(),
-        diagnosticsRecordId,
-        diagnosticsFingerprint,
+      return C.recordFinishedSimulation(storage(), snapshot, result, {
+        runDiagnostics: (sourceText) => (global.BioDiagnostics?.runDiagnostics ? global.BioDiagnostics.runDiagnostics(sourceText) : []),
       });
     } catch (error) {
       return { saved: false, error: error && error.message };
