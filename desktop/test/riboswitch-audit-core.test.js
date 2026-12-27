@@ -250,7 +250,7 @@ test('kd and dynamic_range must be positive numbers and invalid values are not r
 });
 
 test('kd accepts concentration units and scientific notation, and dynamic_range accepts x or fold', () => {
-  ['0.1 uM', '100 nM', '1e-7', '1e-7 M', '50 µM', '50 μM', '2 pM', '3 mM'].forEach((raw) => {
+  ['0.1 uM', '100 nM', '1e-7', '1e-7 M', '50 µM', '50 μM', '2 pM', '3 mM', '0.1nm', '0.1 um', '0.1NM'].forEach((raw) => {
     const text = CLEAN.replace('kd: 0.1', 'kd: ' + raw);
     assert.equal(codes(text).includes('W-RS-KD'), false, raw + ' ' + messages(text));
   });
@@ -258,7 +258,7 @@ test('kd accepts concentration units and scientific notation, and dynamic_range 
     const text = CLEAN.replace('kd: 0.1', 'kd: ' + raw);
     assert.equal(codes(text).includes('W-RS-KD'), true, raw + ' ' + messages(text));
   });
-  ['20x', '20-fold', '20 fold', '20×'].forEach((raw) => {
+  ['20x', '20X', '20-fold', '20-Fold', '20 fold', '20×'].forEach((raw) => {
     const text = CLEAN.replace('dynamic_range: 20', 'dynamic_range: ' + raw);
     assert.equal(codes(text).includes('W-RS-RANGE'), false, raw + ' ' + messages(text));
   });
@@ -274,6 +274,34 @@ test('an RBS part name is not treated as an invalid sequence or a platform witho
   const unknown = CLEAN.replace('}', '  platform: "BBa_B0035"\n  host: E_coli\n}');
   assert.equal(codes(unknown).includes('W-RS-CHARS'), false, messages(unknown));
   assert.equal(codes(unknown).includes('W-RS-SD'), false, messages(unknown));
+
+  const custom = CLEAN.replace('}', '  rbs: "myRbs"\n  host: E_coli\n}');
+  assert.equal(codes(custom).includes('W-RS-CHARS'), false, messages(custom));
+  assert.equal(codes(custom).includes('W-RS-SD'), false, messages(custom));
+});
+
+test('a resolved RBS part sequence is the one scored for Shine-Dalgarno', () => {
+  const strong = CLEAN.replace('}', '  rbs: "BBa_B0034"\n  host: E_coli\n}');
+  assert.equal(codes(strong).includes('W-RS-SD'), false, messages(strong));
+
+  const weak = CLEAN.replace('}', '  rbs: "BBa_B0031"\n  host: E_coli\n}');
+  assert.equal(codes(weak).includes('W-RS-SD'), true, messages(weak));
+  assert.equal(codes(weak).includes('W-RS-CHARS'), false, messages(weak));
+
+  const bare = CLEAN.replace('}', '  rbs: B0031\n  host: E_coli\n}');
+  assert.equal(codes(bare).includes('W-RS-SD'), true, messages(bare));
+});
+
+test('a mostly nucleotide platform with a bad letter still emits W-RS-CHARS', () => {
+  const bad = CLEAN.replace('}', '  platform: "AGGAGGX"\n  host: E_coli\n}');
+  assert.equal(codes(bad).includes('W-RS-CHARS'), true, messages(bad));
+  assert.equal(codes(bad).includes('I-RS'), false, messages(bad));
+
+  const prefixed = CLEAN.replace('}', '  platform: "rna: AGGAGGX"\n  host: E_coli\n}');
+  assert.equal(codes(prefixed).includes('W-RS-CHARS'), true, messages(prefixed));
+
+  const catalog = 'sequence plat = "AGGAGGX"\n' + CLEAN.replace('}', '  platform: plat\n  host: E_coli\n}');
+  assert.equal(codes(catalog).includes('W-RS-CHARS'), true, messages(catalog));
 });
 
 test('tetracycline does not emit W-RS-SD unless a bacterial host is declared', () => {

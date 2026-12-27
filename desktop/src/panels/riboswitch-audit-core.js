@@ -73,10 +73,15 @@
      declarada (`platform:`, `expression_platform:`, `utr:`,
      `five_prime_utr:` o `rbs:`) que es una secuencia y no
      tiene un Shine-Dalgarno reconocible. Un nombre de pieza,
-     por ejemplo `BBa_B0034`, no se trata como secuencia: si
-     la pieza RBS está en la tabla local del repo, se usa su
-     secuencia; si no, no se avisa. Un aptámero solo, sin
-     plataforma, no dispara el aviso. Un huésped eucariota
+     por ejemplo `BBa_B0034` o `myRbs`, no se trata como
+     secuencia: si la pieza RBS está en la tabla local, se usa
+     su secuencia; si no, no se avisa. BBa_B0034 es
+     AAAGAGGAGAAA, BBa_B0032 es TCACACAGGAAAG y BBa_B0031 es
+     TCACACAGGAAACC, las secuencias del registro iGEM. Una
+     plataforma que es mayoritariamente nucleótidos, que lleva
+     prefijo `dna:` o `rna:`, o que viene del catálogo, sí
+     avisa W-RS-CHARS si tiene un carácter inválido. Un aptámero
+     solo, sin plataforma, no dispara el aviso. Un huésped eucariota
      declarado tampoco, porque ahí el inicio no usa
      Shine-Dalgarno. El huésped se pliega sin acentos, con la
      misma lista de crispr-guide-core.js más eukaryotic,
@@ -111,13 +116,14 @@
      una flecha OFF→ON u ON→OFF. Las flechas no se borran.
    - W-RS-KD: `kd:` declarado que no es un número positivo.
      Se acepta notación científica y una unidad de
-     concentración (pM, nM, uM, µM, μM, mM, M). 0, un
-     negativo o un texto no se leen como otro Kd. No se
-     comparan unidades ni se compara el valor con un Kd
-     publicado.
+     concentración (pM, nM, uM, µM, μM, mM, M), sin
+     distinguir mayúsculas. 0, un negativo o un texto no se
+     leen como otro Kd. No se comparan unidades ni se compara
+     el valor con un Kd publicado.
    - W-RS-RANGE: `dynamic_range:` declarado que no es un
      número positivo. Se aceptan los sufijos `x`, `×` y
-     `fold`. No se inventa un mínimo de rango.
+     `fold`, sin distinguir mayúsculas. No se inventa un
+     mínimo de rango.
    - W-RS-CHARS: carácter fuera de A/C/G/U/T en una secuencia.
    - I-RS: resumen cuando no hay avisos.
 
@@ -215,12 +221,12 @@
   };
 
   const RBS_PARTS = {
-    bba_b0034: 'AAAGAGGAGAAA',
+    bbab0034: 'AAAGAGGAGAAA',
     b0034: 'AAAGAGGAGAAA',
-    bba_b0032: 'TCACACAGGAAAG',
+    bbab0032: 'TCACACAGGAAAG',
     b0032: 'TCACACAGGAAAG',
-    bba_b0031: 'TCACACAGGAAAG',
-    b0031: 'TCACACAGGAAAG',
+    bbab0031: 'TCACACAGGAAACC',
+    b0031: 'TCACACAGGAAACC',
   };
   const OPEN_KEYS = {
     type: true, ligand: true, class: true,
@@ -446,6 +452,20 @@
     return body.length > 0 && /^[ACGTU]+$/i.test(body);
   }
 
+  function sequenceLikePlatform(field) {
+    if (!field) return false;
+    if (field.ref) return true;
+    if (/^(dna|rna)\s*:/i.test(String(field.raw || ''))) return true;
+    if (looksLikeSequence(field.text)) return true;
+    const body = stripPrefix(field.text).replace(/[\s\-]+/g, '');
+    if (body.length < 4) return false;
+    let letters = 0;
+    for (let i = 0; i < body.length; i += 1) {
+      if (/[ACGTU]/i.test(body.charAt(i))) letters += 1;
+    }
+    return letters / body.length >= 0.75;
+  }
+
   function rbsPartSequence(raw) {
     const key = foldToken(stripPrefix(raw));
     if (!key) return '';
@@ -574,7 +594,7 @@
 
   function parsePositive(text, suffix) {
     const raw = String(text || '').trim();
-    const match = new RegExp('^((?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)\\s*(?:' + suffix + ')?$').exec(raw);
+    const match = new RegExp('^((?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)\\s*(?:' + suffix + ')?$', 'i').exec(raw);
     if (!match) return { ok: false, raw: raw };
     const value = Number(match[1]);
     if (!isFinite(value) || value <= 0) return { ok: false, raw: raw };
@@ -621,7 +641,7 @@
   function platformSequence(design) {
     if (!design.platform) return '';
     if (looksLikeSequence(design.platform.text)) return design.platform.rna;
-    const part = rbsPartSequence(design.platform.text);
+    const part = rbsPartSequence(design.platform.text) || rbsPartSequence(design.platform.raw);
     return part ? toRna(part) : '';
   }
 
@@ -714,7 +734,7 @@
     const charSources = [];
     if (design.aptamer) charSources.push(design.aptamer.text);
     if (design.sequence) charSources.push(design.sequence.text);
-    if (design.platform && looksLikeSequence(design.platform.text)) charSources.push(design.platform.text);
+    if (design.platform && sequenceLikePlatform(design.platform)) charSources.push(design.platform.text);
     const bad = [];
     charSources.forEach(function (raw) {
       invalidLetters(raw).forEach(function (ch) {
