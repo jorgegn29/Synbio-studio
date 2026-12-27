@@ -357,28 +357,39 @@
     const diagnostics = history.provenance.diagnostics;
     const dependents = history.provenance.dependents;
     const external = history.provenance.external;
+    const summaryLines = Array.isArray(history.summaryLines) ? history.summaryLines : [history.summary];
+    const omittedLine = (count, singular, plural) => {
+      if (!count) return '';
+      return count === 1
+        ? `<p class="rm-muted">Se omitió 1 ${esc(singular)}.</p>`
+        : `<p class="rm-muted">Se omitieron ${esc(String(count))} ${esc(plural)}.</p>`;
+    };
     return `<section class="rm-card rm-history">
       <h3>Historia del resultado</h3>
-      <p>${esc(history.summary)}</p>
+      ${summaryLines.map((line) => `<p>${esc(line)}</p>`).join('')}
       ${history.warnings.map((warning) => `<p class="rm-error" role="alert">${esc(warning)}</p>`).join('')}
       <h3>Procedencia</h3>
-      ${diagnostics.length ? `<ul>${diagnostics.map((dep) => `<li>Diagnósticos · ${esc(dep.ref)} · ${esc(formatDate(dep.recordedAt) || 'fecha ausente')} · ${dep.present ? 'presente' : 'referencia ausente'}</li>`).join('')}</ul>` : '<p>Este registro no depende de un registro de diagnósticos guardado.</p>'}
-      ${dependents.length ? `<ul>${dependents.map((item) => `<li>Simulación dependiente · ${esc(toolLabel(item.tool))} · ${esc(item.id)} · ${esc(formatDate(item.recordedAt))}</li>`).join('')}</ul>` : '<p>Ninguna simulación guardada depende de este registro.</p>'}
-      ${external.length ? `<ul>${external.map((dep) => `<li>Dependencia externa · ${esc(dep.kind)} · ${esc(dep.label || dep.ref)} · no es un registro guardado${dep.fingerprint ? ` · ${esc(dep.fingerprint)}` : ''}</li>`).join('')}</ul>` : ''}
+      ${diagnostics.length ? `<ul>${diagnostics.map((dep) => `<li>${esc(dep.label || 'Diagnósticos')} · ${dep.present ? 'presente' : 'referencia ausente'}</li>`).join('')}</ul>` : '<p>Este registro no depende de un registro de diagnósticos guardado.</p>'}
+      ${dependents.shown.length ? `<ul>${dependents.shown.map((item) => `<li>Simulación dependiente · ${esc(item.label)}</li>`).join('')}</ul>` : '<p>Ninguna simulación guardada depende de este registro.</p>'}
+      ${omittedLine(dependents.omitted, 'simulación dependiente', 'simulaciones dependientes')}
+      ${external.length ? `<ul>${external.map((dep) => `<li>${esc(dep.label || 'CellForge')} · dependencia externa · no es un registro guardado${dep.fingerprintShort ? ` · ${esc(dep.fingerprintShort)}` : ''}</li>`).join('')}</ul>` : ''}
       <h3>Ejecuciones del mismo proyecto, herramienta y modelo</h3>
-      <p class="rm-muted">${esc(`${history.runs.total} ${history.runs.total === 1 ? 'ejecución guardada' : 'ejecuciones guardadas'}${history.runs.omitted ? ` · se omitieron ${history.runs.omitted}` : ''}`)}</p>
+      <p class="rm-muted">${esc(`${history.runs.total} ${history.runs.total === 1 ? 'ejecución guardada' : 'ejecuciones guardadas'}${history.runs.omitted ? (history.runs.omitted === 1 ? ' · se omitió 1' : ` · se omitieron ${history.runs.omitted}`) : ''}`)}</p>
       <ol class="rm-history-runs">${history.runs.shown.map((item) => `<li${item.selected ? ' class="rm-history-selected"' : ''}>${esc(toolLabel(item.tool))} · ${esc(item.project)} · ${esc(item.model)}${item.fileName ? ` · ${esc(item.fileName)}` : ''} · ${esc(formatDate(item.recordedAt))}${item.selected ? ' · seleccionado' : ''}</li>`).join('')}</ol>
-      ${history.runs.steps.length ? history.runs.steps.map((step) => `<div class="rm-history-step"><p>De ${esc(formatDate(step.fromRecordedAt))} a ${esc(formatDate(step.toRecordedAt))}</p>
+      ${history.runs.steps.length ? history.runs.steps.map((step) => {
+        const detailLines = (step.diff && step.diff.lines ? step.diff.lines : []).filter((line) => line.field !== 'inputFingerprint' && line.field !== 'outputFingerprint');
+        return `<div class="rm-history-step"><p>De ${esc(formatDate(step.fromRecordedAt))} a ${esc(formatDate(step.toRecordedAt))}</p>
         <p>Huella de entrada: ${step.inputChanged ? 'cambió' : 'no cambió'}. Huella de salida: ${step.outputChanged ? 'cambió' : 'no cambió'}.</p>
-        ${step.diff && step.diff.lines.length ? `<ul>${step.diff.lines.map((line) => `<li>${esc(String(line.text).replace(/-?\d+\.\d{5,}/g, (n) => formatDisplay(Number(n))))}</li>`).join('')}</ul>` : '<p>No hay diferencias en parámetros, semilla ni métricas.</p>'}
-      </div>`).join('') : '<p>No hay un par consecutivo que comparar en las ejecuciones mostradas.</p>'}
+        ${detailLines.length ? `<ul>${detailLines.map((line) => `<li>${esc(String(line.text).replace(/-?\d+\.\d{5,}/g, (n) => formatDisplay(Number(n))))}</li>`).join('')}</ul>` : '<p>No hay diferencias en parámetros, semilla ni métricas.</p>'}
+      </div>`;
+      }).join('') : '<p>No hay un par consecutivo que comparar en las ejecuciones mostradas.</p>'}
       <h3>Evidencia declarada por el usuario</h3>
-      ${history.evidence.declared.shown.length ? `<ul>${history.evidence.declared.shown.map((item) => `<li>Declarada · ${esc(relationLabel(item.relation))} · ${esc(item.from)} → ${esc(item.to)} · ${esc(formatDate(item.declaredAt))}${item.note ? ` · ${esc(item.note)}` : ''}</li>`).join('')}</ul>` : '<p>No hay evidencia declarada por el usuario sobre este resultado.</p>'}
-      ${history.evidence.declared.omitted ? `<p class="rm-muted">Se omitieron ${esc(String(history.evidence.declared.omitted))} enlaces de evidencia declarada.</p>` : ''}
+      ${history.evidence.declared.shown.length ? `<ul>${history.evidence.declared.shown.map((item) => `<li>Declarada · ${esc(relationLabel(item.relation))} · ${esc(item.otherLabel)} · ${esc(formatDate(item.declaredAt))}${item.note ? ` · ${esc(item.note)}` : ''}</li>`).join('')}</ul>` : '<p>No hay evidencia declarada por el usuario sobre este resultado.</p>'}
+      ${omittedLine(history.evidence.declared.omitted, 'enlace de evidencia declarada', 'enlaces de evidencia declarada')}
       <h3>Comparaciones automáticas</h3>
       <p class="rm-muted">Estas comparaciones son deterministas. No son evidencia declarada ni apoyo científico.</p>
-      ${history.evidence.automatic.shown.length ? `<ul>${history.evidence.automatic.shown.map((item) => `<li>Comparación automática · ${esc(relationLabel(item.relation))} · ${esc(item.text)}</li>`).join('')}</ul>` : '<p>No hay una comparación automática con otro registro del mismo grupo.</p>'}
-      ${history.evidence.automatic.omitted ? `<p class="rm-muted">Se omitieron ${esc(String(history.evidence.automatic.omitted))} comparaciones automáticas.</p>` : ''}
+      ${history.evidence.automatic.shown.length ? `<ul>${history.evidence.automatic.shown.map((item) => `<li>Comparación automática · ${esc(item.comparisonLabel)} · ${esc(item.otherLabel)} · ${esc(item.text)}</li>`).join('')}</ul>` : '<p>No hay una comparación automática con otro registro del mismo grupo.</p>'}
+      ${omittedLine(history.evidence.automatic.omitted, 'comparación automática', 'comparaciones automáticas')}
       <h3>Integridad</h3>
       ${history.integrity.ok ? '<p>El digest coincide con el contenido y no faltan referencias.</p>' : `<p class="rm-error" role="alert">${esc(history.integrity.issues.map((item) => item.message).join(' '))}</p>`}
     </section>`;
@@ -394,11 +405,8 @@
     const notices = [];
     if (loaded.unsupportedVersion != null) {
       notices.push('La memoria local usa una versión de esquema no admitida. No se sobrescribe.');
-    } else if (loaded.corrupt) {
-      notices.push('El almacenamiento local está corrupto. La próxima escritura guardará una copia de seguridad si es posible; si no, no se sobrescribirá.');
     }
     const recovery = C.corruptRecovery ? C.corruptRecovery(storage()) : { blocked: false };
-    if (recovery.needed && recovery.message) notices.push(recovery.message);
     const remembered = C.readNotice ? C.readNotice(storage()) : '';
     if (remembered) state.sessionNotice = remembered;
     const seen = new Set();

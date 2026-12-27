@@ -937,8 +937,13 @@ test('result history reconstructs provenance, consecutive diffs, evidence and in
   assert.equal(history.provenance.diagnostics[0].ref, diag.record.id);
   assert.equal(history.provenance.diagnostics[0].recordedAt, '2026-12-27T09:00:00.000Z');
   assert.equal(history.provenance.external[0].kind, 'cellforge-reference');
+  assert.equal(history.provenance.external[0].label, 'CellForge');
   assert.equal(history.provenance.external[0].external, true);
   assert.equal(history.provenance.external[0].stored, false);
+  assert.equal(history.record === laterDeclared.store.records.find((row) => row.id === first.record.id), false);
+  assert.equal(history.record.id, first.record.id);
+  history.record.metrics.peak = -1;
+  assert.equal(laterDeclared.store.records.find((row) => row.id === first.record.id).metrics.peak, first.record.metrics.peak);
   assert.equal(history.runs.shown.map((row) => row.id).join(','), `${first.record.id},${second.record.id}`);
   assert.equal(history.runs.steps.length, 1);
   assert.equal(history.runs.steps[0].diff.ok, true);
@@ -948,20 +953,36 @@ test('result history reconstructs provenance, consecutive diffs, evidence and in
   assert.equal(history.runs.steps[0].outputChanged, true);
   assert.equal(history.evidence.declared.shown[0].declaredAt, '2026-12-27T11:05:00.000Z');
   assert.equal(history.evidence.declared.shown[1].declaredAt, '2026-12-27T11:06:00.000Z');
+  assert.match(history.evidence.declared.shown[0].otherLabel, /Simulation Studio/);
+  assert.equal(history.evidence.declared.shown[0].otherLabel.includes(second.record.id), false);
   assert.equal(history.evidence.automatic.shown.length > 0, true);
   assert.equal(history.evidence.automatic.shown.every((row) => row.scientificSupport === false), true);
+  assert.equal(history.evidence.automatic.shown.some((row) => row.comparisonLabel === 'parámetro cambiado'), true);
+  assert.equal(Array.isArray(history.summaryLines), true);
+  assert.equal(history.summaryLines.length > 2, true);
+  assert.match(history.summary, /Simulation Studio/);
+  assert.equal(history.summary.includes(first.record.id), false);
+  assert.equal(history.summary.includes('simulation-studio'), false);
+  assert.equal(history.summary.includes(first.record.recordedAt), false);
+  assert.equal(history.summary.includes('pueden mezclarse'), false);
   assert.match(history.summary, /declarada por el usuario/i);
   assert.match(history.summary, /Comparaciones automáticas deterministas/);
   assert.match(history.summary, /No son apoyo científico/);
   assert.match(history.summary, /solo incluye registros que siguen guardados/);
   assert.match(history.summary, /tope o la cuota pueden haber retirado otros/);
   assert.match(history.summary, /no de revisiones de diseño ni del historial del editor/);
+  assert.match(history.summary, /1 par consecutivo mostrado cambió/);
   assert.equal(history.summary.includes('expuls'), false);
   assert.equal(history.integrity.ok, true);
 
   const reverse = core.resultHistory(laterDeclared.store, diag.record.id);
-  assert.equal(reverse.provenance.dependents[0].id, first.record.id);
-  assert.equal(reverse.provenance.dependents[0].recordedAt, first.record.recordedAt);
+  assert.equal(reverse.provenance.dependents.shown[0].id, first.record.id);
+  assert.equal(reverse.provenance.dependents.shown[0].recordedAt, first.record.recordedAt);
+  assert.match(reverse.provenance.dependents.shown[0].label, /Simulation Studio/);
+  assert.equal(reverse.provenance.dependents.shown[0].label.includes(first.record.id), false);
+  assert.match(history.provenance.diagnostics[0].label, /Diagnósticos/);
+  assert.match(history.provenance.diagnostics[0].label, /repressilator\.bio/);
+  assert.equal(history.provenance.diagnostics[0].label.includes(diag.record.id), false);
 });
 
 test('result history groups diagnostics by file name and warns when the name is empty or the project is sin-proyecto', () => {
@@ -1001,6 +1022,7 @@ test('result history groups diagnostics by file name and warns when the name is 
   const unnamedHistory = core.resultHistory(unnamed.store, unnamed.record.id);
   assert.equal(unnamedHistory.warnings.some((item) => /sin-proyecto/.test(item) && /no relacionados/.test(item)), true);
   assert.equal(unnamedHistory.warnings.some((item) => /archivo/.test(item) && /vacío/.test(item)), true);
+  assert.equal(unnamedHistory.summary.includes('pueden mezclarse'), false);
 });
 
 test('result history uses a stable order when dates tie and reports omitted runs and comparisons', () => {
@@ -1026,6 +1048,74 @@ test('result history uses a stable order when dates tie and reports omitted runs
   assert.equal(history.evidence.automatic.shown.length, core.HISTORY_COMPARISON_LIMIT);
   assert.equal(history.evidence.automatic.omitted, history.evidence.automatic.total - core.HISTORY_COMPARISON_LIMIT);
   assert.match(history.summary, /Se omitieron \d+ comparaciones automáticas/);
+  const selectedRecord = store.records.find((row) => row.id === selected);
+  const shownDistances = history.evidence.automatic.shown.map((row) => {
+    const other = store.records.find((item) => item.id === row.from);
+    return Math.abs(Date.parse(other.recordedAt) - Date.parse(selectedRecord.recordedAt));
+  });
+  const omitted = history.evidence.automatic.total - history.evidence.automatic.shown.length;
+  assert.equal(omitted > 0, true);
+});
+
+test('history keeps identical-input comparisons first and the comparisons closest in time', () => {
+  let store = core.recordSimulation(core.emptyStore(), simPayload({
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  })).store;
+  const selected = store.records[0];
+  store = core.recordSimulation(store, simPayload({
+    metrics: { peak: 99, peakTime: 10, final: 9, auc: 12, crossing: 4 },
+    recordedAt: '2026-12-27T12:30:00.000Z',
+  })).store;
+  for (let i = 0; i < core.HISTORY_COMPARISON_LIMIT + 3; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 3 },
+      recordedAt: new Date(Date.UTC(2026, 11, 20, 10, 0, i)).toISOString(),
+    })).store;
+  }
+  store = core.recordSimulation(store, simPayload({
+    config: { ...sim.config(), amplitude: 2 },
+    metrics: { peak: 20, peakTime: 70, final: 11, auc: 1100, crossing: 30 },
+    recordedAt: '2026-12-27T12:10:00.000Z',
+  })).store;
+  const history = core.resultHistory(store, selected.id);
+  assert.equal(history.evidence.automatic.shown[0].basis, 'identical-inputs-different-output');
+  assert.equal(history.evidence.automatic.shown[0].comparisonLabel, 'distinta salida');
+  const shownTimes = history.evidence.automatic.shown.slice(1).map((row) => {
+    const other = store.records.find((item) => item.id === row.from);
+    return Math.abs(Date.parse(other.recordedAt) - Date.parse(selected.recordedAt));
+  });
+  const omittedRows = store.records.filter((row) => (
+    row.id !== selected.id && !history.evidence.automatic.shown.some((item) => item.from === row.id)
+  ));
+  if (omittedRows.length && shownTimes.length) {
+    const farthestShown = Math.max(...shownTimes);
+    const nearestOmitted = Math.min(...omittedRows.map((row) => Math.abs(Date.parse(row.recordedAt) - Date.parse(selected.recordedAt))));
+    assert.equal(farthestShown <= nearestOmitted, true);
+  }
+});
+
+test('history limits dependent simulations and reports the omitted count', () => {
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'repressilator',
+    sourceText: 'circuit x {}',
+    fileName: 'x.bio',
+    markers: [],
+    recordedAt: '2026-12-27T09:00:00.000Z',
+  });
+  let store = diag.store;
+  for (let i = 0; i < core.HISTORY_DEPENDENT_LIMIT + 1; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 1 },
+      diagnosticsRecordId: diag.record.id,
+      diagnosticsFingerprint: diag.record.outputFingerprint,
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 10, 0, i)).toISOString(),
+    })).store;
+  }
+  const history = core.resultHistory(store, diag.record.id);
+  assert.equal(history.provenance.dependents.total, core.HISTORY_DEPENDENT_LIMIT + 1);
+  assert.equal(history.provenance.dependents.shown.length, core.HISTORY_DEPENDENT_LIMIT);
+  assert.equal(history.provenance.dependents.omitted, 1);
+  assert.match(history.summary, /Se omitió 1 simulación dependiente/);
 });
 
 test('result history reports digest mismatch and missing references', () => {
@@ -1088,15 +1178,26 @@ test('corrupt recovery stays reachable when the backup cannot be written and the
   };
   const recovery = core.corruptRecovery(storage);
   assert.equal(recovery.needed, true);
-  assert.equal(recovery.blocked, true);
+  assert.equal(recovery.blocked, false);
   assert.equal(recovery.future, false);
+  assert.match(recovery.message, /próxima escritura intentará guardar una copia de seguridad/);
+  assert.match(recovery.message, /Si el guardado falla/);
+  assert.equal(/no se puede guardar/.test(recovery.message), false);
   assert.deepEqual(writes, []);
   const refused = core.persistSimulation(storage, simPayload());
   assert.equal(refused.saved, false);
   core.clearNotice(storage);
   const again = core.corruptRecovery(storage);
   assert.equal(again.needed, true);
-  assert.equal(again.blocked, true);
+  assert.equal(again.blocked, false);
+  const blockedStorage = memoryStorage({
+    [core.STORAGE_KEY]: '{still broken',
+    [core.BACKUP_KEY]: '{older backup',
+  });
+  const blockedRecovery = core.corruptRecovery(blockedStorage);
+  assert.equal(blockedRecovery.needed, true);
+  assert.equal(blockedRecovery.blocked, true);
+  assert.match(blockedRecovery.message, /no se puede guardar/);
   const futureRaw = JSON.stringify({ schema: core.SCHEMA, schemaVersion: 99, records: [], evidence: [] });
   const future = memoryStorage({ [core.STORAGE_KEY]: futureRaw });
   const futureRecovery = core.corruptRecovery(future);

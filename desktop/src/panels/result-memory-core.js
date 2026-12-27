@@ -29,6 +29,7 @@
   const HISTORY_RUN_LIMIT = 12;
   const HISTORY_COMPARISON_LIMIT = 12;
   const HISTORY_DECLARED_LIMIT = 12;
+  const HISTORY_DEPENDENT_LIMIT = 12;
   const RELATIONS = ['supports', 'contradicts', 'contextualizes'];
   const TRAJECTORY_KEYS = {
     base: true, band: true, variants: true, series: true, trajectory: true,
@@ -719,30 +720,93 @@
     };
   }
 
-  function historySummary(history) {
+  function copyRecord(record) {
+    if (!record || typeof record !== 'object') return null;
+    return { ...payloadOf(record), digest: text(record.digest) };
+  }
+
+  function historyToolLabel(tool) {
+    if (tool === 'simulation-studio') return 'Simulation Studio';
+    if (tool === 'diagnostics') return 'Diagnósticos';
+    return tool || 'herramienta';
+  }
+
+  function formatHistoryDate(value) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value || '');
+    return date.toLocaleString();
+  }
+
+  function shortenFingerprint(value) {
+    const raw = text(value);
+    if (!raw) return '';
+    return raw.length > 12 ? `${raw.slice(0, 12)}…` : raw;
+  }
+
+  function historyRecordLabel(record) {
+    if (!record) return 'registro ausente';
+    const parts = [historyToolLabel(record.tool)];
+    const fileName = isDiagnosticsRecord(record) ? diagnosticsFileName(record) : '';
+    if (fileName) parts.push(fileName);
+    const date = formatHistoryDate(record.recordedAt);
+    if (date) parts.push(date);
+    return parts.join(' · ');
+  }
+
+  function omittedText(count, singular, plural) {
+    if (!count) return '';
+    if (count === 1) return `Se omitió 1 ${singular} para mantener la vista legible.`;
+    return `Se omitieron ${count} ${plural} para mantener la vista legible.`;
+  }
+
+  function comparisonLabel(basis) {
+    if (basis === 'identical-inputs-identical-output') return 'misma salida';
+    if (basis === 'identical-inputs-different-output') return 'distinta salida';
+    if (basis === 'changed-parameter') return 'parámetro cambiado';
+    return 'comparación automática';
+  }
+
+  function identicalInputComparison(row) {
+    return row && (row.basis === 'identical-inputs-identical-output' || row.basis === 'identical-inputs-different-output');
+  }
+
+  function timeDistance(left, right) {
+    const a = Date.parse(left);
+    const b = Date.parse(right);
+    if (Number.isNaN(a) || Number.isNaN(b)) return Number.POSITIVE_INFINITY;
+    return Math.abs(a - b);
+  }
+
+  function historySummaryLines(history) {
     if (!history || history.missing) {
-      return 'No hay un registro seleccionado. Esta historia solo incluye registros que siguen guardados. El tope o la cuota pueden haber retirado otros. Esta es la historia de resultados guardados, no de revisiones de diseño ni del historial del editor.';
+      return [
+        'No hay un registro seleccionado.',
+        'Esta historia solo incluye registros que siguen guardados. El tope o la cuota pueden haber retirado otros.',
+        'Esta es la historia de resultados guardados, no de revisiones de diseño ni del historial del editor.',
+      ];
     }
     const record = history.record;
     const lines = [
-      `Historia del resultado ${record.id}: ${record.tool}, proyecto ${record.project}, modelo ${record.model}, fecha ${record.recordedAt}.`,
-      'Esta historia solo incluye registros que siguen guardados. El tope o la cuota pueden haber retirado otros. Esta es la historia de resultados guardados, no de revisiones de diseño ni del historial del editor.',
+      `${historyRecordLabel(record)}. Proyecto ${record.project}.`,
+      'Esta historia solo incluye registros que siguen guardados. El tope o la cuota pueden haber retirado otros.',
+      'Esta es la historia de resultados guardados, no de revisiones de diseño ni del historial del editor.',
     ];
-    for (const warning of history.warnings) lines.push(warning);
     const diagnostics = history.provenance.diagnostics;
     const dependents = history.provenance.dependents;
     const external = history.provenance.external;
-    if (!diagnostics.length && !dependents.length && !external.length) {
+    if (!diagnostics.length && !dependents.total && !external.length) {
       lines.push('Procedencia: este registro no declara diagnósticos guardados ni una dependencia externa.');
     } else {
       if (diagnostics.length) {
-        lines.push(`Procedencia: depende de ${diagnostics.length} registro${diagnostics.length === 1 ? '' : 's'} de diagnósticos${diagnostics.map((item) => ` ${item.ref} (${item.recordedAt || 'fecha ausente'})`).join(',')}.`);
+        lines.push(`Procedencia: depende de ${diagnostics.length} ${diagnostics.length === 1 ? 'registro' : 'registros'} de diagnósticos.`);
       }
-      if (dependents.length) {
-        lines.push(`Procedencia: ${dependents.length} simulación${dependents.length === 1 ? '' : 'es'} guardada${dependents.length === 1 ? '' : 's'} depende${dependents.length === 1 ? '' : 'n'} de este registro${dependents.map((item) => ` ${item.id} (${item.recordedAt})`).join(',')}.`);
+      if (dependents.total) {
+        lines.push(`Procedencia: ${dependents.total} ${dependents.total === 1 ? 'simulación guardada depende' : 'simulaciones guardadas dependen'} de este registro.`);
+        const omittedDependents = omittedText(dependents.omitted, 'simulación dependiente', 'simulaciones dependientes');
+        if (omittedDependents) lines.push(omittedDependents);
       }
-      for (const dep of external) {
-        lines.push(`Procedencia: referencia ${dep.label || dep.ref || 'CellForge'} como dependencia externa. No es un registro guardado.`);
+      if (external.length) {
+        lines.push('Procedencia: hay una dependencia externa CellForge. No es un registro guardado.');
       }
     }
     const runCount = history.runs.total;
@@ -750,29 +814,30 @@
       lines.push('No hay otras ejecuciones guardadas del mismo proyecto, herramienta y modelo.');
     } else {
       lines.push(`Hay ${runCount} ejecuciones guardadas del mismo proyecto, herramienta y modelo, en orden de fecha. Se muestran ${history.runs.shown.length}.`);
-      if (history.runs.omitted) {
-        lines.push(`Se omitieron ${history.runs.omitted} ejecuciones para mantener la vista legible.`);
-      }
-      const changed = history.runs.steps.filter((step) => step.diff && step.diff.lines && step.diff.lines.length);
+      const omittedRuns = omittedText(history.runs.omitted, 'ejecución', 'ejecuciones');
+      if (omittedRuns) lines.push(omittedRuns);
+      const changed = history.runs.steps.filter((step) => (
+        step.inputChanged || step.outputChanged || (step.diff && step.diff.lines && step.diff.lines.length)
+      ));
       if (!changed.length) {
-        lines.push('Entre las ejecuciones mostradas no cambian parámetros, semilla, métricas ni huellas en los campos guardados.');
+        lines.push('Ningún par consecutivo mostrado cambió parámetros, semilla, métricas o huellas.');
+      } else if (changed.length === 1) {
+        lines.push('1 par consecutivo mostrado cambió parámetros, semilla, métricas o huellas.');
       } else {
-        lines.push(`Entre pares consecutivos mostrados hay ${changed.length} cambio${changed.length === 1 ? '' : 's'} de parámetros, semilla, métricas o huellas.`);
+        lines.push(`${changed.length} pares consecutivos mostrados cambiaron parámetros, semilla, métricas o huellas.`);
       }
     }
     if (history.evidence.declared.total) {
-      lines.push(`Evidencia declarada por el usuario: ${history.evidence.declared.total} enlace${history.evidence.declared.total === 1 ? '' : 's'}, ordenados por fecha de declaración. Esa declaración es del usuario.`);
-      if (history.evidence.declared.omitted) {
-        lines.push(`Se omitieron ${history.evidence.declared.omitted} enlaces de evidencia declarada para mantener la vista legible.`);
-      }
+      lines.push(`Evidencia declarada por el usuario: ${history.evidence.declared.total} ${history.evidence.declared.total === 1 ? 'enlace' : 'enlaces'}, ordenados por fecha de declaración.`);
+      const omittedDeclared = omittedText(history.evidence.declared.omitted, 'enlace de evidencia declarada', 'enlaces de evidencia declarada');
+      if (omittedDeclared) lines.push(omittedDeclared);
     } else {
       lines.push('No hay evidencia declarada por el usuario sobre este resultado.');
     }
     if (history.evidence.automatic.total) {
-      lines.push(`Comparaciones automáticas deterministas: ${history.evidence.automatic.total}. Son coincidencias o diferencias de huellas y parámetros ya guardados. No son apoyo científico ni evidencia declarada.`);
-      if (history.evidence.automatic.omitted) {
-        lines.push(`Se omitieron ${history.evidence.automatic.omitted} comparaciones automáticas para mantener la vista legible.`);
-      }
+      lines.push(`Comparaciones automáticas deterministas: ${history.evidence.automatic.total}. No son apoyo científico ni evidencia declarada.`);
+      const omittedComparisons = omittedText(history.evidence.automatic.omitted, 'comparación automática', 'comparaciones automáticas');
+      if (omittedComparisons) lines.push(omittedComparisons);
     } else {
       lines.push('No hay una comparación automática determinista con otro registro del mismo grupo.');
     }
@@ -781,7 +846,7 @@
     } else {
       lines.push(`Integridad: ${history.integrity.issues.map((item) => item.message).join(' ')}`);
     }
-    return lines.join(' ');
+    return lines;
   }
 
   function resultHistory(store, id) {
@@ -795,7 +860,11 @@
         readOnly: true,
         record: null,
         warnings: [],
-        provenance: { diagnostics: [], dependents: [], external: [] },
+        provenance: {
+          diagnostics: [],
+          dependents: { total: 0, shown: [], omitted: 0 },
+          external: [],
+        },
         runs: { total: 0, shown: [], omitted: 0, steps: [] },
         evidence: {
           declared: { total: 0, shown: [], omitted: 0 },
@@ -806,9 +875,11 @@
           runs: HISTORY_RUN_LIMIT,
           comparisons: HISTORY_COMPARISON_LIMIT,
           declared: HISTORY_DECLARED_LIMIT,
+          dependents: HISTORY_DEPENDENT_LIMIT,
         },
       };
-      missing.summary = historySummary(missing);
+      missing.summaryLines = historySummaryLines(missing);
+      missing.summary = missing.summaryLines.join(' ');
       return missing;
     }
 
@@ -818,10 +889,12 @@
       .map((dep) => ({
         kind: dep.kind,
         ref: dep.ref,
-        label: dep.label,
+        label: historyRecordLabel(dep.record) || dep.label,
         fingerprint: dep.fingerprint,
         present: !!dep.present,
         recordedAt: dep.record ? dep.record.recordedAt : '',
+        fileName: dep.record ? diagnosticsFileName(dep.record) : '',
+        tool: dep.record ? dep.record.tool : 'diagnostics',
         stored: true,
       }))
       .sort((a, b) => compareStable(a.recordedAt, a.ref, b.recordedAt, b.ref));
@@ -830,14 +903,15 @@
       .map((dep) => ({
         kind: dep.kind,
         ref: dep.ref,
-        label: dep.label,
+        label: dep.kind === 'cellforge-reference' ? 'CellForge' : (dep.label || dep.kind),
         fingerprint: dep.fingerprint,
+        fingerprintShort: shortenFingerprint(dep.fingerprint),
         present: true,
         external: true,
         stored: false,
         recordedAt: '',
       }));
-    const dependents = (provenanceInfo.dependents || [])
+    const dependentsAll = (provenanceInfo.dependents || [])
       .slice()
       .sort((a, b) => compareStable(a.recordedAt, a.id, b.recordedAt, b.id))
       .map((item) => ({
@@ -846,7 +920,15 @@
         recordedAt: item.recordedAt,
         project: item.project,
         model: item.model,
+        fileName: isDiagnosticsRecord(item) ? diagnosticsFileName(item) : '',
+        label: historyRecordLabel(item),
       }));
+    const dependentsShown = dependentsAll.slice(0, HISTORY_DEPENDENT_LIMIT);
+    const dependents = {
+      total: dependentsAll.length,
+      shown: dependentsShown,
+      omitted: Math.max(0, dependentsAll.length - dependentsShown.length),
+    };
 
     const grouped = records
       .filter((item) => item && sameHistoryGroup(record, item))
@@ -877,16 +959,21 @@
       .filter((link) => link && (link.from === record.id || link.to === record.id))
       .slice()
       .sort((a, b) => compareStable(a.declaredAt, a.id, b.declaredAt, b.id))
-      .map((link) => ({
-        kind: 'declared',
-        id: link.id,
-        relation: link.relation,
-        from: link.from,
-        to: link.to,
-        note: link.note,
-        declaredAt: link.declaredAt,
-        text: `Declarada por el usuario: ${link.relation}.`,
-      }));
+      .map((link) => {
+        const otherId = link.from === record.id ? link.to : link.from;
+        const other = records.find((item) => item && item.id === otherId) || null;
+        return {
+          kind: 'declared',
+          id: link.id,
+          relation: link.relation,
+          from: link.from,
+          to: link.to,
+          note: link.note,
+          declaredAt: link.declaredAt,
+          otherLabel: historyRecordLabel(other),
+          text: `Declarada por el usuario: ${link.relation}.`,
+        };
+      });
     const declaredShown = declared.slice(0, HISTORY_DECLARED_LIMIT);
 
     const automatic = deterministicEvidence({ records, evidence: evidenceLinks }, record.id)
@@ -898,19 +985,28 @@
       .sort((a, b) => {
         const left = records.find((item) => item && item.id === a.from) || {};
         const right = records.find((item) => item && item.id === b.from) || {};
+        const identical = Number(identicalInputComparison(b)) - Number(identicalInputComparison(a));
+        if (identical) return identical;
+        const byDistance = timeDistance(left.recordedAt, record.recordedAt) - timeDistance(right.recordedAt, record.recordedAt);
+        if (byDistance) return byDistance;
         return compareStable(left.recordedAt, a.from, right.recordedAt, b.from);
       })
-      .map((row) => ({
-        ...row,
-        scientificSupport: false,
-        text: `${row.text} Comparación automática; no es apoyo científico.`,
-      }));
+      .map((row) => {
+        const other = records.find((item) => item && item.id === row.from) || null;
+        return {
+          ...row,
+          scientificSupport: false,
+          comparisonLabel: comparisonLabel(row.basis),
+          otherLabel: historyRecordLabel(other),
+          text: `${row.text} Comparación automática; no es apoyo científico.`,
+        };
+      });
     const automaticShown = automatic.slice(0, HISTORY_COMPARISON_LIMIT);
 
     const history = {
       missing: false,
       readOnly: true,
-      record,
+      record: copyRecord(record),
       warnings: historyWarnings(record),
       provenance: { diagnostics, dependents, external },
       runs: {
@@ -945,9 +1041,11 @@
         runs: HISTORY_RUN_LIMIT,
         comparisons: HISTORY_COMPARISON_LIMIT,
         declared: HISTORY_DECLARED_LIMIT,
+        dependents: HISTORY_DEPENDENT_LIMIT,
       },
     };
-    history.summary = historySummary(history);
+    history.summaryLines = historySummaryLines(history);
+    history.summary = history.summaryLines.join(' ');
     return history;
   }
 
@@ -1400,19 +1498,25 @@
     let backupReadable = true;
     try { backup = storage.getItem(BACKUP_KEY); } catch (_) { backupReadable = false; }
     const differentBackup = backupReadable && backup != null && backup !== '' && backup !== raw;
-    const backupMatches = backupReadable && backup != null && backup !== '' && backup === raw;
-    // Recovery stays reachable from storage alone. Render must not write, and a
-    // missing notice cannot hide a backup that cannot be replaced or completed.
-    const blocked = !backupReadable || differentBackup || !backupMatches;
+    const noBackup = backupReadable && (backup == null || backup === '');
+    // Recovery stays reachable from storage alone. Render must not write.
+    // Saving is blocked only when the backup cannot be read or a different backup exists.
+    const blocked = !backupReadable || differentBackup;
+    let message;
+    if (blocked) {
+      message = 'La memoria local está corrupta y no se puede guardar porque la copia de seguridad no se puede leer o ya existe otra distinta. Descarga los valores y, si lo decides, reinicia la memoria. Esta comprobación no escribe en el almacenamiento.';
+    } else if (noBackup) {
+      message = 'La memoria local está corrupta. La próxima escritura intentará guardar una copia de seguridad. Si el guardado falla, puedes descargar el valor corrupto y, si lo decides, reiniciar la memoria. Esta comprobación no escribe en el almacenamiento.';
+    } else {
+      message = 'La memoria local está corrupta. La copia de seguridad ya coincide con el valor actual, así que la próxima escritura puede continuar. Puedes descargar el valor y, si lo decides, reiniciar la memoria. Esta comprobación no escribe en el almacenamiento.';
+    }
     return {
       needed: true,
       blocked,
       future: false,
       current: String(raw),
       backup: backupReadable && backup != null && backup !== '' ? String(backup) : null,
-      message: blocked
-        ? 'La memoria local está corrupta y no se puede guardar sin arriesgar una copia de seguridad. Descarga los valores y, si lo decides, reinicia la memoria. Esta comprobación no escribe en el almacenamiento.'
-        : 'El almacenamiento local está corrupto. La próxima escritura guardará una copia de seguridad si es posible.',
+      message,
     };
   }
 
@@ -1518,6 +1622,7 @@
     EVIDENCE_CAP,
     HISTORY_RUN_LIMIT,
     HISTORY_COMPARISON_LIMIT,
+    HISTORY_DEPENDENT_LIMIT,
     readNotice,
     rememberNotice,
     clearNotice,
