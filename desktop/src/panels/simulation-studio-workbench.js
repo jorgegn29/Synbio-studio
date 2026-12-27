@@ -53,21 +53,48 @@
   }
   function cancel() { state.worker?.terminate(); state.worker = null; state.busy = false; }
   function launchSnapshot() {
-    return {
-      source: state.source,
-      model: { ...state.model },
-      config: { ...state.config },
-      cellforgeReference: state.cellforgeReference ? { ...state.cellforgeReference } : null,
-      project: global.ResultMemory?.currentProject?.() || 'sin-proyecto',
-      derivedFromEditor: !!state.derivedFromEditor,
-      editorSourceText: state.derivedFromEditor ? String(state.editorSourceText || '') : '',
-      editorFileName: state.derivedFromEditor ? String(state.editorFileName || '') : '',
-    };
+    try {
+      return {
+        source: state.source,
+        model: { ...state.model },
+        config: { ...state.config },
+        cellforgeReference: state.cellforgeReference ? { ...state.cellforgeReference } : null,
+        project: global.ResultMemory?.currentProject?.() || 'sin-proyecto',
+        derivedFromEditor: !!state.derivedFromEditor,
+        editorSourceText: state.derivedFromEditor ? String(state.editorSourceText || '') : '',
+        editorFileName: state.derivedFromEditor ? String(state.editorFileName || '') : '',
+      };
+    } catch (_) {
+      return {
+        source: state.source,
+        model: { ...(state.model || {}) },
+        config: { ...(state.config || {}) },
+        cellforgeReference: null,
+        project: 'sin-proyecto',
+        derivedFromEditor: false,
+        editorSourceText: '',
+        editorFileName: '',
+      };
+    }
   }
   function run() {
     C.validate(state);
     cancel(); state.busy = true; state.error = ''; state.notice = ''; state.result = state.fit = null;
-    const snapshot = launchSnapshot();
+    let snapshot;
+    try {
+      snapshot = launchSnapshot();
+    } catch (_) {
+      snapshot = {
+        source: state.source,
+        model: { ...(state.model || {}) },
+        config: { ...(state.config || {}) },
+        cellforgeReference: null,
+        project: 'sin-proyecto',
+        derivedFromEditor: false,
+        editorSourceText: '',
+        editorFileName: '',
+      };
+    }
     state.worker = new Worker('panels/simulation-studio-worker.js');
     state.worker.onmessage = ({ data }) => {
       state.busy = false;

@@ -412,6 +412,89 @@ test('quota eviction also prunes dangling diagnostics dependencies', () => {
   assert.equal(loaded.store.records.every((row) => (row.dependencies || []).every((dep) => dep.kind !== 'diagnostics-record' || loaded.store.records.some((item) => item.id === dep.ref))), true);
 });
 
+test('a pre-existing missing diagnostics reference survives a later save and is still reported', () => {
+  const storage = memoryStorage();
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'p1',
+    sourceText: 'circuit x {}',
+    markers: [{ code: 'I-OK', severity: 'info', message: 'ok' }],
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const recorded = core.recordSimulation(diag.store, simPayload({
+    diagnosticsRecordId: diag.record.id,
+    diagnosticsFingerprint: diag.record.outputFingerprint,
+  }));
+  const stripped = {
+    ...recorded.store,
+    records: recorded.store.records.filter((row) => row.id !== diag.record.id),
+  };
+  const saved = core.save(storage, stripped);
+  assert.equal(saved.ok, true);
+  const loaded = core.load(storage);
+  const simulation = loaded.store.records.find((row) => row.tool === 'simulation-studio');
+  assert.equal(simulation.dependencies.some((dep) => dep.kind === 'diagnostics-record' && dep.ref === diag.record.id), true);
+  assert.equal(core.verifyRecord(simulation, loaded.store).issues.some((item) => item.code === 'missing-reference'), true);
+});
+
+test('a tampered record that loses an evicted dependency still reports digest-mismatch', () => {
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'repressilator',
+    sourceText: 'circuit x {}',
+    markers: [],
+    recordedAt: '2026-12-27T09:00:00.000Z',
+  });
+  const recorded = core.recordSimulation(diag.store, simPayload({
+    diagnosticsRecordId: diag.record.id,
+    diagnosticsFingerprint: diag.record.outputFingerprint,
+    recordedAt: '2026-12-27T09:30:00.000Z',
+  }));
+  const tampered = {
+    ...recorded.store,
+    records: recorded.store.records.map((row) => (
+      row.id === recorded.record.id ? { ...row, digest: '0'.repeat(64) } : row
+    )),
+  };
+  let store = tampered;
+  for (let i = 0; i < core.RECORD_CAP - 1; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 100 },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 10, 0, i)).toISOString(),
+    })).store;
+  }
+  const remaining = store.records.find((row) => row.id === recorded.record.id);
+  assert.ok(remaining);
+  assert.equal(remaining.dependencies.some((dep) => dep.kind === 'diagnostics-record'), false);
+  assert.equal(remaining.digest, '0'.repeat(64));
+  assert.equal(core.verifyRecord(remaining, store).issues.some((item) => item.code === 'digest-mismatch'), true);
+});
+
+test('does not attach a diagnostics dependency unless that diagnostics record was saved', () => {
+  const data = {};
+  let writes = 0;
+  const storage = {
+    getItem(key) { return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null; },
+    setItem(key, value) {
+      writes += 1;
+      if (writes === 1) throw new Error('disk full');
+      data[key] = String(value);
+    },
+  };
+  const result = core.recordFinishedSimulation(storage, {
+    ...simPayload({ source: 'repressilator · parámetros estimados por SimEngine a partir de partes' }),
+    derivedFromEditor: true,
+    editorSourceText: 'circuit repressilator { gene: lacI }',
+    editorFileName: 'repressilator.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics() { return [{ code: 'I-OK', severity: 'info', message: 'ok' }]; },
+  });
+  assert.equal(result.saved, true);
+  assert.equal((result.record.dependencies || []).some((dep) => dep.kind === 'diagnostics-record'), false);
+  assert.equal(core.load(storage).store.records.every((row) => row.tool !== 'diagnostics'), true);
+});
+
 test('treats non-object records and null evidence as corrupt storage', () => {
   const badRecords = memoryStorage({
     [core.STORAGE_KEY]: JSON.stringify({ schema: core.SCHEMA, schemaVersion: 1, records: ['nope'], evidence: [] }),

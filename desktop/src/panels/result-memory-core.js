@@ -186,31 +186,38 @@
     )) || null;
   }
 
-  function pruneDangling(store) {
+  function digestWasValid(record) {
+    return text(record && record.digest) === digestOf(record);
+  }
+
+  function pruneEvicted(store, evictedIds) {
     const next = store;
-    const ids = new Set(next.records.map((record) => record.id));
+    const evicted = evictedIds instanceof Set ? evictedIds : new Set(evictedIds || []);
+    if (!evicted.size) return next;
     next.records = next.records.map((record) => {
       const dependencies = (record.dependencies || []).filter((dep) => (
-        dep.kind !== 'diagnostics-record' || ids.has(dep.ref)
+        dep.kind !== 'diagnostics-record' || !evicted.has(dep.ref)
       ));
       if (dependencies.length === (record.dependencies || []).length) return record;
+      const valid = digestWasValid(record);
       const trimmed = { ...record, dependencies };
-      trimmed.digest = digestOf(trimmed);
+      if (valid) trimmed.digest = digestOf(trimmed);
       return trimmed;
     });
-    next.evidence = next.evidence.filter((link) => ids.has(link.from) && ids.has(link.to)).slice(-EVIDENCE_CAP);
+    next.evidence = next.evidence.filter((link) => !evicted.has(link.from) && !evicted.has(link.to));
     return next;
   }
 
   function capRecords(store) {
     const next = cloneStore(store);
-    if (next.records.length > RECORD_CAP) {
-      next.records = next.records
-        .slice()
-        .sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)))
-        .slice(-RECORD_CAP);
-    }
-    return pruneDangling(next);
+    if (next.records.length <= RECORD_CAP) return next;
+    const ordered = next.records
+      .slice()
+      .sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
+    const evicted = new Set(ordered.slice(0, ordered.length - RECORD_CAP).map((record) => record.id));
+    next.records = ordered.slice(-RECORD_CAP);
+    next.evidence = next.evidence.slice(-EVIDENCE_CAP);
+    return pruneEvicted(next, evicted);
   }
 
   function cloneStore(store) {
@@ -670,9 +677,10 @@
       while (next.records.length) {
         next = cloneStore(next);
         next.records.sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
+        const evictedId = next.records[0] && next.records[0].id;
         next.records.shift();
         dropped += 1;
-        next = pruneDangling(next);
+        next = pruneEvicted(next, evictedId ? [evictedId] : []);
         try {
           attempt(next);
           return { ok: true, store: next, dropped, quota: true };
@@ -747,8 +755,10 @@
           fileName: snap.editorFileName,
           reason: 'computation',
         });
-        diagnosticsRecordId = diag.record && diag.record.id ? diag.record.id : null;
-        diagnosticsFingerprint = diag.record && diag.record.outputFingerprint ? diag.record.outputFingerprint : '';
+        if (diag.saved && diag.record && diag.record.id) {
+          diagnosticsRecordId = diag.record.id;
+          diagnosticsFingerprint = diag.record.outputFingerprint || '';
+        }
       }
       return persistSimulation(storage, {
         project: snap.project,
