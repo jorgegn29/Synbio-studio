@@ -399,6 +399,86 @@ test('lactis needs Lactococcus or L., and common host spellings still classify',
   });
 });
 
+test('restored host spellings classify in the module and the diagnostics engine', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  function theo(host) {
+    return [
+      'riboswitch x {',
+      '  type: theophylline',
+      '  mechanism: translational_ON',
+      '  platform: "CUUACUACUACUACUA"',
+      '  host: "' + host + '"',
+      '}',
+    ].join('\n');
+  }
+  function tet(host) {
+    return [
+      'riboswitch x {',
+      '  type: tetracycline',
+      '  mechanism: translational_ON',
+      '  platform: "CUUACUACUACUACUA"',
+      '  host: "' + host + '"',
+      '}',
+    ].join('\n');
+  }
+  function moduleHas(text, code) {
+    return codes(text).includes(code);
+  }
+  function engineHas(text, code) {
+    return diag.runDiagnostics(text).some((item) => item.code === code);
+  }
+
+  const eukaryotes = [
+    'humana', 'humanas', 'célula humana', 'células humanas', 'línea celular humana',
+    'rata', 'ratas', 'ratones', 'rattus', 'rata Wistar', 'Rattus norvegicus',
+    'HEK293FT', 'HEK-293FT', 'HEK293MSR', 'HEK293EBNA', 'HEK293EBNA1', 'HEK293T17',
+    'CHOK1SV', 'CHOZN', 'CHOS', 'CHOGS', 'CHODG44', 'CHODXB11', 'ExpiCHO', 'ExpiCHOS',
+    'hiPSC', 'hiPSCs', 'plantae', 'HeLaS3', 'HeLa229', 'JurkatE6',
+    'Kluyveromyces lactis', 'K. lactis', 'Cricetulus griseus',
+    'CHOK1', 'iPSCs',
+    'plants', 'plantas', 'humans', 'humanos', 'yeasts', 'levaduras', 'rats', 'mice',
+  ];
+  eukaryotes.forEach((host) => {
+    const text = theo(host);
+    assert.equal(moduleHas(text, 'W-RS-SD'), false, host + ' ' + messages(text));
+  });
+  ['humana', 'rata Wistar', 'HEK293FT', 'HEK-293FT', 'CHOK1SV', 'ExpiCHO', 'hiPSC', 'HeLaS3', 'K. lactis'].forEach((host) => {
+    assert.equal(engineHas(theo(host), 'W-RS-SD'), false, host);
+  });
+
+  const bacteria = [
+    'cyanobacteria', 'cyanobacterium', 'cyanobacterial', 'cianobacteria', 'cianobacterias',
+    'cianobacteriano', 'cianobacteriana',
+    'Lactobacillus', 'Lactiplantibacillus', 'Lacticaseibacillus', 'Limosilactobacillus',
+    'Levilactobacillus', 'Latilactobacillus', 'Ligilactobacillus', 'Lentilactobacillus',
+    'Companilactobacillus', 'Fructilactobacillus', 'Apilactobacillus',
+    'L. plantarum', 'L. casei', 'L. rhamnosus', 'L. acidophilus', 'L. reuteri', 'L. brevis',
+    'L. fermentum', 'L. delbrueckii', 'L. helveticus', 'L. salivarius', 'L. paracasei',
+    'L. sakei', 'L. gasseri', 'L. johnsonii', 'L. bulgaricus',
+    'S. lactis', 'L. lactis', 'Lactococcus lactis', 'Lactobacillus plantarum',
+    'Geobacillus', 'Paenibacillus', 'Lysinibacillus', 'Halobacillus', 'Brevibacillus',
+    'Alicyclobacillus', 'Anoxybacillus',
+    'Bradyrhizobium', 'Mesorhizobium', 'Sinorhizobium', 'Azorhizobium', 'Allorhizobium',
+    'Proteobacteria', 'Actinobacteria', 'Enterobacteria', 'micobacteria', 'micobacterias',
+    'Alphaproteobacteria', 'Gammaproteobacteria',
+    'mycoplasmas', 'vibrios', 'salmonellae', 'K 12', 'Nissle1917', 'JM109DE3',
+    'BL21DE3pLysS', 'BL21Rosetta', 'BL21DE3', 'DH10B', 'TOP10F\'', 'Streptomyces griseus',
+  ];
+  bacteria.forEach((host) => {
+    const text = tet(host);
+    assert.equal(moduleHas(text, 'W-RS-SD'), true, host + ' ' + messages(text));
+  });
+  ['cyanobacteria', 'L. plantarum', 'S. lactis', 'Geobacillus', 'Bradyrhizobium', 'K 12', 'BL21DE3pLysS', 'Nissle1917'].forEach((host) => {
+    assert.equal(engineHas(tet(host), 'W-RS-SD'), true, host);
+  });
+
+  ['Serratia marcescens', 'Rathayibacter', 'lactis', 'cholerae'].forEach((host) => {
+    assert.equal(moduleHas(tet(host), 'W-RS-SD'), false, host + ' ' + messages(tet(host)));
+  });
+  assert.equal(engineHas(tet('Serratia marcescens'), 'W-RS-SD'), false);
+  assert.equal(engineHas(tet('lactis'), 'W-RS-SD'), false);
+});
+
 test('repression and activation mechanism words keep arrow polarity', () => {
   const guanineRepress = [
     'riboswitch g {',
