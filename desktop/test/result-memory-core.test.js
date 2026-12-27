@@ -612,6 +612,12 @@ test('cap eviction is counted in dropped and written to the notice', () => {
   assert.match(persisted.notice, /Se descartó 1 registro anterior|Se descartaron 1 registro/);
   assert.equal(core.readNotice(storage), persisted.notice);
   assert.equal(core.load(storage).store.records.length, core.RECORD_CAP);
+  const later = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 4 },
+    recordedAt: '2026-12-27T18:30:00.000Z',
+  }));
+  assert.equal(later.saved, true);
+  assert.match(core.readNotice(storage), /Se descart/);
 });
 
 test('finished simulation combines backup, discard and failure into one notice', () => {
@@ -761,6 +767,118 @@ test('corrupt and future-version storage are not silently overwritten', () => {
   const futureSave = core.persistSimulation(future, simPayload());
   assert.equal(futureSave.saved, false);
   assert.equal(future.getItem(core.STORAGE_KEY), futureRaw);
+});
+
+test('pending notices accumulate across duplicates, later saves and later failures', () => {
+  const storage = memoryStorage();
+  core.save(storage, fillCap(core.emptyStore(), 500));
+  const first = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 8 },
+    recordedAt: '2026-12-27T20:00:00.000Z',
+  }));
+  assert.equal(first.saved, true);
+  assert.equal(first.dropped, 1);
+  const afterDrop = core.readNotice(storage);
+  assert.match(afterDrop, /Se descartaron 1 registro anterior/);
+
+  const duplicate = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 8 },
+    recordedAt: '2026-12-27T20:05:00.000Z',
+  }));
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(core.readNotice(storage), afterDrop);
+
+  const quiet = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 9 },
+    recordedAt: '2026-12-27T20:10:00.000Z',
+  }));
+  assert.equal(quiet.saved, true);
+  assert.match(core.readNotice(storage), /Se descartaron 2 registros anteriores/);
+  assert.equal((core.readNotice(storage).match(/Se descart/g) || []).length, 1);
+
+  const failing = {
+    getItem: (key) => storage.getItem(key),
+    setItem(key, value) {
+      if (key === core.STORAGE_KEY) throw new Error('disk full');
+      storage.setItem(key, value);
+    },
+    removeItem: (key) => storage.removeItem(key),
+  };
+  const failed = core.persistSimulation(failing, simPayload({
+    config: { ...sim.config(), seed: 10 },
+    recordedAt: '2026-12-27T20:15:00.000Z',
+  }));
+  assert.equal(failed.saved, false);
+  assert.match(core.readNotice(storage), /Se descartaron 2 registros anteriores/);
+  assert.match(core.readNotice(storage), /disk full/);
+});
+
+test('finished simulation does not double-count diagnostics drops in the pending notice', () => {
+  const storage = memoryStorage();
+  core.save(storage, fillCap(core.emptyStore(), 600));
+  const finished = core.recordFinishedSimulation(storage, {
+    ...simPayload({
+      source: 'repressilator · parámetros estimados por SimEngine a partir de partes',
+      recordedAt: '2026-12-27T21:00:00.000Z',
+    }),
+    derivedFromEditor: true,
+    editorSourceText: 'circuit repressilator { gene: lacI }',
+    editorFileName: 'repressilator.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics() { return [{ code: 'I-OK', severity: 'info', message: 'ok' }]; },
+  });
+  assert.equal(finished.saved, true);
+  assert.equal(finished.dropped, 2);
+  assert.match(finished.notice, /Se descartaron 2 registros anteriores/);
+  assert.equal(core.readNotice(storage), finished.notice);
+  assert.equal((finished.notice.match(/Se descart/g) || []).length, 1);
+});
+
+test('a second corruption can be exported and reset only after explicit confirmation', () => {
+  const storage = memoryStorage({ [core.STORAGE_KEY]: '{first broken' });
+  const first = core.persistSimulation(storage, simPayload());
+  assert.equal(first.saved, true);
+  assert.equal(storage.getItem(core.BACKUP_KEY), '{first broken');
+
+  storage.setItem(core.STORAGE_KEY, '{second broken');
+  const blocked = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 12 },
+  }));
+  assert.equal(blocked.saved, false);
+  assert.equal(storage.getItem(core.STORAGE_KEY), '{second broken');
+  assert.equal(storage.getItem(core.BACKUP_KEY), '{first broken');
+
+  const recovery = core.corruptRecovery(storage);
+  assert.equal(recovery.blocked, true);
+  const exported = core.corruptExport(storage);
+  assert.equal(exported.current.content, '{second broken');
+  assert.equal(exported.backup.content, '{first broken');
+
+  assert.equal(core.resetCorruptMemory(storage, { confirmed: false }).ok, false);
+  assert.equal(storage.getItem(core.STORAGE_KEY), '{second broken');
+  const reset = core.resetCorruptMemory(storage, { confirmed: true });
+  assert.equal(reset.ok, true);
+  assert.equal(storage.getItem(core.BACKUP_KEY), '{first broken');
+  const resumed = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 13 },
+  }));
+  assert.equal(resumed.saved, true);
+
+  const futureRaw = JSON.stringify({ schema: core.SCHEMA, schemaVersion: 99, records: [], evidence: [] });
+  const future = memoryStorage({ [core.STORAGE_KEY]: futureRaw });
+  assert.equal(core.resetCorruptMemory(future, { confirmed: true }).ok, false);
+  assert.equal(future.getItem(core.STORAGE_KEY), futureRaw);
+});
+
+test('stored memory JSON keeps only schema, schemaVersion, records and evidence', () => {
+  const storage = memoryStorage();
+  const persisted = core.persistSimulation(storage, simPayload());
+  assert.equal(persisted.saved, true);
+  const parsed = JSON.parse(storage.getItem(core.STORAGE_KEY));
+  assert.deepEqual(Object.keys(parsed).sort(), ['evidence', 'records', 'schema', 'schemaVersion']);
 });
 
 test('does not compare runs of the same model across different projects', () => {

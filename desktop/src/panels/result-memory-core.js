@@ -22,6 +22,8 @@
   const STORAGE_KEY = 'synbio-result-memory';
   const BACKUP_KEY = `${STORAGE_KEY}.corrupt`;
   const NOTICE_KEY = `${STORAGE_KEY}.notice`;
+  const NOTICE_LIMIT = 1200;
+  const NOTICE_MESSAGE_CAP = 8;
   const RECORD_CAP = 200;
   const EVIDENCE_CAP = 400;
   const RELATIONS = ['supports', 'contradicts', 'contextualizes'];
@@ -712,31 +714,78 @@
     ]);
   }
 
-  function rememberNotice(storage, message) {
-    if (!storage || typeof storage.setItem !== 'function') return;
+  function emptyNoticeState() {
+    return { dropped: 0, messages: [] };
+  }
+
+  function parseNoticeState(raw) {
+    if (!raw) return emptyNoticeState();
     try {
-      if (!message) {
-        if (typeof storage.removeItem === 'function') storage.removeItem(NOTICE_KEY);
-        else storage.setItem(NOTICE_KEY, '');
-        return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const dropped = Number(parsed.dropped);
+        return {
+          dropped: Number.isFinite(dropped) && dropped > 0 ? Math.floor(dropped) : 0,
+          messages: Array.isArray(parsed.messages)
+            ? parsed.messages.map((item) => String(item || '').trim()).filter(Boolean)
+            : [],
+        };
       }
-      storage.setItem(NOTICE_KEY, String(message));
-    } catch (_) { /* notice is best-effort */ }
+    } catch (_) { /* legacy plain-text notice */ }
+    return { dropped: 0, messages: [String(raw)] };
+  }
+
+  function formatNoticeState(state) {
+    const textValue = joinNotice([discardText(state && state.dropped), ...((state && state.messages) || [])]);
+    return textValue.length > NOTICE_LIMIT ? textValue.slice(0, NOTICE_LIMIT) : textValue;
+  }
+
+  function readNoticeState(storage) {
+    if (!storage || typeof storage.getItem !== 'function') return emptyNoticeState();
+    try { return parseNoticeState(storage.getItem(NOTICE_KEY)); } catch (_) { return emptyNoticeState(); }
+  }
+
+  function writeNoticeState(storage, state) {
+    if (!storage || typeof storage.setItem !== 'function') return formatNoticeState(state);
+    const next = {
+      dropped: state.dropped || 0,
+      messages: (state.messages || []).slice(-NOTICE_MESSAGE_CAP),
+    };
+    try { storage.setItem(NOTICE_KEY, JSON.stringify(next)); } catch (_) { /* notice is best-effort */ }
+    return formatNoticeState(next);
+  }
+
+  function accumulateNotice(storage, update) {
+    const state = readNoticeState(storage);
+    const dropped = Number(update && update.dropped);
+    if (Number.isFinite(dropped) && dropped > 0) state.dropped += Math.floor(dropped);
+    for (const message of (update && update.messages) || []) {
+      const value = String(message || '').trim();
+      if (!value || state.messages.includes(value)) continue;
+      state.messages.push(value);
+    }
+    if (!state.dropped && !state.messages.length) return '';
+    return writeNoticeState(storage, state);
+  }
+
+  function rememberNotice(storage, message) {
+    return accumulateNotice(storage, { messages: message ? [message] : [] });
   }
 
   function readNotice(storage) {
-    if (!storage || typeof storage.getItem !== 'function') return '';
-    try { return String(storage.getItem(NOTICE_KEY) || ''); } catch (_) { return ''; }
+    return formatNoticeState(readNoticeState(storage));
   }
 
   function clearNotice(storage) {
-    rememberNotice(storage, '');
+    if (!storage) return;
+    try {
+      if (typeof storage.removeItem === 'function') storage.removeItem(NOTICE_KEY);
+      else if (typeof storage.setItem === 'function') storage.setItem(NOTICE_KEY, '');
+    } catch (_) { /* notice is best-effort */ }
   }
 
-  function consumeNotice(storage) {
-    const message = readNotice(storage);
-    if (message) clearNotice(storage);
-    return message;
+  function persistableStore(store) {
+    return cloneStore(store);
   }
 
   function backupCorrupt(storage, raw) {
@@ -810,7 +859,7 @@
     }
     let dropped = next.dropped || 0;
     const attempt = (payload) => {
-      storage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      storage.setItem(STORAGE_KEY, JSON.stringify(persistableStore(payload)));
     };
     try {
       attempt(next);
@@ -860,8 +909,7 @@
     try {
       const prepared = prepareWrite(storage);
       if (!prepared.ok) {
-        const notice = buildNotice({ error: prepared.error });
-        rememberNotice(storage, notice);
+        const notice = accumulateNotice(storage, { messages: [prepared.error] });
         return {
           store: prepared.store || emptyStore(),
           record: null,
@@ -881,8 +929,9 @@
         if (!located) {
           return { ...result, saved: false, dropped: 0, error: 'El elemento duplicado no está en la memoria guardada.' };
         }
-        const notice = buildNotice({ backedUp: !!prepared.backedUp });
-        rememberNotice(storage, notice);
+        const notice = prepared.backedUp
+          ? accumulateNotice(storage, { messages: ['La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.'] })
+          : readNotice(storage);
         return {
           ...result,
           record: result.record || located,
@@ -907,8 +956,12 @@
       }
       const saved = save(storage, result.store, protect);
       if (!saved.ok) {
-        const notice = buildNotice({ backedUp: !!prepared.backedUp, error: saved.error });
-        rememberNotice(storage, notice);
+        const notice = accumulateNotice(storage, {
+          messages: [
+            prepared.backedUp ? 'La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.' : '',
+            saved.error,
+          ],
+        });
         return {
           ...result,
           saved: false,
@@ -923,8 +976,12 @@
       }
       const stored = locate(saved.store, result);
       if (!stored) {
-        const notice = buildNotice({ backedUp: !!prepared.backedUp, error: 'El elemento no quedó en la memoria guardada.' });
-        rememberNotice(storage, notice);
+        const notice = accumulateNotice(storage, {
+          messages: [
+            prepared.backedUp ? 'La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.' : '',
+            'El elemento no quedó en la memoria guardada.',
+          ],
+        });
         return {
           ...result,
           saved: false,
@@ -935,8 +992,12 @@
         };
       }
       const dropped = (result.dropped || 0) + (saved.dropped || 0);
-      const notice = buildNotice({ backedUp: !!prepared.backedUp, dropped, includeDiscard: true });
-      rememberNotice(storage, notice);
+      const notice = accumulateNotice(storage, {
+        dropped,
+        messages: prepared.backedUp
+          ? ['La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.']
+          : [],
+      });
       return {
         ...result,
         record: result.record ? stored : result.record,
@@ -985,6 +1046,83 @@
     return !!(snapshot && snapshot.derivedFromEditor && String(snapshot.editorSourceText || '').length);
   }
 
+  function corruptRecovery(storage) {
+    if (!storage || typeof storage.getItem !== 'function') {
+      return { needed: false, blocked: false };
+    }
+    let raw = null;
+    let backup = null;
+    try { raw = storage.getItem(STORAGE_KEY); } catch (_) {
+      return { needed: false, blocked: false };
+    }
+    if (raw == null || raw === '') return { needed: false, blocked: false };
+    const loaded = parseStore(raw);
+    if (loaded.unsupportedVersion != null) {
+      return {
+        needed: false,
+        blocked: false,
+        future: true,
+        message: 'La memoria local usa una versión de esquema no admitida. No se sobrescribe.',
+      };
+    }
+    if (!loaded.corrupt) return { needed: false, blocked: false };
+    let backupReadable = true;
+    try { backup = storage.getItem(BACKUP_KEY); } catch (_) { backupReadable = false; }
+    const differentBackup = backupReadable && backup != null && backup !== '' && backup !== raw;
+    const notice = readNotice(storage);
+    const backupFailed = /copia de la memoria corrupta/i.test(notice);
+    const blocked = !backupReadable || differentBackup || backupFailed;
+    return {
+      needed: true,
+      blocked,
+      future: false,
+      current: String(raw),
+      backup: backupReadable && backup != null ? String(backup) : null,
+      message: blocked
+        ? 'No se puede guardar la memoria corrupta sin pisar una copia de seguridad. Descarga los valores y, si lo decides, reinicia la memoria.'
+        : 'El almacenamiento local está corrupto. La próxima escritura guardará una copia de seguridad si es posible.',
+    };
+  }
+
+  function corruptExport(storage) {
+    const recovery = corruptRecovery(storage);
+    return {
+      current: {
+        name: 'synbio-result-memory.corrupt-current.txt',
+        content: recovery.current || '',
+      },
+      backup: recovery.backup != null
+        ? { name: 'synbio-result-memory.corrupt-backup.txt', content: recovery.backup }
+        : null,
+    };
+  }
+
+  function resetCorruptMemory(storage, options) {
+    if (!options || options.confirmed !== true) {
+      return { ok: false, error: 'El reinicio de la memoria requiere una confirmación explícita.' };
+    }
+    if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
+      return { ok: false, error: 'No se pudo reiniciar la memoria local.' };
+    }
+    let raw;
+    try { raw = storage.getItem(STORAGE_KEY); } catch (error) {
+      return { ok: false, error: error && error.message };
+    }
+    const loaded = parseStore(raw);
+    if (loaded.unsupportedVersion != null) {
+      return { ok: false, error: 'Una versión de esquema futura no se reinicia desde aquí.' };
+    }
+    if (!loaded.corrupt) {
+      return { ok: false, error: 'La memoria no está corrupta.' };
+    }
+    try {
+      storage.setItem(STORAGE_KEY, JSON.stringify(emptyStore()));
+      return { ok: true, store: emptyStore() };
+    } catch (error) {
+      return { ok: false, error: error && error.message };
+    }
+  }
+
   function recordFinishedSimulation(storage, snapshot, result, hooks) {
     const snap = snapshot || {};
     const output = result || {};
@@ -1031,13 +1169,7 @@
       saved.dropped = dropped;
       saved.diagnosticsDropped = diagnosticsDropped;
       saved.backedUp = backedUp || !!saved.backedUp;
-      saved.notice = buildNotice({
-        backedUp: saved.backedUp,
-        dropped,
-        includeDiscard: dropped > 0,
-        error: saved.saved ? diagnosticsError : joinNotice([diagnosticsError, saved.error]),
-      });
-      rememberNotice(storage, saved.notice);
+      saved.notice = readNotice(storage);
       return saved;
     } catch (error) {
       return { saved: false, error: error && error.message, record: null, duplicate: false };
@@ -1054,7 +1186,10 @@
     readNotice,
     rememberNotice,
     clearNotice,
-    consumeNotice,
+    accumulateNotice,
+    corruptRecovery,
+    corruptExport,
+    resetCorruptMemory,
     RELATIONS,
     sha256,
     canonicalize,

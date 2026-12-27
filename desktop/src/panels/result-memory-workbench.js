@@ -360,7 +360,9 @@
     } else if (loaded.corrupt) {
       notices.push('El almacenamiento local está corrupto. La próxima escritura guardará una copia de seguridad si es posible; si no, no se sobrescribirá.');
     }
-    const remembered = C.consumeNotice ? C.consumeNotice(storage()) : '';
+    const recovery = C.corruptRecovery ? C.corruptRecovery(storage()) : { blocked: false };
+    if (recovery.blocked && recovery.message) notices.push(recovery.message);
+    const remembered = C.readNotice ? C.readNotice(storage()) : '';
     if (remembered) state.sessionNotice = remembered;
     const seen = new Set();
     for (const part of [state.sessionNotice, state.notice]) {
@@ -373,7 +375,10 @@
       ? `<p class="rm-error" role="alert">${esc(state.error)}</p>`
       : `<p role="status">${esc(notices.join(' '))}</p>`;
     const empty = !(store.records || []).length;
-    $('#rmMain').innerHTML = empty
+    const recoveryCard = recovery.blocked
+      ? `<section class="rm-card"><h3>Memoria corrupta</h3><p>${esc(recovery.message)}</p><div class="rm-actions"><button data-rm="download-corrupt-current">Descargar valor corrupto</button>${recovery.backup != null ? '<button data-rm="download-corrupt-backup">Descargar copia de seguridad</button>' : ''}<button data-rm="reset-memory">Reiniciar memoria</button></div></section>`
+      : '';
+    $('#rmMain').innerHTML = recoveryCard + (empty
       ? `<section class="rm-card"><h2>Sin registros</h2><p>No hay ejecuciones guardadas. Ejecuta Simulation Studio o registra los diagnósticos del editor. Esta vista no muestra datos de ejemplo.</p></section>`
       : `<div class="rm-actions">
           <button data-rm="view-graph" ${state.view === 'graph' ? 'disabled' : ''}>Grafo 3D</button>
@@ -390,7 +395,7 @@
             </div>
           </div>
           <div id="rmDetail">${detailView(store)}</div>
-        </div>`;
+        </div>`);
     if (!empty && state.view === 'graph') mountGraph($('#rmScene'), store);
     else disposeGraph();
   }
@@ -415,6 +420,16 @@
     state.selected = result.record?.id || state.selected;
   }
 
+  function downloadText(name, content) {
+    const blob = new Blob([String(content || '')], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   function action(event) {
     const button = event.target.closest('[data-rm], [data-rm-select]');
     if (!button) return;
@@ -430,6 +445,20 @@
       if (key === 'record-diagnostics') recordDiagnosticsFromEditor();
       if (key === 'view-graph') state.view = 'graph';
       if (key === 'view-list') { state.view = 'list'; disposeGraph(); }
+      if (key === 'download-corrupt-current' || key === 'download-corrupt-backup') {
+        const exported = C.corruptExport(storage());
+        const file = key === 'download-corrupt-backup' ? exported.backup : exported.current;
+        if (!file) throw new Error('No hay una copia de seguridad para descargar.');
+        downloadText(file.name, file.content);
+        state.notice = `Se descargó ${file.name}.`;
+      }
+      if (key === 'reset-memory') {
+        const confirmed = global.confirm('¿Reiniciar la memoria local? La copia de seguridad no se borra. Esta acción solo continúa si la confirmas.');
+        if (!confirmed) return;
+        const reset = C.resetCorruptMemory(storage(), { confirmed: true });
+        if (!reset.ok) throw new Error(reset.error || 'No se pudo reiniciar la memoria.');
+        state.notice = 'Memoria reiniciada. La copia de seguridad se conservó.';
+      }
       if (key === 'declare') {
         const to = $('[data-rm="evidence-to"]')?.value;
         const relation = $('[data-rm="evidence-relation"]')?.value;
