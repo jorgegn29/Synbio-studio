@@ -106,6 +106,15 @@ test('an unknown ligand type emits W-RS-TYPE', () => {
   const bad = CLEAN.replace('theophylline', 'caffeine');
   assert.equal(codes(bad).includes('W-RS-TYPE'), true, messages(bad));
   assert.equal(codes(bad).includes('I-RS'), false, messages(bad));
+  assert.match(messages(bad), /clase no cubierta por esta auditoría/);
+});
+
+test('known natural riboswitch classes are not W-RS-TYPE', () => {
+  ['TPP', 'FMN', 'SAM', 'glycine', 'cobalamin', 'fluoride', 'c-di-GMP', 'preQ1'].forEach((ligand) => {
+    const text = CLEAN.replace('theophylline', ligand);
+    assert.equal(codes(text).includes('W-RS-TYPE'), false, ligand + ' ' + messages(text));
+    assert.equal(codes(text).includes('W-RS-SEQ'), false, ligand + ' ' + messages(text));
+  });
 });
 
 test('a theophylline type whose aptamer lacks the Jenison motifs emits W-RS-SEQ', () => {
@@ -138,15 +147,21 @@ test('the xpt guanine aptamer is not rejected by the unused engine consensus', (
   assert.equal(codes(text).includes('W-RS-CLASS'), false, messages(text));
 });
 
-test('a lysine leader that matches the local consensus stays without W-RS-SEQ', () => {
-  const text = [
+test('lysine sequences are not scored with the nonspecific GGA-UCC consensus', () => {
+  const matched = [
     'riboswitch lys {',
     '  type: "lysine"',
     '  mechanism: "translational_OFF"',
     '  sequence: "' + LYS + '"',
     '}',
   ].join('\n');
-  assert.equal(codes(text).includes('W-RS-SEQ'), false, messages(text));
+  assert.equal(codes(matched).includes('W-RS-SEQ'), false, messages(matched));
+
+  const unmatched = matched.replace(LYS, 'CCCCAAAAGGGGUUUUAAAACCCCGGGG');
+  assert.equal(codes(unmatched).includes('W-RS-SEQ'), false, messages(unmatched));
+
+  const theoOnLysine = matched.replace(LYS, THEO);
+  assert.equal(codes(theoOnLysine).includes('W-RS-SEQ'), true, messages(theoOnLysine));
 });
 
 test('a translational mechanism with a declared platform and no Shine-Dalgarno emits W-RS-SD', () => {
@@ -232,6 +247,85 @@ test('kd and dynamic_range must be positive numbers and invalid values are not r
 
   assert.equal(codes(CLEAN).includes('W-RS-KD'), false, messages(CLEAN));
   assert.equal(codes(CLEAN).includes('W-RS-RANGE'), false, messages(CLEAN));
+});
+
+test('kd accepts concentration units and scientific notation, and dynamic_range accepts x or fold', () => {
+  ['0.1 uM', '100 nM', '1e-7', '1e-7 M', '50 µM', '50 μM', '2 pM', '3 mM'].forEach((raw) => {
+    const text = CLEAN.replace('kd: 0.1', 'kd: ' + raw);
+    assert.equal(codes(text).includes('W-RS-KD'), false, raw + ' ' + messages(text));
+  });
+  ['0 uM', '-1e-7', 'nM'].forEach((raw) => {
+    const text = CLEAN.replace('kd: 0.1', 'kd: ' + raw);
+    assert.equal(codes(text).includes('W-RS-KD'), true, raw + ' ' + messages(text));
+  });
+  ['20x', '20-fold', '20 fold', '20×'].forEach((raw) => {
+    const text = CLEAN.replace('dynamic_range: 20', 'dynamic_range: ' + raw);
+    assert.equal(codes(text).includes('W-RS-RANGE'), false, raw + ' ' + messages(text));
+  });
+  const zeroFold = CLEAN.replace('dynamic_range: 20', 'dynamic_range: 0x');
+  assert.equal(codes(zeroFold).includes('W-RS-RANGE'), true, messages(zeroFold));
+});
+
+test('an RBS part name is not treated as an invalid sequence or a platform without Shine-Dalgarno', () => {
+  const named = CLEAN.replace('}', '  rbs: "BBa_B0034"\n  host: E_coli\n}');
+  assert.equal(codes(named).includes('W-RS-CHARS'), false, messages(named));
+  assert.equal(codes(named).includes('W-RS-SD'), false, messages(named));
+
+  const unknown = CLEAN.replace('}', '  platform: "BBa_B0035"\n  host: E_coli\n}');
+  assert.equal(codes(unknown).includes('W-RS-CHARS'), false, messages(unknown));
+  assert.equal(codes(unknown).includes('W-RS-SD'), false, messages(unknown));
+});
+
+test('tetracycline does not emit W-RS-SD unless a bacterial host is declared', () => {
+  const base = [
+    'riboswitch tet {',
+    '  type: "tetracycline"',
+    '  mechanism: "translational_OFF"',
+    '  platform: "CCCCAAAAUUUUGGGG"',
+    '}',
+  ].join('\n');
+  assert.equal(codes(base).includes('W-RS-SD'), false, messages(base));
+  assert.equal(codes(base.replace('}', '  host: S_cerevisiae\n}')).includes('W-RS-SD'), false);
+  assert.equal(codes(base.replace('}', '  host: E_coli\n}')).includes('W-RS-SD'), true, messages(base.replace('}', '  host: E_coli\n}')));
+});
+
+test('eukaryotic host names are accent-folded', () => {
+  ['mamífero', 'eukaryotic', 'eucariota', 'mouse', 'ratón', 'HeLa'].forEach((host) => {
+    const text = CLEAN.replace('}', '  platform: "CCCCAAAAUUUUGGGG"\n  host: ' + host + '\n}');
+    assert.equal(codes(text).includes('W-RS-SD'), false, host + ' ' + messages(text));
+  });
+});
+
+test('repression and activation mechanism words keep arrow polarity', () => {
+  const guanineRepress = [
+    'riboswitch g {',
+    '  type: "guanine"',
+    '  mechanism: "repression"',
+    '}',
+  ].join('\n');
+  assert.equal(codes(guanineRepress).includes('W-RS-MECH'), false, messages(guanineRepress));
+  assert.equal(codes(guanineRepress).includes('W-RS-CLASS'), false, messages(guanineRepress));
+
+  const guanineActivate = guanineRepress.replace('repression', 'activation');
+  assert.equal(codes(guanineActivate).includes('W-RS-CLASS'), true, messages(guanineActivate));
+
+  const spanish = guanineRepress.replace('repression', 'represión');
+  assert.equal(codes(spanish).includes('W-RS-MECH'), false, messages(spanish));
+
+  const arrow = guanineRepress.replace('repression', 'OFF->ON');
+  assert.equal(codes(arrow).includes('W-RS-CLASS'), true, messages(arrow));
+});
+
+test('catalog sequence references resolve only in sequence fields', () => {
+  const kdRef = 'sequence kdref = "0.1"\nriboswitch { type: "theophylline" mechanism: "translational_ON" kd: kdref }\n';
+  assert.equal(codes(kdRef).includes('W-RS-KD'), true, messages(kdRef));
+
+  const typeRef = 'sequence typeref = "theophylline"\nriboswitch { type: typeref mechanism: "translational_ON" kd: 0.1 }\n';
+  assert.equal(core.evaluateSource(typeRef).designs[0].type.text, 'typeref');
+  assert.equal(codes(typeRef).includes('W-RS-TYPE'), true, messages(typeRef));
+
+  const seqRef = 'sequence apt = "' + THEO + '"\nriboswitch { type: "theophylline" aptamer: apt }\n';
+  assert.equal(core.evaluateSource(seqRef).designs[0].aptamer.rna.indexOf('AUACCA') >= 0, true);
 });
 
 test('invalid letters emit W-RS-CHARS', () => {

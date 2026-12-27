@@ -246,13 +246,13 @@
       50 (PrimeEditingPegRna). No efficiency calculation and no
       genomic off-target prediction. No sequence rewrite.
    52 Riboswitch audit (W-RS-* / I-RS): local audit of a declared
-      riboswitch. Checks an unknown ligand type, a declared aptamer
-      sequence against the Jenison 1994 theophylline motifs or the
-      local lysine consensus, a translational mechanism whose declared
-      expression platform has no recognizable Shine-Dalgarno, a
-      mechanism that contradicts the characterized class (warning, not
-      impossibility), and kd or dynamic_range that is not a positive
-      number. Opens only on a riboswitch block with real content.
+      riboswitch. Checks a ligand class this audit does not cover, a
+      declared theophylline aptamer against the Jenison 1994 motifs, a
+      translational mechanism whose declared sequence platform has no
+      recognizable Shine-Dalgarno, a mechanism that contradicts the
+      characterized class (warning, not impossibility), and kd or
+      dynamic_range that is not a positive number. Opens only on a
+      riboswitch block with real content.
       `let sensor: Riboswitch = sense("HER2")` does not open it. Not
       rule 47 (toehold switches) and not the folding of
       rna-structure-engine.js. Does not predict ON/OFF, does not

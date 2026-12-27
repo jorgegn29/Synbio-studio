@@ -32,9 +32,14 @@
      `utr:`, `five_prime_utr:`, `rbs:`
    - huésped: `host:`, `organism:`, `chassis:`
    Un valor puede ir entre comillas o desnudo, con prefijo `dna:` o
-   `rna:`, o nombrar un `sequence nombre = "..."` del mismo archivo.
-   El catálogo se resuelve PRIMERO; un valor vacío o solo con
-   separadores no cuenta. Los comentarios se anulan primero. La
+   `rna:`. Solo los campos de secuencia (`aptamer:`, `sequence:`,
+   `rna:`, `dna:`, `platform:`, `expression_platform:`, `utr:`,
+   `five_prime_utr:`, `rbs:`) pueden nombrar un
+   `sequence nombre = "..."` del mismo archivo. `type:`,
+   `mechanism:`, `kd:`, `dynamic_range:` y `host:` no se
+   resuelven contra ese catálogo. El catálogo se resuelve
+   PRIMERO en esos campos de secuencia; un valor vacío o solo
+   con separadores no cuenta. Los comentarios se anulan primero. La
    llave `{` puede ir en la línea siguiente. Un valor desnudo se
    corta en `^[ \t]+(?:<claves>)\s*[:=]`. El cierre ignora `}`
    dentro de comillas. Las flechas `>`, `->` y `→` de un mecanismo
@@ -42,39 +47,48 @@
    equivalentes.
 
    Comprobaciones, solo cuando el dato necesario está declarado:
-   - W-RS-TYPE: `type:` / `ligand:` declarado que no es
-     theophylline, tetracycline, lysine, guanine ni adenine, ni
-     un alias de esas clases. El snippet del lenguaje ofrece
-     esas cinco.
+   - W-RS-TYPE: `type:` / `ligand:` declarado que esta
+     auditoría no reconoce. El mensaje dice que es una clase
+     no cubierta. Se reconocen theophylline, tetracycline,
+     lysine, guanine, adenine y las clases naturales TPP, FMN,
+     SAM, glycine, cobalamin, fluoride, c-di-GMP y preQ1, con
+     alias habituales. Reconocer una clase no implica
+     comprobar su secuencia.
    - W-RS-SEQ: hay secuencia o aptámero y un tipo conocido, y
      la secuencia no es compatible con esa clase.
      Teofilina: Jenison 1994 conserva AUACCA y CCUUGG(C/A)AG.
      Si falta alguno, se avisa. No se exige la secuencia
      completa de un clon.
-     Lisina: se busca el consenso local GGA…UCC ya usado por
-     rna-structure-engine.js, que reconoce el líder lysC
-     guardado en ese motor. Es un barrido de consenso, no un
-     plegado. Si no aparece, se avisa.
-     Guanina, adenina y tetraciclina: no se exige un consenso
-     lineal. Sí se avisa si la secuencia lleva los dos motivos
-     de Jenison, o el consenso de lisina, porque eso apunta a
-     otra clase. El aptámero xpt no se rechaza.
+     Cualquier otra clase conocida: se avisa solo si la
+     secuencia lleva esos dos motivos de teofilina. No se usa
+     el consenso de lisina GGA…UCC: es demasiado inespecífico
+     para tratarlo como prueba de compatibilidad. El aptámero
+     xpt no se rechaza. Tampoco se exige un consenso de TPP,
+     FMN, SAM, glicina, cobalamina, fluoruro, c-di-GMP o preQ1.
      Tetraciclina: Berens 2001 seleccionó el aptámero; Xiao
      2008 resume que los extremos de P1 y P2 son dispensables
      y que L3 es necesario. No se exige una única secuencia
      publicada.
    - W-RS-SD: mecanismo traslacional y plataforma de expresión
      declarada (`platform:`, `expression_platform:`, `utr:`,
-     `five_prime_utr:` o `rbs:`) sin un Shine-Dalgarno
-     reconocible. Un aptámero solo, sin plataforma, no dispara
-     el aviso: el aptámero de teofilina no lleva SD. Un huésped
-     eucariota declarado (levadura, mamífero, planta) tampoco,
-     porque ahí el inicio no usa Shine-Dalgarno. Los motivos
-     AGGAGG, AAGGAG, GGAGG y variantes cercanas son la misma
-     heurística local que ya usa la regla 47, no un umbral de
-     un artículo. Shine y Dalgarno 1974 describen el sitio.
-     Desai y Gallivan 2004 colocaron el aptámero mTCT8-4 cinco
-     bases aguas arriba del sitio de unión del ribosoma.
+     `five_prime_utr:` o `rbs:`) que es una secuencia y no
+     tiene un Shine-Dalgarno reconocible. Un nombre de pieza,
+     por ejemplo `BBa_B0034`, no se trata como secuencia: si
+     la pieza RBS está en la tabla local del repo, se usa su
+     secuencia; si no, no se avisa. Un aptámero solo, sin
+     plataforma, no dispara el aviso. Un huésped eucariota
+     declarado tampoco, porque ahí el inicio no usa
+     Shine-Dalgarno. El huésped se pliega sin acentos, con la
+     misma lista de crispr-guide-core.js más eukaryotic,
+     eucariota, mouse y ratón. En tetraciclina no se emite
+     W-RS-SD salvo que se declare un huésped bacteriano: esos
+     riboswitches se usan sobre todo en eucariotas. Los
+     motivos AGGAGG, AAGGAG, GGAGG y variantes cercanas son
+     la misma heurística local que ya usa la regla 47, no un
+     umbral de un artículo. Shine y Dalgarno 1974 describen
+     el sitio. Desai y Gallivan 2004 colocaron el aptámero
+     mTCT8-4 cinco bases aguas arriba del sitio de unión del
+     ribosoma.
    - W-RS-CLASS: el mecanismo contradice lo caracterizado para
      esa clase. Es un aviso, no una imposibilidad: la
      plataforma se puede rediseñar.
@@ -91,12 +105,19 @@
      Tetraciclina: hay diseños ON y OFF. No se avisa solo por
      el mecanismo.
    - W-RS-MECH: mecanismo declarado que no se lee como ON u
-     OFF, ni como una flecha OFF→ON u ON→OFF.
+     OFF. Se reconocen repression, repressor, inhibitory,
+     activation, activator y los equivalentes en español
+     represión, activación, inhibidor y activador, además de
+     una flecha OFF→ON u ON→OFF. Las flechas no se borran.
    - W-RS-KD: `kd:` declarado que no es un número positivo.
-     0, un negativo o un texto no se leen como otro Kd. No se
-     compara el valor con un Kd publicado.
+     Se acepta notación científica y una unidad de
+     concentración (pM, nM, uM, µM, μM, mM, M). 0, un
+     negativo o un texto no se leen como otro Kd. No se
+     comparan unidades ni se compara el valor con un Kd
+     publicado.
    - W-RS-RANGE: `dynamic_range:` declarado que no es un
-     número positivo. No se inventa un mínimo de rango.
+     número positivo. Se aceptan los sufijos `x`, `×` y
+     `fold`. No se inventa un mínimo de rango.
    - W-RS-CHARS: carácter fuera de A/C/G/U/T en una secuencia.
    - I-RS: resumen cuando no hay avisos.
 
@@ -149,7 +170,7 @@
   const SHINE = 'Shine J, Dalgarno L. 1974. Proc Natl Acad Sci USA 71:1342-1346. doi:10.1073/pnas.71.4.1342: el extremo 3\' del ARNr 16S se aparea con el sitio de unión del ribosoma.';
   const LIMIT = 'Límites: no predice ON/OFF, no calcula Kd, no pliega. Heurística local. Sin red.';
   const SD_HEURISTIC = 'Los motivos Shine-Dalgarno reconocibles (AGGAGG, AAGGAG, GGAGG y variantes cercanas) son la misma heurística local que ya usa la auditoría de toehold; no son un umbral publicado.';
-  const LYS_HEURISTIC = 'El consenso GGA seguido de 5 a 10 nt y UCC es el barrido local de rna-structure-engine.js, no un plegado ni una prueba de unión.';
+  const TYPE_NOTE = 'Es una clase no cubierta por esta auditoría.';
 
   const CITE = {
     jenison: JENISON,
@@ -162,7 +183,7 @@
     shine: SHINE,
     limit: LIMIT,
     sdHeuristic: SD_HEURISTIC,
-    lysHeuristic: LYS_HEURISTIC,
+    typeNote: TYPE_NOTE,
   };
 
   const FIELD_KEYS = {
@@ -186,6 +207,21 @@
   const SEQ_KEYS = { sequence: true, rna: true, dna: true };
   const PLAT_KEYS = { platform: true, expression_platform: true, utr: true, five_prime_utr: true, rbs: true };
   const HOST_KEYS = { host: true, organism: true, chassis: true };
+  const SEQ_RESOLVE_KEYS = {
+    aptamer: true, aptamer_sequence: true,
+    sequence: true, rna: true, dna: true,
+    platform: true, expression_platform: true, utr: true,
+    five_prime_utr: true, rbs: true,
+  };
+
+  const RBS_PARTS = {
+    bba_b0034: 'AAAGAGGAGAAA',
+    b0034: 'AAAGAGGAGAAA',
+    bba_b0032: 'TCACACAGGAAAG',
+    b0032: 'TCACACAGGAAAG',
+    bba_b0031: 'TCACACAGGAAAG',
+    b0031: 'TCACACAGGAAAG',
+  };
   const OPEN_KEYS = {
     type: true, ligand: true, class: true,
     mechanism: true, mode: true, regulation: true,
@@ -387,9 +423,9 @@
     return compact.slice(pref[0].length).trim();
   }
 
-  function resolveValue(raw, catalog) {
+  function resolveValue(raw, catalog, allowCatalog) {
     const token = cleanToken(raw);
-    const named = lookupSequence(token, catalog);
+    const named = allowCatalog ? lookupSequence(token, catalog) : null;
     const source = named != null ? named : token;
     const body = stripPrefix(source);
     return {
@@ -399,6 +435,21 @@
       rna: toRna(body),
       ref: named != null ? token : '',
     };
+  }
+
+  function foldToken(token) {
+    return String(token || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  }
+
+  function looksLikeSequence(raw) {
+    const body = stripPrefix(raw).replace(/[\s\-]+/g, '');
+    return body.length > 0 && /^[ACGTU]+$/i.test(body);
+  }
+
+  function rbsPartSequence(raw) {
+    const key = foldToken(stripPrefix(raw));
+    if (!key) return '';
+    return RBS_PARTS[key] || '';
   }
 
   function invalidLetters(raw) {
@@ -453,7 +504,7 @@
       };
       let opened = false;
       fields.forEach(function (field) {
-        const resolved = resolveValue(field.raw, catalog);
+        const resolved = resolveValue(field.raw, catalog, !!SEQ_RESOLVE_KEYS[field.key]);
         if (resolved.empty) return;
         if (OPEN_KEYS[field.key]) opened = true;
         if (TYPE_KEYS[field.key] && !design.type) design.type = resolved;
@@ -485,6 +536,14 @@
     if (token === 'lysine' || token === 'lisina' || token === 'lys' || token === 'llysine') return 'lysine';
     if (token === 'guanine' || token === 'guanina') return 'guanine';
     if (token === 'adenine' || token === 'adenina') return 'adenine';
+    if (token === 'tpp' || token === 'thiamine' || token === 'tiamina' || token === 'thiaminepyrophosphate') return 'tpp';
+    if (token === 'fmn' || token === 'riboflavin' || token === 'riboflavina') return 'fmn';
+    if (token === 'sam' || token === 'sami' || token === 'adenosylmethionine') return 'sam';
+    if (token === 'glycine' || token === 'glicina') return 'glycine';
+    if (token === 'cobalamin' || token === 'cobalamina' || token === 'b12' || token === 'adenosylcobalamin') return 'cobalamin';
+    if (token === 'fluoride' || token === 'fluoruro' || token === 'fluor') return 'fluoride';
+    if (token === 'cdigmp' || token === 'cyclicdigmp' || token === 'cdiguanylate') return 'c-di-GMP';
+    if (token === 'preq1' || token === 'prequeuosine' || token === 'prequeuosina') return 'preQ1';
     return 'unknown';
   }
 
@@ -495,8 +554,15 @@
     const onOff = /ON\s*(?:->|→|>)\s*OFF/i.test(text);
     if (offOn && !onOff) return 'on';
     if (onOff && !offOn) return 'off';
-    const on = /(?:^|[^A-Za-z])ON(?:[^A-Za-z]|$)/i.test(text) || /translational[_\s-]*on/i.test(text) || /transcription(?:al)?[_\s-]*on/i.test(text);
-    const off = /(?:^|[^A-Za-z])OFF(?:[^A-Za-z]|$)/i.test(text) || /translational[_\s-]*off/i.test(text) || /transcription(?:al)?[_\s-]*off/i.test(text);
+    const folded = foldToken(text);
+    const on = /(?:^|[^A-Za-z])ON(?:[^A-Za-z]|$)/i.test(text)
+      || /translational[_\s-]*on/i.test(text)
+      || /transcription(?:al)?[_\s-]*on/i.test(text)
+      || /activation|activator|activacion|activador/.test(folded);
+    const off = /(?:^|[^A-Za-z])OFF(?:[^A-Za-z]|$)/i.test(text)
+      || /translational[_\s-]*off/i.test(text)
+      || /transcription(?:al)?[_\s-]*off/i.test(text)
+      || /repression|repressor|inhibitory|inhibitor|represion|represor|inhibicion|inhibitorio/.test(folded);
     if (on && !off) return 'on';
     if (off && !on) return 'off';
     return '';
@@ -506,14 +572,21 @@
     return /translat/i.test(String(raw || ''));
   }
 
-  function positiveNumber(raw) {
-    const text = String(raw || '').trim();
-    if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(text) && !/^\.\d+$/.test(text)) {
-      return { ok: false, raw: text };
-    }
-    const value = Number(text);
-    if (!isFinite(value) || value <= 0) return { ok: false, raw: text };
-    return { ok: true, raw: text, value: value };
+  function parsePositive(text, suffix) {
+    const raw = String(text || '').trim();
+    const match = new RegExp('^((?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?)\\s*(?:' + suffix + ')?$').exec(raw);
+    if (!match) return { ok: false, raw: raw };
+    const value = Number(match[1]);
+    if (!isFinite(value) || value <= 0) return { ok: false, raw: raw };
+    return { ok: true, raw: raw, value: value };
+  }
+
+  function positiveKd(raw) {
+    return parsePositive(raw, '[pPnNuUmM]M|µM|μM|M');
+  }
+
+  function positiveRange(raw) {
+    return parsePositive(raw, 'x|×|-fold|fold');
   }
 
   function aptamerRna(design) {
@@ -526,10 +599,6 @@
     return rna.indexOf('AUACCA') >= 0 && /CCUUGG[CA]AG/.test(rna);
   }
 
-  function hasLysineConsensus(rna) {
-    return /GGA[ACGU]{5,10}UCC/.test(rna);
-  }
-
   function hasShineDalgarno(rna) {
     const src = String(rna || '');
     for (let i = 0; i < SD_MOTIFS.length; i += 1) {
@@ -538,10 +607,22 @@
     return '';
   }
 
-  function eukaryoticHost(design) {
-    if (!design.host) return false;
-    const token = String(design.host.text || '').toLowerCase();
-    return /cerevisiae|pastoris|yeast|levadura|hek|cho\b|mammal|human|humano|plant|arabidopsis|benthamiana|nicotiana/.test(token);
+  function hostKind(design) {
+    if (!design.host) return '';
+    const folded = foldToken(design.host.text);
+    if (!folded) return '';
+    const bacterial = ['escherichia', 'ecoli', 'coli', 'k12', 'mg1655', 'bl21', 'bacillus', 'pseudomonas', 'bacteria', 'subtilis', 'putida', 'natriegens', 'glutamicum', 'lactis', 'typhimurium', 'vibrio', 'salmonella', 'lactococcus', 'streptomyces', 'streptococcus', 'staphylococcus', 'mycobacter', 'mycoplasma', 'synechoc', 'agrobacter', 'rhizobium', 'top10', 'dh10', 'jm109', 'w3110', 'nissle', 'rel606', 'bw25113'];
+    if (bacterial.some(function (stem) { return folded.indexOf(stem) >= 0; }) || folded.indexOf('dh5') === 0) return 'bacteria';
+    const eukaryotic = ['cerevisiae', 'yeast', 'levadura', 'pastoris', 'komagataella', 'lipolytica', 'marxianus', 'pombe', 'human', 'humano', 'sapiens', 'mammal', 'mamifer', 'mamifero', 'hek', 'cho', 'hela', 'jurkat', 'ipsc', 'plant', 'planta', 'arabidopsis', 'thaliana', 'benthamiana', 'nicotiana', 'chlamydomonas', 'physcomitrella', 'griseus', 'eukaryot', 'eucariot', 'mouse', 'raton', 'rat'];
+    if (eukaryotic.some(function (stem) { return folded.indexOf(stem) >= 0; })) return 'eukaryote';
+    return 'other';
+  }
+
+  function platformSequence(design) {
+    if (!design.platform) return '';
+    if (looksLikeSequence(design.platform.text)) return design.platform.rna;
+    const part = rbsPartSequence(design.platform.text);
+    return part ? toRna(part) : '';
   }
 
   function sequenceProblem(klass, rna) {
@@ -552,18 +633,8 @@
       }
       return '';
     }
-    if (klass === 'lysine') {
-      if (!hasLysineConsensus(rna)) {
-        return 'no contiene el consenso local de lisina GGA…UCC';
-      }
-      return '';
-    }
     if (hasJenison(rna)) {
       return 'contiene los motivos AUACCA y CCUUGG(C/A)AG del aptámero de teofilina';
-    }
-    if ((klass === 'guanine' || klass === 'adenine' || klass === 'tetracycline') && hasLysineConsensus(rna) && rna.length >= 40) {
-      if (klass === 'tetracycline') return 'contiene el consenso local de lisina GGA…UCC';
-      return '';
     }
     return '';
   }
@@ -591,7 +662,7 @@
         'W-RS-TYPE',
         'warning',
         'W-RS-TYPE: el tipo de ligando del ' + where + ' («' + design.type.text
-          + '») no es theophylline, tetracycline, lysine, guanine ni adenine. '
+          + '») es una clase no cubierta por esta auditoría. '
           + LIMIT,
         line,
         { ligand: design.type.text },
@@ -611,7 +682,7 @@
     }
 
     if (design.kd) {
-      const parsed = positiveNumber(design.kd.text);
+      const parsed = positiveKd(design.kd.text);
       if (!parsed.ok) {
         out.push(diagnostic(
           'W-RS-KD',
@@ -626,7 +697,7 @@
     }
 
     if (design.range) {
-      const parsed = positiveNumber(design.range.text);
+      const parsed = positiveRange(design.range.text);
       if (!parsed.ok) {
         out.push(diagnostic(
           'W-RS-RANGE',
@@ -643,7 +714,7 @@
     const charSources = [];
     if (design.aptamer) charSources.push(design.aptamer.text);
     if (design.sequence) charSources.push(design.sequence.text);
-    if (design.platform) charSources.push(design.platform.text);
+    if (design.platform && looksLikeSequence(design.platform.text)) charSources.push(design.platform.text);
     const bad = [];
     charSources.forEach(function (raw) {
       invalidLetters(raw).forEach(function (ch) {
@@ -669,17 +740,18 @@
           'warning',
           'W-RS-SEQ: la secuencia declarada del ' + where + ' ' + why
             + '. Es un aviso de compatibilidad local, no un plegado. '
-            + (klass === 'theophylline' || why.indexOf('teofilina') >= 0 ? JENISON + ' ' : '')
-            + (klass === 'lysine' || why.indexOf('lisina') >= 0 ? LYS_HEURISTIC + ' ' : '')
-            + LIMIT,
+            + JENISON + ' ' + LIMIT,
           line,
           { ligand: klass },
         ));
       }
     }
 
-    if (design.mechanism && isTranslational(mechRaw) && design.platform && !eukaryoticHost(design)) {
-      if (!hasShineDalgarno(design.platform.rna)) {
+    const platformRna = platformSequence(design);
+    const host = hostKind(design);
+    const tetracyclineNeedsBacterium = klass === 'tetracycline' && host !== 'bacteria';
+    if (design.mechanism && isTranslational(mechRaw) && platformRna && host !== 'eukaryote' && !tetracyclineNeedsBacterium) {
+      if (!hasShineDalgarno(platformRna)) {
         out.push(diagnostic(
           'W-RS-SD',
           'warning',
