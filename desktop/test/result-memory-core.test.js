@@ -1312,3 +1312,17 @@ test('history view source stays read-only, escaped and in Spanish', () => {
   assert.equal(historySource.includes('persistEvidence'), false);
   assert.equal(historySource.includes('localStorage.setItem'), false);
 });
+
+test('history view hides the until control and other views keep it', () => {
+  const workbench = fs.readFileSync(path.join(__dirname, '../src/panels/result-memory-workbench.js'), 'utf8');
+  const renderStart = workbench.indexOf('function render');
+  const renderEnd = workbench.indexOf('function recordDiagnosticsFromEditor');
+  const renderSource = workbench.slice(renderStart, renderEnd);
+  assert.equal(renderSource.includes('Historia hasta'), true);
+  assert.equal(renderSource.includes("state.view === 'history' ? ''"), true);
+  assert.equal(renderSource.includes('data-rm="until"'), true);
+  const untilAt = renderSource.indexOf('Historia hasta');
+  const gateAt = renderSource.lastIndexOf("state.view === 'history' ? ''", untilAt);
+  assert.equal(gateAt >= 0 && gateAt < untilAt, true);
+  assert.equal(workbench.includes("if (target.dataset.rm === 'until')"), true);
+});

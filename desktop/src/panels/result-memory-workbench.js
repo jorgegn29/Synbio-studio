@@ -430,8 +430,8 @@
           <button data-rm="view-list" ${state.view === 'list' ? 'disabled' : ''}>Lista accesible</button>
           <button data-rm="view-history" ${state.view === 'history' ? 'disabled' : ''}>Historia del resultado</button>
         </div>
-        <label>Historia hasta <input data-rm="until" type="range" min="0" max="${Math.max(times.length - 1, 0)}" value="${Math.max(times.indexOf(state.until), 0)}"></label>
-        <p class="rm-muted">${esc(formatDate(state.until) || '')} · ${records.length} registro${records.length === 1 ? '' : 's'} visibles</p>
+        ${state.view === 'history' ? '' : `<label>Historia hasta <input data-rm="until" type="range" min="0" max="${Math.max(times.length - 1, 0)}" value="${Math.max(times.indexOf(state.until), 0)}"></label>
+        <p class="rm-muted">${esc(formatDate(state.until) || '')} · ${records.length} registro${records.length === 1 ? '' : 's'} visibles</p>`}
         <div class="rm-layout${state.view === 'history' ? ' rm-layout-history' : ''}">
           <div>
             <div id="rmScene" class="rm-scene" ${state.view === 'list' || state.view === 'history' ? 'hidden' : ''} role="img" aria-label="Grafo tridimensional de procedencia agrupado por proyecto"></div>
