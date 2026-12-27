@@ -280,16 +280,23 @@ test('an RBS part name is not treated as an invalid sequence or a platform witho
   assert.equal(codes(custom).includes('W-RS-SD'), false, messages(custom));
 });
 
-test('a resolved RBS part sequence is the one scored for Shine-Dalgarno', () => {
-  const strong = CLEAN.replace('}', '  rbs: "BBa_B0034"\n  host: E_coli\n}');
-  assert.equal(codes(strong).includes('W-RS-SD'), false, messages(strong));
+test('known RBS parts and their literal AGGAA cores do not emit W-RS-SD', () => {
+  assert.equal(core.resolveRbsPart('BBa_B0034'), 'AAAGAGGAGAAA');
+  assert.equal(core.resolveRbsPart('BBa_B0032'), 'TCACACAGGAAAG');
+  assert.equal(core.resolveRbsPart('BBa_B0031'), 'TCACACAGGAAACC');
+  assert.equal(core.resolveRbsPart('B0031'), 'TCACACAGGAAACC');
+  assert.equal(core.resolveRbsPart('BBa_B0035'), '');
 
-  const weak = CLEAN.replace('}', '  rbs: "BBa_B0031"\n  host: E_coli\n}');
-  assert.equal(codes(weak).includes('W-RS-SD'), true, messages(weak));
-  assert.equal(codes(weak).includes('W-RS-CHARS'), false, messages(weak));
+  ['BBa_B0031', 'BBa_B0032', 'B0031', 'B0032'].forEach((part) => {
+    const text = CLEAN.replace('}', '  rbs: "' + part + '"\n  host: E_coli\n}');
+    assert.equal(codes(text).includes('W-RS-SD'), false, part + ' ' + messages(text));
+    assert.equal(codes(text).includes('W-RS-CHARS'), false, part + ' ' + messages(text));
+  });
 
-  const bare = CLEAN.replace('}', '  rbs: B0031\n  host: E_coli\n}');
-  assert.equal(codes(bare).includes('W-RS-SD'), true, messages(bare));
+  ['TCACACAGGAAAG', 'TCACACAGGAAACC'].forEach((seq) => {
+    const text = CLEAN.replace('}', '  platform: "' + seq + '"\n  host: E_coli\n}');
+    assert.equal(codes(text).includes('W-RS-SD'), false, seq + ' ' + messages(text));
+  });
 });
 
 test('a mostly nucleotide platform with a bad letter still emits W-RS-CHARS', () => {

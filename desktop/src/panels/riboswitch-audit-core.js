@@ -88,12 +88,14 @@
      eucariota, mouse y ratón. En tetraciclina no se emite
      W-RS-SD salvo que se declare un huésped bacteriano: esos
      riboswitches se usan sobre todo en eucariotas. Los
-     motivos AGGAGG, AAGGAG, GGAGG y variantes cercanas son
-     la misma heurística local que ya usa la regla 47, no un
-     umbral de un artículo. Shine y Dalgarno 1974 describen
-     el sitio. Desai y Gallivan 2004 colocaron el aptámero
-     mTCT8-4 cinco bases aguas arriba del sitio de unión del
-     ribosoma.
+     motivos AGGAGG, AAGGAG, GGAGG, AGGAA y variantes
+     cercanas son una heurística local de esta regla, no un
+     umbral de un artículo. AGGAA cubre núcleos más débiles
+     como el de BBa_B0031 y BBa_B0032. Una pieza RBS conocida
+     de la tabla no emite W-RS-SD. La regla 47 no cambia.
+     Shine y Dalgarno 1974 describen el sitio. Desai y
+     Gallivan 2004 colocaron el aptámero mTCT8-4 cinco bases
+     aguas arriba del sitio de unión del ribosoma.
    - W-RS-CLASS: el mecanismo contradice lo caracterizado para
      esa clase. Es un aviso, no una imposibilidad: la
      plataforma se puede rediseñar.
@@ -175,7 +177,7 @@
   const XIAO = 'Xiao H, Edwards TE, Ferré-D\'Amaré AR. 2008. Chem Biol 15:1125-1137. doi:10.1016/j.chembiol.2008.09.004: en el aptámero de tetraciclina, los extremos de P1 y P2 son dispensables y el bucle L3 es necesario para unir el ligando.';
   const SHINE = 'Shine J, Dalgarno L. 1974. Proc Natl Acad Sci USA 71:1342-1346. doi:10.1073/pnas.71.4.1342: el extremo 3\' del ARNr 16S se aparea con el sitio de unión del ribosoma.';
   const LIMIT = 'Límites: no predice ON/OFF, no calcula Kd, no pliega. Heurística local. Sin red.';
-  const SD_HEURISTIC = 'Los motivos Shine-Dalgarno reconocibles (AGGAGG, AAGGAG, GGAGG y variantes cercanas) son la misma heurística local que ya usa la auditoría de toehold; no son un umbral publicado.';
+  const SD_HEURISTIC = 'Los motivos Shine-Dalgarno reconocibles (AGGAGG, AAGGAG, GGAGG, AGGAA y variantes cercanas) son una heurística local de esta regla; no son un umbral publicado. Una pieza RBS conocida de la tabla no dispara este aviso.';
   const TYPE_NOTE = 'Es una clase no cubierta por esta auditoría.';
 
   const CITE = {
@@ -242,7 +244,7 @@
 
   const SD_MOTIFS = [
     'AGGAGG', 'AAGGAGG', 'AAGGAG', 'AGGAGGU', 'UAAGGAGG', 'AAGGAGGU',
-    'GGAGG', 'AGGAG', 'AAGGA',
+    'GGAGG', 'AGGAG', 'AAGGA', 'AGGAA',
   ];
 
   const KNOWN = {
@@ -638,6 +640,11 @@
     return 'other';
   }
 
+  function knownRbsPart(design) {
+    if (!design.platform) return false;
+    return !!(rbsPartSequence(design.platform.text) || rbsPartSequence(design.platform.raw));
+  }
+
   function platformSequence(design) {
     if (!design.platform) return '';
     if (looksLikeSequence(design.platform.text)) return design.platform.rna;
@@ -770,7 +777,7 @@
     const platformRna = platformSequence(design);
     const host = hostKind(design);
     const tetracyclineNeedsBacterium = klass === 'tetracycline' && host !== 'bacteria';
-    if (design.mechanism && isTranslational(mechRaw) && platformRna && host !== 'eukaryote' && !tetracyclineNeedsBacterium) {
+    if (design.mechanism && isTranslational(mechRaw) && platformRna && host !== 'eukaryote' && !tetracyclineNeedsBacterium && !knownRbsPart(design)) {
       if (!hasShineDalgarno(platformRna)) {
         out.push(diagnostic(
           'W-RS-SD',
@@ -838,6 +845,7 @@
     evaluateSource: evaluateSource,
     parseSource: parseSource,
     hasDeclaredRiboswitch: hasDeclaredRiboswitch,
+    resolveRbsPart: rbsPartSequence,
     toRna: toRna,
     FIELD_KEYS: FIELD_KEYS,
     OPEN_KEYS: OPEN_KEYS,
