@@ -138,6 +138,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  hammerhead hCov { sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC" cleavage: GUC }',
     '  pegrna pCov { spacer: "GGCCCAGACTGAGCACGTGA" pbs: "CGTGCTCAGTCTG" rtt: "ACGTACATCA" target: "GGCCCAGACTGAGCACGTGATGGACGTACGTA" edit: "TGT" }',
     '  cbe beCov { editor: BE4max spacer: "TTTATTCGTGGATTTATTTA" position: 7 cas: SpCas9 pam: NGG }',
+    '  riboswitch rCov { type: "theophylline" mechanism: "translational_ON" kd: 0.1 dynamic_range: 20 }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -498,6 +499,33 @@ test('base-editor window coverage matches the engine for a declared block and st
   });
 });
 
+test('riboswitch audit coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'riboswitch { type: "theophylline" mechanism: "translational_ON" kd: 0.1 dynamic_range: 20 }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const generic = 'let sensor: Riboswitch = sense("HER2")\n';
+  const commented = '// riboswitch { type: "theophylline" kd: 0.1 }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-RS'), true);
+  assert.equal(row(core.evaluate(block), 'RiboswitchAudit').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'RiboswitchAudit').rule, 52);
+
+  [silent, generic, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'RiboswitchAudit'), [], text);
+    assert.equal(row(core.evaluate(text), 'RiboswitchAudit').status, core.MISSING, text);
+  });
+});
+
+test('a riboswitch catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\nriboswitch { aptamer: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\nriboswitch { sequence: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'RiboswitchAudit');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
 test('a base-editor catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
   const emptyRef = 'sequence empty_ref = "   "\ncbe { spacer: empty_ref }\n';
   const sepRef = 'sequence sep_ref = " + , | "\nabe { spacer: sep_ref }\n';
@@ -708,6 +736,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  hammerhead hCov { sequence: "GGCGAAACCACUGAUGAGUCCGUGAGGACGAAACGAGUAAGCUCGUCUGACUGCAAGAAGC" cleavage: GUC }',
     '  pegrna pCov { spacer: "GGCCCAGACTGAGCACGTGA" pbs: "CGTGCTCAGTCTG" rtt: "ACGTACATCA" target: "GGCCCAGACTGAGCACGTGATGGACGTACGTA" edit: "TGT" }',
     '  cbe beCov { editor: BE4max spacer: "TTTATTCGTGGATTTATTTA" position: 7 cas: SpCas9 pam: NGG }',
+    '  riboswitch rCov { type: "theophylline" mechanism: "translational_ON" kd: 0.1 dynamic_range: 20 }',
     '  synbio.lock',
     '}',
   ].join('\n');

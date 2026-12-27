@@ -2159,6 +2159,27 @@
       && /(?:spacer|protospacer|guide|sequence|editor|variant|window|editing_window|position|target_pos|edit|pam|cas)\s*[:=]/i.test(text);
   }
 
+  function riboswitchAuditCore() {
+    if (typeof SynBioRiboswitchAudit !== 'undefined' && SynBioRiboswitchAudit.hasDeclaredRiboswitch) {
+      return SynBioRiboswitchAudit;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioRiboswitchAudit && globalThis.SynBioRiboswitchAudit.hasDeclaredRiboswitch) {
+      return globalThis.SynBioRiboswitchAudit;
+    }
+    try {
+      const mod = require('./riboswitch-audit-core');
+      if (mod && mod.hasDeclaredRiboswitch) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  function riboswitchSeqOf(text) {
+    const core = riboswitchAuditCore();
+    if (core) return core.hasDeclaredRiboswitch(text);
+    return /^\s*riboswitch(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text)
+      && /(?:type|ligand|mechanism|kd|dynamic_range|aptamer|sequence|platform|host)\s*[:=]/i.test(text);
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -2322,6 +2343,7 @@
     const hammerheadSeq = hammerheadSeqOf(text);
     const pegRnaSeq = pegRnaSeqOf(text);
     const baseEditorSeq = baseEditorSeqOf(text);
+    const riboswitchSeq = riboswitchSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -2391,6 +2413,7 @@
       hammerheadSeq,
       pegRnaSeq,
       baseEditorSeq,
+      riboswitchSeq,
       promoters,
       genes,
       rbs,
@@ -2879,6 +2902,14 @@
         reason: 'La auditoría de la ventana de un editor de bases no corre sin ese bloque y un protospacer, un editor, una ventana, una posición, una edición, un PAM o una Cas con contenido.',
       }));
 
+    rows.push(facts.riboswitchSeq
+      ? entry('RiboswitchAudit', 52, EXECUTED, 0, { reason: 'Hay un bloque riboswitch con un tipo, un mecanismo, un Kd, un rango, un aptámero, una secuencia, una plataforma o un huésped.' })
+      : entry('RiboswitchAudit', 52, MISSING, LOW, {
+        missingField: 'riboswitch',
+        where: 'un bloque `riboswitch` con `type:` / `ligand:` / `mechanism:` / `kd:` / `dynamic_range:` / `aptamer:` / `sequence:` / `platform:` / `host:`.',
+        reason: 'La auditoría de riboswitches no corre sin ese bloque y un tipo, un mecanismo, un Kd, un rango, un aptámero, una secuencia, una plataforma o un huésped con contenido.',
+      }));
+
     return rows;
   }
 
@@ -3180,6 +3211,12 @@
       where: 'un bloque `base_editor`, `base_editing`, `cbe` o `abe` con `spacer:` / `editor:` / `window:` / `position:` / `edit:` / `pam:` / `cas:`.',
       literal: 'cbe beCov {\n  editor: BE4max\n  spacer: "TTTATTCGTGGATTTATTTA"\n  position: 7\n  cas: SpCas9\n  pam: NGG\n}',
       skip: (facts) => facts.baseEditorSeq,
+    },
+    {
+      field: 'riboswitch',
+      where: 'un bloque `riboswitch` con `type:` / `mechanism:` / `kd:` / `dynamic_range:` / `aptamer:` / `sequence:` / `platform:`.',
+      literal: 'riboswitch rCov {\n  type: "theophylline"\n  mechanism: "translational_ON"\n  kd: 0.1\n  dynamic_range: 20\n}',
+      skip: (facts) => facts.riboswitchSeq,
     },
     {
       field: 'inducer',
