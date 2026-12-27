@@ -344,6 +344,54 @@
         <label>Relación<select data-rm="evidence-relation"><option value="supports">apoya</option><option value="contradicts">contradice</option><option value="contextualizes">contextualiza</option></select></label>
         <label>Nota<input data-rm="evidence-note" maxlength="400" placeholder="Opcional"></label>
       </div><button data-rm="declare">Declarar evidencia</button>` : ''}
+      <p><button data-rm="view-history">Ver historia del resultado</button></p>
+    </section>`;
+  }
+
+  function historyView(store) {
+    const record = (store.records || []).find((item) => item.id === state.selected);
+    if (!record) {
+      return `<section class="rm-card"><h3>Historia del resultado</h3><p>Selecciona un registro en el grafo o en la lista para reconstruir su historia. Esta vista no escribe en la memoria.</p></section>`;
+    }
+    const history = C.resultHistory(store, record.id);
+    const diagnostics = history.provenance.diagnostics;
+    const dependents = history.provenance.dependents;
+    const external = history.provenance.external;
+    const summaryLines = Array.isArray(history.summaryLines) ? history.summaryLines : [history.summary];
+    const omittedLine = (count, singular, plural) => {
+      if (!count) return '';
+      return count === 1
+        ? `<p class="rm-muted">Se omitió 1 ${esc(singular)}.</p>`
+        : `<p class="rm-muted">Se omitieron ${esc(String(count))} ${esc(plural)}.</p>`;
+    };
+    return `<section class="rm-card rm-history">
+      <h3>Historia del resultado</h3>
+      ${summaryLines.map((line) => `<p>${esc(line)}</p>`).join('')}
+      ${history.warnings.map((warning) => `<p class="rm-error" role="alert">${esc(warning)}</p>`).join('')}
+      <h3>Procedencia</h3>
+      ${diagnostics.length ? `<ul>${diagnostics.map((dep) => `<li>${esc(dep.label || 'Diagnósticos')} · ${dep.present ? 'presente' : 'referencia ausente'}</li>`).join('')}</ul>` : '<p>Este registro no depende de un registro de diagnósticos guardado.</p>'}
+      ${dependents.shown.length ? `<ul>${dependents.shown.map((item) => `<li>Simulación dependiente · ${esc(item.label)}</li>`).join('')}</ul>` : '<p>Ninguna simulación guardada depende de este registro.</p>'}
+      ${omittedLine(dependents.omitted, 'simulación dependiente', 'simulaciones dependientes')}
+      ${external.length ? `<ul>${external.map((dep) => `<li>${esc(dep.label || 'CellForge')} · dependencia externa · no es un registro guardado${dep.fingerprintShort ? ` · ${esc(dep.fingerprintShort)}` : ''}</li>`).join('')}</ul>` : ''}
+      <h3>Ejecuciones del mismo proyecto, herramienta y modelo</h3>
+      <p class="rm-muted">${esc(`${history.runs.total} ${history.runs.total === 1 ? 'ejecución guardada' : 'ejecuciones guardadas'}${history.runs.omitted ? (history.runs.omitted === 1 ? ' · se omitió 1' : ` · se omitieron ${history.runs.omitted}`) : ''}`)}</p>
+      <ol class="rm-history-runs">${history.runs.shown.map((item) => `<li${item.selected ? ' class="rm-history-selected"' : ''}>${esc(toolLabel(item.tool))} · ${esc(item.project)} · ${esc(item.model)}${item.fileName ? ` · ${esc(item.fileName)}` : ''} · ${esc(formatDate(item.recordedAt))}${item.selected ? ' · seleccionado' : ''}</li>`).join('')}</ol>
+      ${history.runs.steps.length ? history.runs.steps.map((step) => {
+        const detailLines = (step.diff && step.diff.lines ? step.diff.lines : []).filter((line) => line.field !== 'inputFingerprint' && line.field !== 'outputFingerprint');
+        return `<div class="rm-history-step"><p>De ${esc(formatDate(step.fromRecordedAt))} a ${esc(formatDate(step.toRecordedAt))}</p>
+        <p>Huella de entrada: ${step.inputChanged ? 'cambió' : 'no cambió'}. Huella de salida: ${step.outputChanged ? 'cambió' : 'no cambió'}.</p>
+        ${detailLines.length ? `<ul>${detailLines.map((line) => `<li>${esc(String(line.text).replace(/-?\d+\.\d{5,}/g, (n) => formatDisplay(Number(n))))}</li>`).join('')}</ul>` : '<p>No hay diferencias en parámetros, semilla ni métricas.</p>'}
+      </div>`;
+      }).join('') : '<p>No hay un par consecutivo que comparar en las ejecuciones mostradas.</p>'}
+      <h3>Evidencia declarada por el usuario</h3>
+      ${history.evidence.declared.shown.length ? `<ul>${history.evidence.declared.shown.map((item) => `<li>Declarada · ${esc(relationLabel(item.relation))} · ${esc(item.otherLabel)} · ${esc(formatDate(item.declaredAt))}${item.note ? ` · ${esc(item.note)}` : ''}</li>`).join('')}</ul>` : '<p>No hay evidencia declarada por el usuario sobre este resultado.</p>'}
+      ${omittedLine(history.evidence.declared.omitted, 'enlace de evidencia declarada', 'enlaces de evidencia declarada')}
+      <h3>Comparaciones automáticas</h3>
+      <p class="rm-muted">Estas comparaciones son deterministas. No son evidencia declarada ni apoyo científico.</p>
+      ${history.evidence.automatic.shown.length ? `<ul>${history.evidence.automatic.shown.map((item) => `<li>Comparación automática · ${esc(item.comparisonLabel)} · ${esc(item.otherLabel)} · ${esc(item.text)}</li>`).join('')}</ul>` : '<p>No hay una comparación automática con otro registro del mismo grupo.</p>'}
+      ${omittedLine(history.evidence.automatic.omitted, 'comparación automática', 'comparaciones automáticas')}
+      <h3>Integridad</h3>
+      ${history.integrity.ok ? '<p>El digest coincide con el contenido y no faltan referencias.</p>' : `<p class="rm-error" role="alert">${esc(history.integrity.issues.map((item) => item.message).join(' '))}</p>`}
     </section>`;
   }
 
@@ -357,11 +405,8 @@
     const notices = [];
     if (loaded.unsupportedVersion != null) {
       notices.push('La memoria local usa una versión de esquema no admitida. No se sobrescribe.');
-    } else if (loaded.corrupt) {
-      notices.push('El almacenamiento local está corrupto. La próxima escritura guardará una copia de seguridad si es posible; si no, no se sobrescribirá.');
     }
     const recovery = C.corruptRecovery ? C.corruptRecovery(storage()) : { blocked: false };
-    if (recovery.blocked && recovery.message) notices.push(recovery.message);
     const remembered = C.readNotice ? C.readNotice(storage()) : '';
     if (remembered) state.sessionNotice = remembered;
     const seen = new Set();
@@ -375,7 +420,7 @@
       ? `<p class="rm-error" role="alert">${esc(state.error)}</p>`
       : `<p role="status">${esc(notices.join(' '))}</p>`;
     const empty = !(store.records || []).length;
-    const recoveryCard = recovery.blocked
+    const recoveryCard = recovery.needed && !recovery.future
       ? `<section class="rm-card"><h3>Memoria corrupta</h3><p>${esc(recovery.message)}</p><div class="rm-actions"><button data-rm="download-corrupt-current">Descargar valor corrupto</button>${recovery.backup != null ? '<button data-rm="download-corrupt-backup">Descargar copia de seguridad</button>' : ''}<button data-rm="reset-memory">Reiniciar memoria</button></div></section>`
       : '';
     $('#rmMain').innerHTML = recoveryCard + (empty
@@ -383,18 +428,19 @@
       : `<div class="rm-actions">
           <button data-rm="view-graph" ${state.view === 'graph' ? 'disabled' : ''}>Grafo 3D</button>
           <button data-rm="view-list" ${state.view === 'list' ? 'disabled' : ''}>Lista accesible</button>
+          <button data-rm="view-history" ${state.view === 'history' ? 'disabled' : ''}>Historia del resultado</button>
         </div>
-        <label>Historia hasta <input data-rm="until" type="range" min="0" max="${Math.max(times.length - 1, 0)}" value="${Math.max(times.indexOf(state.until), 0)}"></label>
-        <p class="rm-muted">${esc(formatDate(state.until) || '')} · ${records.length} registro${records.length === 1 ? '' : 's'} visibles</p>
-        <div class="rm-layout">
+        ${state.view === 'history' ? '' : `<label>Historia hasta <input data-rm="until" type="range" min="0" max="${Math.max(times.length - 1, 0)}" value="${Math.max(times.indexOf(state.until), 0)}"></label>
+        <p class="rm-muted">${esc(formatDate(state.until) || '')} · ${records.length} registro${records.length === 1 ? '' : 's'} visibles</p>`}
+        <div class="rm-layout${state.view === 'history' ? ' rm-layout-history' : ''}">
           <div>
-            <div id="rmScene" class="rm-scene" ${state.view === 'list' ? 'hidden' : ''} role="img" aria-label="Grafo tridimensional de procedencia agrupado por proyecto"></div>
+            <div id="rmScene" class="rm-scene" ${state.view === 'list' || state.view === 'history' ? 'hidden' : ''} role="img" aria-label="Grafo tridimensional de procedencia agrupado por proyecto"></div>
             <div class="rm-card">
               <h3>Lista de registros</h3>
               <div class="rm-list" role="listbox" aria-label="Registros de ejecuciones">${records.map((record) => `<button type="button" role="option" data-rm-select="${esc(record.id)}" aria-selected="${record.id === state.selected ? 'true' : 'false'}">${esc(toolLabel(record.tool))} · ${esc(record.project)} · ${esc(formatDate(record.recordedAt))}</button>`).join('')}</div>
             </div>
           </div>
-          <div id="rmDetail">${detailView(store)}</div>
+          <div id="rmDetail">${state.view === 'history' ? historyView(store) : detailView(store)}</div>
         </div>`);
     if (!empty && state.view === 'graph') mountGraph($('#rmScene'), store);
     else disposeGraph();
@@ -445,6 +491,7 @@
       if (key === 'record-diagnostics') recordDiagnosticsFromEditor();
       if (key === 'view-graph') state.view = 'graph';
       if (key === 'view-list') { state.view = 'list'; disposeGraph(); }
+      if (key === 'view-history') { state.view = 'history'; disposeGraph(); }
       if (key === 'download-corrupt-current' || key === 'download-corrupt-backup') {
         const exported = C.corruptExport(storage());
         const file = key === 'download-corrupt-backup' ? exported.backup : exported.current;

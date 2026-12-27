@@ -609,7 +609,7 @@ test('cap eviction is counted in dropped and written to the notice', () => {
   }));
   assert.equal(persisted.saved, true);
   assert.equal(persisted.dropped, 1);
-  assert.match(persisted.notice, /Se descartó 1 registro anterior|Se descartaron 1 registro/);
+  assert.match(persisted.notice, /Se descartó 1 registro anterior para hacer sitio\./);
   assert.equal(core.readNotice(storage), persisted.notice);
   assert.equal(core.load(storage).store.records.length, core.RECORD_CAP);
   const later = core.persistSimulation(storage, simPayload({
@@ -779,7 +779,7 @@ test('pending notices accumulate across duplicates, later saves and later failur
   assert.equal(first.saved, true);
   assert.equal(first.dropped, 1);
   const afterDrop = core.readNotice(storage);
-  assert.match(afterDrop, /Se descartaron 1 registro anterior/);
+  assert.match(afterDrop, /Se descartó 1 registro anterior para hacer sitio\./);
 
   const duplicate = core.persistSimulation(storage, simPayload({
     config: { ...sim.config(), seed: 8 },
@@ -891,4 +891,438 @@ test('does not compare runs of the same model across different projects', () => 
   }));
   const evidence = core.evidenceFor(second.store, second.record.id);
   assert.equal(evidence.deterministic.length, 0);
+});
+
+function freezeStore(store) {
+  return JSON.stringify(store);
+}
+
+test('result history reconstructs provenance, consecutive diffs, evidence and integrity without mutating the store', () => {
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'repressilator',
+    sourceText: 'circuit repressilator { gene: lacI }',
+    fileName: 'repressilator.bio',
+    markers: [{ code: 'I-OK', severity: 'info', message: 'ok' }],
+    recordedAt: '2026-12-27T09:00:00.000Z',
+  });
+  const first = core.recordSimulation(diag.store, simPayload({
+    diagnosticsRecordId: diag.record.id,
+    diagnosticsFingerprint: diag.record.outputFingerprint,
+    cellforgeReference: { model: 'e_coli_core', fingerprint: 'cf-1', objective: 'biomass' },
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  }));
+  const second = core.recordSimulation(first.store, simPayload({
+    config: { ...sim.config(), amplitude: 2, seed: 7 },
+    metrics: { peak: 20, peakTime: 70, final: 11, auc: 1100, crossing: 30 },
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }));
+  const declared = core.declareEvidence(second.store, {
+    from: first.record.id,
+    to: second.record.id,
+    relation: 'supports',
+    note: 'misma tendencia',
+    declaredAt: '2026-12-27T11:05:00.000Z',
+  });
+  const laterDeclared = core.declareEvidence(declared.store, {
+    from: second.record.id,
+    to: first.record.id,
+    relation: 'contextualizes',
+    declaredAt: '2026-12-27T11:06:00.000Z',
+  });
+  const before = freezeStore(laterDeclared.store);
+  const history = core.resultHistory(laterDeclared.store, first.record.id);
+  assert.equal(freezeStore(laterDeclared.store), before);
+  assert.equal(history.readOnly, true);
+  assert.equal(history.missing, false);
+  assert.equal(history.provenance.diagnostics[0].ref, diag.record.id);
+  assert.equal(history.provenance.diagnostics[0].recordedAt, '2026-12-27T09:00:00.000Z');
+  assert.equal(history.provenance.external[0].kind, 'cellforge-reference');
+  assert.equal(history.provenance.external[0].label, 'CellForge');
+  assert.equal(history.provenance.external[0].external, true);
+  assert.equal(history.provenance.external[0].stored, false);
+  assert.equal(history.record === laterDeclared.store.records.find((row) => row.id === first.record.id), false);
+  assert.equal(history.record.id, first.record.id);
+  history.record.metrics.peak = -1;
+  assert.equal(laterDeclared.store.records.find((row) => row.id === first.record.id).metrics.peak, first.record.metrics.peak);
+  assert.equal(history.runs.shown.map((row) => row.id).join(','), `${first.record.id},${second.record.id}`);
+  assert.equal(history.runs.steps.length, 1);
+  assert.equal(history.runs.steps[0].diff.ok, true);
+  assert.equal(history.runs.steps[0].diff.lines.some((line) => String(line.field).includes('amplitude')), true);
+  assert.equal(history.runs.steps[0].diff.lines.some((line) => line.field === 'seed'), true);
+  assert.equal(history.runs.steps[0].inputChanged, true);
+  assert.equal(history.runs.steps[0].outputChanged, true);
+  assert.equal(history.evidence.declared.shown[0].declaredAt, '2026-12-27T11:05:00.000Z');
+  assert.equal(history.evidence.declared.shown[1].declaredAt, '2026-12-27T11:06:00.000Z');
+  assert.match(history.evidence.declared.shown[0].otherLabel, /Simulation Studio/);
+  assert.equal(history.evidence.declared.shown[0].otherLabel.includes(second.record.id), false);
+  assert.equal(history.evidence.automatic.shown.length > 0, true);
+  assert.equal(history.evidence.automatic.shown.every((row) => row.scientificSupport === false), true);
+  assert.equal(history.evidence.automatic.shown.some((row) => row.comparisonLabel === 'parámetro cambiado'), true);
+  assert.equal(Array.isArray(history.summaryLines), true);
+  assert.equal(history.summaryLines.length > 2, true);
+  assert.match(history.summary, /Simulation Studio/);
+  assert.equal(history.summary.includes(first.record.id), false);
+  assert.equal(history.summary.includes('simulation-studio'), false);
+  assert.equal(history.summary.includes(first.record.recordedAt), false);
+  assert.equal(history.summary.includes('pueden mezclarse'), false);
+  assert.match(history.summary, /declarada por el usuario/i);
+  assert.match(history.summary, /Comparaciones automáticas deterministas/);
+  assert.match(history.summary, /No son apoyo científico/);
+  assert.match(history.summary, /solo incluye registros que siguen guardados/);
+  assert.match(history.summary, /tope o la cuota pueden haber retirado otros/);
+  assert.match(history.summary, /no de revisiones de diseño ni del historial del editor/);
+  assert.match(history.summary, /1 par consecutivo mostrado cambió/);
+  assert.equal(history.summary.includes('expuls'), false);
+  assert.equal(history.integrity.ok, true);
+
+  const reverse = core.resultHistory(laterDeclared.store, diag.record.id);
+  assert.equal(reverse.provenance.dependents.shown[0].id, first.record.id);
+  assert.equal(reverse.provenance.dependents.shown[0].recordedAt, first.record.recordedAt);
+  assert.match(reverse.provenance.dependents.shown[0].label, /Simulation Studio/);
+  assert.equal(reverse.provenance.dependents.shown[0].label.includes(first.record.id), false);
+  assert.match(history.provenance.diagnostics[0].label, /Diagnósticos/);
+  assert.match(history.provenance.diagnostics[0].label, /repressilator\.bio/);
+  assert.equal(history.provenance.diagnostics[0].label.includes(diag.record.id), false);
+});
+
+test('result history groups diagnostics by file name and warns when the name is empty or the project is sin-proyecto', () => {
+  const first = core.recordDiagnostics(core.emptyStore(), {
+    project: 'p1',
+    sourceText: 'circuit a {}',
+    fileName: 'a.bio',
+    markers: [{ code: 'W-GC', severity: 'warning', message: 'GC alto' }],
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const otherFile = core.recordDiagnostics(first.store, {
+    project: 'p1',
+    sourceText: 'circuit b {}',
+    fileName: 'b.bio',
+    markers: [{ code: 'E-LEN', severity: 'error', message: 'corto' }],
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  });
+  const sameFile = core.recordDiagnostics(otherFile.store, {
+    project: 'p1',
+    sourceText: 'circuit a { gene: x }',
+    fileName: 'a.bio',
+    markers: [{ code: 'I-OK', severity: 'info', message: 'ok' }],
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  });
+  const history = core.resultHistory(sameFile.store, first.record.id);
+  assert.equal(history.runs.total, 2);
+  assert.equal(history.runs.shown.every((row) => row.fileName === 'a.bio'), true);
+  assert.equal(history.evidence.automatic.shown.every((row) => row.from !== otherFile.record.id), true);
+
+  const unnamed = core.recordDiagnostics(core.emptyStore(), {
+    project: 'sin-proyecto',
+    sourceText: 'circuit unnamed {}',
+    fileName: '',
+    markers: [],
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const unnamedHistory = core.resultHistory(unnamed.store, unnamed.record.id);
+  assert.equal(unnamedHistory.warnings.some((item) => /sin-proyecto/.test(item) && /no relacionados/.test(item)), true);
+  assert.equal(unnamedHistory.warnings.some((item) => /archivo/.test(item) && /vacío/.test(item)), true);
+  assert.equal(unnamedHistory.summary.includes('pueden mezclarse'), false);
+});
+
+test('result history uses a stable order when dates tie and reports omitted runs and comparisons', () => {
+  let store = core.emptyStore();
+  const ids = [];
+  for (let i = 0; i < core.HISTORY_RUN_LIMIT + 5; i++) {
+    const recorded = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 1 },
+      recordedAt: '2026-12-27T10:00:00.000Z',
+    }));
+    store = recorded.store;
+    ids.push(recorded.record.id);
+  }
+  const selected = ids[Math.floor(ids.length / 2)];
+  const history = core.resultHistory(store, selected);
+  const ordered = history.runs.shown.map((row) => row.id);
+  const resorted = ordered.slice().sort((a, b) => a.localeCompare(b));
+  assert.deepEqual(ordered, resorted);
+  assert.equal(history.runs.shown.some((row) => row.id === selected), true);
+  assert.equal(history.runs.omitted, 5);
+  assert.match(history.summary, /Se omitieron 5 ejecuciones/);
+  assert.equal(history.evidence.automatic.total > core.HISTORY_COMPARISON_LIMIT, true);
+  assert.equal(history.evidence.automatic.shown.length, core.HISTORY_COMPARISON_LIMIT);
+  assert.equal(history.evidence.automatic.omitted, history.evidence.automatic.total - core.HISTORY_COMPARISON_LIMIT);
+  assert.match(history.summary, /Se omitieron \d+ comparaciones automáticas/);
+  const selectedRecord = store.records.find((row) => row.id === selected);
+  const shownDistances = history.evidence.automatic.shown.map((row) => {
+    const other = store.records.find((item) => item.id === row.from);
+    return Math.abs(Date.parse(other.recordedAt) - Date.parse(selectedRecord.recordedAt));
+  });
+  const omitted = history.evidence.automatic.total - history.evidence.automatic.shown.length;
+  assert.equal(omitted > 0, true);
+});
+
+test('history keeps identical-input comparisons first and the comparisons closest in time', () => {
+  let store = core.recordSimulation(core.emptyStore(), simPayload({
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  })).store;
+  const selected = store.records[0];
+  store = core.recordSimulation(store, simPayload({
+    metrics: { peak: 99, peakTime: 10, final: 9, auc: 12, crossing: 4 },
+    recordedAt: '2026-12-27T12:30:00.000Z',
+  })).store;
+  for (let i = 0; i < core.HISTORY_COMPARISON_LIMIT + 3; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 3 },
+      recordedAt: new Date(Date.UTC(2026, 11, 20, 10, 0, i)).toISOString(),
+    })).store;
+  }
+  store = core.recordSimulation(store, simPayload({
+    config: { ...sim.config(), amplitude: 2 },
+    metrics: { peak: 20, peakTime: 70, final: 11, auc: 1100, crossing: 30 },
+    recordedAt: '2026-12-27T12:10:00.000Z',
+  })).store;
+  const history = core.resultHistory(store, selected.id);
+  assert.equal(history.evidence.automatic.shown[0].basis, 'identical-inputs-different-output');
+  assert.equal(history.evidence.automatic.shown[0].comparisonLabel, 'distinta salida');
+  const shownTimes = history.evidence.automatic.shown.slice(1).map((row) => {
+    const other = store.records.find((item) => item.id === row.from);
+    return Math.abs(Date.parse(other.recordedAt) - Date.parse(selected.recordedAt));
+  });
+  const omittedRows = store.records.filter((row) => (
+    row.id !== selected.id && !history.evidence.automatic.shown.some((item) => item.from === row.id)
+  ));
+  if (omittedRows.length && shownTimes.length) {
+    const farthestShown = Math.max(...shownTimes);
+    const nearestOmitted = Math.min(...omittedRows.map((row) => Math.abs(Date.parse(row.recordedAt) - Date.parse(selected.recordedAt))));
+    assert.equal(farthestShown <= nearestOmitted, true);
+  }
+});
+
+test('history limits dependent simulations and reports the omitted count', () => {
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'repressilator',
+    sourceText: 'circuit x {}',
+    fileName: 'x.bio',
+    markers: [],
+    recordedAt: '2026-12-27T09:00:00.000Z',
+  });
+  let store = diag.store;
+  for (let i = 0; i < core.HISTORY_DEPENDENT_LIMIT + 1; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 1 },
+      diagnosticsRecordId: diag.record.id,
+      diagnosticsFingerprint: diag.record.outputFingerprint,
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 10, 0, i)).toISOString(),
+    })).store;
+  }
+  const history = core.resultHistory(store, diag.record.id);
+  assert.equal(history.provenance.dependents.total, core.HISTORY_DEPENDENT_LIMIT + 1);
+  assert.equal(history.provenance.dependents.shown.length, core.HISTORY_DEPENDENT_LIMIT);
+  assert.equal(history.provenance.dependents.omitted, 1);
+  assert.match(history.summary, /Se omitió 1 simulación dependiente/);
+});
+
+test('result history reports digest mismatch and missing references', () => {
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'p1',
+    sourceText: 'circuit x {}',
+    fileName: 'x.bio',
+    markers: [],
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const recorded = core.recordSimulation(diag.store, simPayload({
+    diagnosticsRecordId: diag.record.id,
+    diagnosticsFingerprint: diag.record.outputFingerprint,
+  }));
+  const tampered = {
+    ...recorded.store,
+    records: recorded.store.records
+      .filter((row) => row.id !== diag.record.id)
+      .map((row) => (row.id === recorded.record.id ? { ...row, digest: '0'.repeat(64) } : row)),
+  };
+  const history = core.resultHistory(tampered, recorded.record.id);
+  assert.equal(history.integrity.ok, false);
+  assert.equal(history.integrity.issues.some((item) => item.code === 'digest-mismatch'), true);
+  assert.equal(history.integrity.issues.some((item) => item.code === 'missing-reference'), true);
+  assert.match(history.summary, /Integridad:/);
+});
+
+test('opening result history does not write storage', () => {
+  const writes = [];
+  const storage = memoryStorage();
+  const persisted = core.persistSimulation(storage, simPayload());
+  const wrapped = {
+    getItem: (key) => storage.getItem(key),
+    setItem(key, value) {
+      writes.push(key);
+      storage.setItem(key, value);
+    },
+    removeItem: (key) => storage.removeItem(key),
+  };
+  const loaded = core.load(wrapped);
+  const history = core.resultHistory(loaded.store, persisted.record.id);
+  assert.equal(history.missing, false);
+  assert.deepEqual(writes, []);
+});
+
+test('corrupt recovery stays reachable when the backup cannot be written and the notice is gone', () => {
+  const writes = [];
+  const raw = '{not json';
+  const storage = {
+    getItem(key) {
+      if (key === core.STORAGE_KEY) return raw;
+      if (key === core.BACKUP_KEY) return null;
+      if (key === core.NOTICE_KEY) return null;
+      return null;
+    },
+    setItem(key) {
+      writes.push(key);
+      throw new Error('quota exceeded');
+    },
+  };
+  const recovery = core.corruptRecovery(storage);
+  assert.equal(recovery.needed, true);
+  assert.equal(recovery.blocked, false);
+  assert.equal(recovery.future, false);
+  assert.match(recovery.message, /próxima escritura intentará guardar una copia de seguridad/);
+  assert.match(recovery.message, /Si el guardado falla/);
+  assert.equal(/no se puede guardar/.test(recovery.message), false);
+  assert.deepEqual(writes, []);
+  const refused = core.persistSimulation(storage, simPayload());
+  assert.equal(refused.saved, false);
+  core.clearNotice(storage);
+  const again = core.corruptRecovery(storage);
+  assert.equal(again.needed, true);
+  assert.equal(again.blocked, false);
+  const blockedStorage = memoryStorage({
+    [core.STORAGE_KEY]: '{still broken',
+    [core.BACKUP_KEY]: '{older backup',
+  });
+  const blockedRecovery = core.corruptRecovery(blockedStorage);
+  assert.equal(blockedRecovery.needed, true);
+  assert.equal(blockedRecovery.blocked, true);
+  assert.match(blockedRecovery.message, /no se puede guardar/);
+  const futureRaw = JSON.stringify({ schema: core.SCHEMA, schemaVersion: 99, records: [], evidence: [] });
+  const future = memoryStorage({ [core.STORAGE_KEY]: futureRaw });
+  const futureRecovery = core.corruptRecovery(future);
+  assert.equal(futureRecovery.needed, false);
+  assert.equal(futureRecovery.future, true);
+  assert.equal(core.resetCorruptMemory(future, { confirmed: true }).ok, false);
+  assert.equal(future.getItem(core.STORAGE_KEY), futureRaw);
+});
+
+test('the 400-evidence cap warns only after a successful write and accumulates separately', () => {
+  const storage = memoryStorage();
+  let store = core.emptyStore();
+  const records = [];
+  for (let i = 0; i < 30; i++) {
+    const recorded = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 1 },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 10, 0, i)).toISOString(),
+    }));
+    store = recorded.store;
+    records.push(recorded.record);
+  }
+  core.save(storage, store);
+  const relations = core.RELATIONS;
+  let declared = 0;
+  outer: for (let i = 0; i < records.length; i++) {
+    for (let j = 0; j < records.length; j++) {
+      if (i === j) continue;
+      for (const relation of relations) {
+        const result = core.persistEvidence(storage, {
+          from: records[i].id,
+          to: records[j].id,
+          relation,
+          declaredAt: new Date(Date.UTC(2026, 11, 27, 12, 0, declared)).toISOString(),
+        });
+        assert.equal(result.saved, true);
+        declared += 1;
+        if (declared === core.EVIDENCE_CAP) break outer;
+      }
+    }
+  }
+  assert.equal(core.load(storage).store.evidence.length, core.EVIDENCE_CAP);
+  assert.equal(core.readNotice(storage), '');
+
+  const existing = new Set(core.load(storage).store.evidence.map((link) => `${link.from}|${link.to}|${link.relation}`));
+  let extraInput = null;
+  findExtra: for (let i = 0; i < records.length; i++) {
+    for (let j = 0; j < records.length; j++) {
+      if (i === j) continue;
+      for (const relation of relations) {
+        const key = `${records[i].id}|${records[j].id}|${relation}`;
+        if (!existing.has(key)) {
+          extraInput = { from: records[i].id, to: records[j].id, relation };
+          break findExtra;
+        }
+      }
+    }
+  }
+  assert.ok(extraInput);
+  const extra = core.persistEvidence(storage, {
+    ...extraInput,
+    declaredAt: '2026-12-27T18:00:00.000Z',
+  });
+  assert.equal(extra.saved, true);
+  assert.equal(extra.evidenceDropped, 1);
+  assert.match(extra.notice, /Se descartó 1 enlace de evidencia anterior para hacer sitio\./);
+  assert.equal(core.load(storage).store.evidence.length, core.EVIDENCE_CAP);
+  assert.equal(core.load(storage).store.evidence.some((link) => link.id === extra.link.id), true);
+
+  const failing = {
+    getItem: (key) => storage.getItem(key),
+    setItem(key, value) {
+      if (key === core.STORAGE_KEY) throw new Error('disk full');
+      storage.setItem(key, value);
+    },
+    removeItem: (key) => storage.removeItem(key),
+  };
+  const afterExtra = new Set(core.load(storage).store.evidence.map((link) => `${link.from}|${link.to}|${link.relation}`));
+  let failedInput = null;
+  findFailed: for (let i = 0; i < records.length; i++) {
+    for (let j = 0; j < records.length; j++) {
+      if (i === j) continue;
+      for (const relation of relations) {
+        const key = `${records[i].id}|${records[j].id}|${relation}`;
+        if (!afterExtra.has(key)) {
+          failedInput = { from: records[i].id, to: records[j].id, relation };
+          break findFailed;
+        }
+      }
+    }
+  }
+  assert.ok(failedInput);
+  const failed = core.persistEvidence(failing, {
+    ...failedInput,
+    declaredAt: '2026-12-27T18:05:00.000Z',
+  });
+  assert.equal(failed.saved, false);
+  assert.equal(failed.evidenceDropped, 0);
+  assert.match(core.readNotice(storage), /Se descartó 1 enlace de evidencia anterior para hacer sitio\./);
+  assert.equal((core.readNotice(storage).match(/enlace de evidencia/g) || []).length, 1);
+});
+
+test('history view source stays read-only, escaped and in Spanish', () => {
+  const workbench = fs.readFileSync(path.join(__dirname, '../src/panels/result-memory-workbench.js'), 'utf8');
+  assert.equal(workbench.includes('Historia del resultado'), true);
+  assert.equal(workbench.includes('resultHistory'), true);
+  assert.equal(workbench.includes('recovery.needed'), true);
+  const historyStart = workbench.indexOf('function historyView');
+  const historyEnd = workbench.indexOf('function render');
+  const historySource = workbench.slice(historyStart, historyEnd);
+  assert.equal(historySource.includes('esc('), true);
+  assert.equal(historySource.includes('persistSimulation'), false);
+  assert.equal(historySource.includes('persistEvidence'), false);
+  assert.equal(historySource.includes('localStorage.setItem'), false);
+});
+
+test('history view hides the until control and other views keep it', () => {
+  const workbench = fs.readFileSync(path.join(__dirname, '../src/panels/result-memory-workbench.js'), 'utf8');
+  const renderStart = workbench.indexOf('function render');
+  const renderEnd = workbench.indexOf('function recordDiagnosticsFromEditor');
+  const renderSource = workbench.slice(renderStart, renderEnd);
+  assert.equal(renderSource.includes('Historia hasta'), true);
+  assert.equal(renderSource.includes("state.view === 'history' ? ''"), true);
+  assert.equal(renderSource.includes('data-rm="until"'), true);
+  const untilAt = renderSource.indexOf('Historia hasta');
+  const gateAt = renderSource.lastIndexOf("state.view === 'history' ? ''", untilAt);
+  assert.equal(gateAt >= 0 && gateAt < untilAt, true);
+  assert.equal(workbench.includes("if (target.dataset.rm === 'until')"), true);
 });

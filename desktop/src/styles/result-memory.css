@@ -18,6 +18,7 @@
 .rm-shell .rm-primary { background: #82e5d1; color: #0d2830; font-weight: 700; }
 .rm-actions { justify-content: flex-start; }
 .rm-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(260px, .9fr); gap: 14px; }
+.rm-layout-history { grid-template-columns: minmax(0, 1fr); }
 .rm-scene { position: relative; min-height: 360px; background: #0c1724; border: 1px solid #30465d; border-radius: 10px; overflow: hidden; }
 .rm-scene canvas { display: block; width: 100%; height: 100%; }
 .rm-list { max-height: 360px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
@@ -30,4 +31,7 @@
 .rm-kv { display: grid; grid-template-columns: minmax(120px, 180px) 1fr; gap: 6px 10px; font-size: 12px; margin: 0 0 12px; }
 .rm-kv dt { color: #8aa0b5; }
 .rm-kv dd { margin: 0; color: #e9f3ff; word-break: break-word; }
+.rm-history-runs { margin: 0 0 12px; padding-left: 20px; color: #e9f3ff; }
+.rm-history-selected { color: #7de5d1; }
+.rm-history-step { border-top: 1px solid #30465d; padding-top: 10px; margin-top: 10px; }
 @container result-memory (max-width: 860px) { .rm-layout { grid-template-columns: minmax(0, 1fr); } .rm-body { padding: 10px; } }
