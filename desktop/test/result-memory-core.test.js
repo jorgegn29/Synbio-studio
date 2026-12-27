@@ -1,0 +1,894 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const core = require('../src/panels/result-memory-core.js');
+const lock = require('../src/panels/repro-lockfile-core.js');
+const sim = require('../src/panels/simulation-studio-core.js');
+
+function memoryStorage(initial) {
+  const data = { ...(initial || {}) };
+  return {
+    getItem(key) { return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null; },
+    setItem(key, value) { data[key] = String(value); },
+    removeItem(key) { delete data[key]; },
+    dump() { return data; },
+  };
+}
+
+function quotaStorage(limit) {
+  const inner = memoryStorage();
+  return {
+    getItem: (key) => inner.getItem(key),
+    setItem(key, value) {
+      if (String(value).length > limit) {
+        const error = new Error('quota exceeded');
+        error.name = 'QuotaExceededError';
+        throw error;
+      }
+      inner.setItem(key, value);
+    },
+    dump: () => inner.dump(),
+  };
+}
+
+function simPayload(overrides = {}) {
+  return {
+    project: 'repressilator',
+    source: 'ejemplo',
+    model: { ...sim.defaults },
+    config: sim.config(),
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+    recordedAt: '2026-12-27T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+test('records a Simulation Studio run with fingerprints, seed, metrics and a SHA-256 digest', () => {
+  const result = core.recordSimulation(core.emptyStore(), simPayload({
+    cellforgeReference: { model: 'e_coli_core', fingerprint: 'abc123', objective: 'biomass' },
+  }));
+  assert.equal(result.duplicate, false);
+  const record = result.record;
+  assert.equal(record.tool, 'simulation-studio');
+  assert.equal(record.project, 'repressilator');
+  assert.equal(record.seed, 42);
+  assert.equal(record.metrics.peak, 12.5);
+  assert.equal(record.parameters.model.k_txn, sim.defaults.k_txn);
+  assert.equal(record.digest, core.digestOf(record));
+  assert.equal(record.digest, lock.sha256(lock.canonicalize({
+    id: record.id,
+    schemaVersion: 1,
+    tool: record.tool,
+    project: record.project,
+    recordedAt: record.recordedAt,
+    inputFingerprint: record.inputFingerprint,
+    parameters: record.parameters,
+    seed: record.seed,
+    metrics: record.metrics,
+    outputFingerprint: record.outputFingerprint,
+    diagnostics: record.diagnostics,
+    dependencies: record.dependencies,
+    model: record.model,
+  })));
+  assert.equal(record.dependencies[0].kind, 'cellforge-reference');
+  assert.equal(record.dependencies[0].fingerprint, 'abc123');
+  assert.equal(JSON.stringify(record).includes('trajectory'), false);
+});
+
+test('does not store full trajectories even if a caller passes them', () => {
+  const run = sim.run({ model: { ...sim.defaults }, config: sim.config() });
+  const result = core.recordSimulation(core.emptyStore(), simPayload({
+    metrics: { ...run.metrics, base: run.base, band: run.band, variants: run.variants },
+  }));
+  assert.equal(result.record.metrics.peak, run.metrics.peak);
+  assert.equal(result.record.metrics.base, undefined);
+  assert.equal(result.record.metrics.band, undefined);
+  assert.equal(result.record.metrics.variants, undefined);
+});
+
+test('deduplicates diagnostics only when input and output fingerprints match', () => {
+  let store = core.emptyStore();
+  const first = core.recordDiagnostics(store, {
+    project: 'p1',
+    sourceText: 'circuit repressilator {}',
+    markers: [{ code: 'W-GC', severity: 'warning', message: 'GC alto', source: 'BioDiag' }],
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  store = first.store;
+  const second = core.recordDiagnostics(store, {
+    project: 'p1',
+    sourceText: 'circuit repressilator {}',
+    markers: [{ code: 'W-GC', severity: 'warning', message: 'GC alto', source: 'BioDiag' }],
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  });
+  assert.equal(second.duplicate, true);
+  assert.equal(second.store.records.length, 1);
+  assert.equal(second.record.id, first.record.id);
+
+  store = core.recordSimulation(store, simPayload()).store;
+  const again = core.recordSimulation(store, simPayload({ recordedAt: '2026-12-27T12:00:00.000Z' }));
+  assert.equal(again.duplicate, true);
+  assert.equal(again.store.records.filter((row) => row.tool === 'simulation-studio').length, 1);
+});
+
+test('keeps two simulation records when the same inputs produce a different output', () => {
+  let store = core.recordSimulation(core.emptyStore(), simPayload()).store;
+  const changed = core.recordSimulation(store, simPayload({
+    metrics: { peak: 99, peakTime: 10, final: 9, auc: 12, crossing: 4 },
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  }));
+  assert.equal(changed.duplicate, false);
+  assert.equal(changed.store.records.length, 2);
+  const evidence = core.evidenceFor(changed.store, changed.record.id);
+  assert.equal(evidence.deterministic.some((row) => row.basis === 'identical-inputs-different-output' && row.relation === 'contradicts'), true);
+});
+
+test('detects accidental alteration of a record digest', () => {
+  const recorded = core.recordSimulation(core.emptyStore(), simPayload());
+  const tampered = { ...recorded.record, metrics: { ...recorded.record.metrics, peak: 0 } };
+  const report = core.verifyRecord(tampered, recorded.store);
+  assert.equal(report.ok, false);
+  assert.equal(report.issues.some((item) => item.code === 'digest-mismatch'), true);
+});
+
+test('reports a missing diagnostics reference', () => {
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'p1',
+    sourceText: 'circuit x {}',
+    markers: [],
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const simRecord = core.recordSimulation(diag.store, simPayload({
+    diagnosticsRecordId: diag.record.id,
+    diagnosticsFingerprint: diag.record.outputFingerprint,
+  }));
+  const stripped = {
+    ...simRecord.store,
+    records: simRecord.store.records.filter((row) => row.id !== diag.record.id),
+  };
+  const provenance = core.provenance(stripped, simRecord.record.id);
+  assert.equal(provenance.dependencies[0].present, false);
+  assert.equal(provenance.integrity.issues.some((item) => item.code === 'missing-reference'), true);
+});
+
+test('diffs two runs of the same model and names the changed parameter', () => {
+  const first = core.recordSimulation(core.emptyStore(), simPayload());
+  const second = core.recordSimulation(first.store, simPayload({
+    config: { ...sim.config(), amplitude: 2 },
+    metrics: { peak: 20, peakTime: 70, final: 11, auc: 1100, crossing: 30 },
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  }));
+  const diff = core.diffRuns(second.store, first.record.id, second.record.id);
+  assert.equal(diff.ok, true);
+  assert.equal(diff.sameModel, true);
+  assert.equal(diff.lines.some((line) => String(line.field).includes('amplitude')), true);
+  const evidence = core.evidenceFor(second.store, second.record.id);
+  assert.equal(evidence.deterministic.some((row) => row.basis === 'changed-parameter' && row.relation === 'contextualizes'), true);
+});
+
+test('stores only declared evidence relations and rejects an unknown one', () => {
+  const first = core.recordSimulation(core.emptyStore(), simPayload());
+  const second = core.recordSimulation(first.store, simPayload({
+    config: { ...sim.config(), seed: 7 },
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  }));
+  const declared = core.declareEvidence(second.store, {
+    from: first.record.id,
+    to: second.record.id,
+    relation: 'supports',
+    note: 'misma tendencia',
+    declaredAt: '2026-12-27T12:05:00.000Z',
+  });
+  const evidence = core.evidenceFor(declared.store, second.record.id);
+  assert.equal(evidence.declared.length, 1);
+  assert.equal(evidence.declared[0].relation, 'supports');
+  assert.throws(() => core.declareEvidence(declared.store, {
+    from: first.record.id,
+    to: second.record.id,
+    relation: 'guesses',
+  }), /supports, contradicts o contextualizes/);
+});
+
+test('caps the number of stored records and drops the oldest', () => {
+  let store = core.emptyStore();
+  for (let i = 0; i < core.RECORD_CAP + 5; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 1 },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 10, 0, i)).toISOString(),
+    })).store;
+  }
+  assert.equal(store.records.length, core.RECORD_CAP);
+  assert.equal(store.records.some((row) => row.seed === 1), false);
+  assert.equal(store.records.some((row) => row.seed === core.RECORD_CAP + 5), true);
+});
+
+test('load treats corrupt or unversioned storage as an empty memory', () => {
+  const corrupt = memoryStorage({ [core.STORAGE_KEY]: '{not json' });
+  const loaded = core.load(corrupt);
+  assert.equal(loaded.corrupt, true);
+  assert.equal(loaded.store.records.length, 0);
+
+  const wrong = memoryStorage({ [core.STORAGE_KEY]: JSON.stringify({ schema: 'other', schemaVersion: 1, records: [], evidence: [] }) });
+  assert.equal(core.load(wrong).corrupt, true);
+
+  const old = memoryStorage({ [core.STORAGE_KEY]: JSON.stringify({ schema: core.SCHEMA, schemaVersion: 99, records: [], evidence: [] }) });
+  assert.equal(core.load(old).corrupt, true);
+});
+
+test('save recovers from a full quota by dropping older records', () => {
+  const storage = quotaStorage(1800);
+  let store = core.emptyStore();
+  for (let i = 0; i < 12; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 1 },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 11, 0, i)).toISOString(),
+    })).store;
+  }
+  const saved = core.save(storage, store);
+  assert.equal(saved.ok, true);
+  assert.equal(saved.quota, true);
+  assert.ok(saved.dropped > 0);
+  const loaded = core.load(storage);
+  assert.ok(loaded.store.records.length < store.records.length);
+});
+
+test('a save failure does not throw and does not prevent a later simulation', () => {
+  const storage = {
+    getItem() { return null; },
+    setItem() { throw new Error('disk full'); },
+  };
+  const persisted = core.persistSimulation(storage, simPayload());
+  assert.equal(persisted.saved, false);
+  const result = sim.run({ model: { ...sim.defaults }, config: sim.config() });
+  assert.equal(Number.isFinite(result.metrics.peak), true);
+});
+
+test('provenance lists the diagnostics record a simulation depended on', () => {
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'p1',
+    sourceText: 'circuit x {}',
+    markers: [{ code: 'I-OK', severity: 'info', message: 'ok' }],
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const recorded = core.recordSimulation(diag.store, simPayload({
+    diagnosticsRecordId: diag.record.id,
+    diagnosticsFingerprint: diag.record.outputFingerprint,
+  }));
+  const provenance = core.provenance(recorded.store, recorded.record.id);
+  assert.equal(provenance.dependencies[0].present, true);
+  assert.equal(provenance.dependents.length, 0);
+  const reverse = core.provenance(recorded.store, diag.record.id);
+  assert.equal(reverse.dependents[0].id, recorded.record.id);
+});
+
+test('live diagnostic hooks in app.js do not record result memory', () => {
+  const app = fs.readFileSync(path.join(__dirname, '../src/panels/app.js'), 'utf8');
+  const live = [
+    'const bioDiagnostics = window.BioDiagnostics?.runDiagnostics ? window.BioDiagnostics.runDiagnostics(text) : [];',
+    'const bioMarkers = window.BioDiagnostics.runDiagnostics(source);',
+    'const bioMarkers = window.BioDiagnostics.runDiagnostics(code);',
+  ];
+  for (const snippet of live) {
+    const at = app.indexOf(snippet);
+    assert.ok(at >= 0, snippet);
+    const windowText = app.slice(Math.max(0, at - 200), at + snippet.length + 200);
+    assert.equal(windowText.includes('ResultMemory'), false);
+    assert.equal(windowText.includes('persistDiagnostics'), false);
+  }
+});
+
+test('Simulation Studio still keeps session history and records after a finished run', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/panels/simulation-studio-workbench.js'), 'utf8');
+  assert.equal(source.includes('state.history.push'), true);
+  assert.equal(source.includes('recordSimulationRun'), true);
+  assert.equal(source.includes('cellforgeReference'), true);
+  assert.equal(source.includes('launchSnapshot'), true);
+});
+
+test('does not attach editor diagnostics when the simulation is the example model', () => {
+  const storage = memoryStorage();
+  let diagnosticsCalls = 0;
+  const result = core.recordFinishedSimulation(storage, {
+    ...simPayload(),
+    derivedFromEditor: false,
+    editorSourceText: 'circuit otro { gene: gfp }',
+    editorFileName: 'otro.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics() {
+      diagnosticsCalls += 1;
+      return [{ code: 'W-GC', severity: 'warning', message: 'GC alto' }];
+    },
+  });
+  assert.equal(diagnosticsCalls, 0);
+  assert.equal(result.record.dependencies.length, 0);
+  assert.equal(core.load(storage).store.records.length, 1);
+  assert.equal(core.load(storage).store.records[0].tool, 'simulation-studio');
+});
+
+test('attaches diagnostics only when the simulation derives from that editor source', () => {
+  const storage = memoryStorage();
+  const sourceText = 'circuit repressilator { gene: lacI }';
+  const result = core.recordFinishedSimulation(storage, {
+    ...simPayload({ source: 'repressilator · parámetros estimados por SimEngine a partir de partes' }),
+    derivedFromEditor: true,
+    editorSourceText: sourceText,
+    editorFileName: 'repressilator.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics(text) {
+      assert.equal(text, sourceText);
+      return [{ code: 'I-OK', severity: 'info', message: 'ok' }];
+    },
+  });
+  const store = core.load(storage).store;
+  assert.equal(store.records.length, 2);
+  assert.equal(result.record.dependencies[0].kind, 'diagnostics-record');
+  assert.equal(core.provenance(store, result.record.id).dependencies[0].present, true);
+});
+
+test('records the launch snapshot even if later context would differ', () => {
+  const storage = memoryStorage();
+  const snapshot = {
+    project: 'alpha',
+    source: 'ejemplo',
+    model: { ...sim.defaults },
+    config: sim.config(),
+    cellforgeReference: { model: 'e_coli_core', fingerprint: 'launch-fp', objective: 'biomass' },
+    derivedFromEditor: false,
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  };
+  const recorded = core.recordFinishedSimulation(storage, snapshot, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  });
+  assert.equal(recorded.record.project, 'alpha');
+  assert.equal(recorded.record.dependencies[0].fingerprint, 'launch-fp');
+  const later = core.recordFinishedSimulation(storage, {
+    ...snapshot,
+    project: 'beta',
+    cellforgeReference: { model: 'e_coli_core', fingerprint: 'later-fp', objective: 'biomass' },
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }, {
+    metrics: { peak: 13, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  });
+  assert.equal(later.record.project, 'beta');
+  assert.equal(core.load(storage).store.records.find((row) => row.project === 'alpha').dependencies[0].fingerprint, 'launch-fp');
+});
+
+test('cap eviction prunes dangling diagnostics dependencies without reporting corruption', () => {
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'repressilator',
+    sourceText: 'circuit x {}',
+    markers: [{ code: 'I-OK', severity: 'info', message: 'ok' }],
+    recordedAt: '2026-12-27T09:00:00.000Z',
+  });
+  let store = diag.store;
+  for (let i = 0; i < core.RECORD_CAP; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 1 },
+      diagnosticsRecordId: diag.record.id,
+      diagnosticsFingerprint: diag.record.outputFingerprint,
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 10, 0, i)).toISOString(),
+    })).store;
+  }
+  assert.equal(store.records.length, core.RECORD_CAP);
+  assert.equal(store.records.some((row) => row.id === diag.record.id), false);
+  assert.equal(store.records.every((row) => (row.dependencies || []).every((dep) => dep.kind !== 'diagnostics-record')), true);
+  assert.equal(core.verifyStore(store).ok, true);
+});
+
+test('quota eviction also prunes dangling diagnostics dependencies', () => {
+  const storage = quotaStorage(2200);
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'repressilator',
+    sourceText: 'circuit x {}',
+    markers: [],
+    recordedAt: '2026-12-27T09:00:00.000Z',
+  });
+  let store = core.recordSimulation(diag.store, simPayload({
+    diagnosticsRecordId: diag.record.id,
+    diagnosticsFingerprint: diag.record.outputFingerprint,
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  })).store;
+  for (let i = 0; i < 8; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 2 },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 11, 0, i)).toISOString(),
+    })).store;
+  }
+  const saved = core.save(storage, store);
+  assert.equal(saved.ok, true);
+  const loaded = core.load(storage);
+  assert.equal(loaded.corrupt, false);
+  assert.equal(core.verifyStore(loaded.store).ok, true);
+  assert.equal(loaded.store.records.every((row) => (row.dependencies || []).every((dep) => dep.kind !== 'diagnostics-record' || loaded.store.records.some((item) => item.id === dep.ref))), true);
+});
+
+test('a pre-existing missing diagnostics reference survives a later save and is still reported', () => {
+  const storage = memoryStorage();
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'p1',
+    sourceText: 'circuit x {}',
+    markers: [{ code: 'I-OK', severity: 'info', message: 'ok' }],
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const recorded = core.recordSimulation(diag.store, simPayload({
+    diagnosticsRecordId: diag.record.id,
+    diagnosticsFingerprint: diag.record.outputFingerprint,
+  }));
+  const stripped = {
+    ...recorded.store,
+    records: recorded.store.records.filter((row) => row.id !== diag.record.id),
+  };
+  const saved = core.save(storage, stripped);
+  assert.equal(saved.ok, true);
+  const loaded = core.load(storage);
+  const simulation = loaded.store.records.find((row) => row.tool === 'simulation-studio');
+  assert.equal(simulation.dependencies.some((dep) => dep.kind === 'diagnostics-record' && dep.ref === diag.record.id), true);
+  assert.equal(core.verifyRecord(simulation, loaded.store).issues.some((item) => item.code === 'missing-reference'), true);
+});
+
+test('a tampered record that loses an evicted dependency still reports digest-mismatch', () => {
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'repressilator',
+    sourceText: 'circuit x {}',
+    markers: [],
+    recordedAt: '2026-12-27T09:00:00.000Z',
+  });
+  const recorded = core.recordSimulation(diag.store, simPayload({
+    diagnosticsRecordId: diag.record.id,
+    diagnosticsFingerprint: diag.record.outputFingerprint,
+    recordedAt: '2026-12-27T09:30:00.000Z',
+  }));
+  const tampered = {
+    ...recorded.store,
+    records: recorded.store.records.map((row) => (
+      row.id === recorded.record.id ? { ...row, digest: '0'.repeat(64) } : row
+    )),
+  };
+  let store = tampered;
+  for (let i = 0; i < core.RECORD_CAP - 1; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 100 },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 10, 0, i)).toISOString(),
+    })).store;
+  }
+  const remaining = store.records.find((row) => row.id === recorded.record.id);
+  assert.ok(remaining);
+  assert.equal(remaining.dependencies.some((dep) => dep.kind === 'diagnostics-record'), false);
+  assert.equal(remaining.digest, '0'.repeat(64));
+  assert.equal(core.verifyRecord(remaining, store).issues.some((item) => item.code === 'digest-mismatch'), true);
+});
+
+test('does not attach a diagnostics dependency unless that diagnostics record was saved', () => {
+  const data = {};
+  let writes = 0;
+  const storage = {
+    getItem(key) { return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null; },
+    setItem(key, value) {
+      writes += 1;
+      if (writes === 1) throw new Error('disk full');
+      data[key] = String(value);
+    },
+  };
+  const result = core.recordFinishedSimulation(storage, {
+    ...simPayload({ source: 'repressilator · parámetros estimados por SimEngine a partir de partes' }),
+    derivedFromEditor: true,
+    editorSourceText: 'circuit repressilator { gene: lacI }',
+    editorFileName: 'repressilator.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics() { return [{ code: 'I-OK', severity: 'info', message: 'ok' }]; },
+  });
+  assert.equal(result.saved, true);
+  assert.equal((result.record.dependencies || []).some((dep) => dep.kind === 'diagnostics-record'), false);
+  assert.equal(core.load(storage).store.records.every((row) => row.tool !== 'diagnostics'), true);
+});
+
+test('treats non-object records and null evidence as corrupt storage', () => {
+  const badRecords = memoryStorage({
+    [core.STORAGE_KEY]: JSON.stringify({ schema: core.SCHEMA, schemaVersion: 1, records: ['nope'], evidence: [] }),
+  });
+  assert.equal(core.load(badRecords).corrupt, true);
+  assert.equal(core.load(badRecords).store.records.length, 0);
+
+  const badEvidence = memoryStorage({
+    [core.STORAGE_KEY]: JSON.stringify({ schema: core.SCHEMA, schemaVersion: 1, records: [], evidence: [null] }),
+  });
+  assert.equal(core.load(badEvidence).corrupt, true);
+});
+
+test('keeps two diagnostics records when the same text produces different markers', () => {
+  const first = core.recordDiagnostics(core.emptyStore(), {
+    project: 'p1',
+    sourceText: 'circuit same {}',
+    markers: [{ code: 'W-GC', severity: 'warning', message: 'GC alto' }],
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const second = core.recordDiagnostics(first.store, {
+    project: 'p1',
+    sourceText: 'circuit same {}',
+    markers: [{ code: 'E-LEN', severity: 'error', message: 'demasiado corto' }],
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  });
+  assert.equal(second.duplicate, false);
+  assert.equal(second.store.records.length, 2);
+});
+
+function fillCap(store, startSeed) {
+  let next = store;
+  for (let i = 0; i < core.RECORD_CAP; i++) {
+    next = core.recordSimulation(next, simPayload({
+      config: { ...sim.config(), seed: startSeed + i },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 12, 0, i)).toISOString(),
+    })).store;
+  }
+  return next;
+}
+
+test('an older-timestamped new record survives the record cap', () => {
+  const storage = memoryStorage();
+  const filled = fillCap(core.emptyStore(), 100);
+  core.save(storage, filled);
+  const persisted = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 7 },
+    recordedAt: '2020-01-01T00:00:00.000Z',
+  }));
+  assert.equal(persisted.saved, true);
+  const loaded = core.load(storage);
+  assert.equal(loaded.store.records.some((row) => row.id === persisted.record.id), true);
+  assert.equal(loaded.store.records.length, core.RECORD_CAP);
+});
+
+test('an older-timestamped new record survives quota eviction', () => {
+  const probe = memoryStorage();
+  core.persistSimulation(probe, simPayload({ config: { ...sim.config(), seed: 3 } }));
+  const one = probe.dump()[core.STORAGE_KEY].length;
+  const storage = quotaStorage(one * 3 + 40);
+  core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 11 },
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  }));
+  core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 12 },
+    recordedAt: '2026-12-27T13:00:00.000Z',
+  }));
+  const persisted = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 13 },
+    recordedAt: '2020-01-01T00:00:00.000Z',
+  }));
+  assert.equal(persisted.saved, true);
+  assert.equal(core.load(storage).store.records.some((row) => row.id === persisted.record.id), true);
+});
+
+test('a quota smaller than one record leaves the previous value intact and returns failure', () => {
+  const storage = quotaStorage(20);
+  const before = storage.getItem(core.STORAGE_KEY);
+  const persisted = core.persistSimulation(storage, simPayload());
+  assert.equal(persisted.saved, false);
+  assert.equal(persisted.dropped, 0);
+  assert.match(String(persisted.error), /intacta|no cabe|guardar/i);
+  assert.equal(storage.getItem(core.STORAGE_KEY), before);
+});
+
+test('a failed save reports dropped 0 even after in-memory quota eviction', () => {
+  const packed = memoryStorage();
+  let store = core.emptyStore();
+  for (let i = 0; i < 4; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 20 },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 14, 0, i)).toISOString(),
+    })).store;
+  }
+  core.save(packed, store);
+  const previous = packed.getItem(core.STORAGE_KEY);
+  const storage = quotaStorage(40);
+  storage.getItem = (key) => (key === core.STORAGE_KEY ? previous : null);
+  const saved = core.save(storage, store, { protectRecordIds: [store.records[store.records.length - 1].id] });
+  assert.equal(saved.ok, false);
+  assert.equal(saved.dropped, 0);
+  assert.equal(storage.getItem(core.STORAGE_KEY), previous);
+});
+
+test('cap eviction is counted in dropped and written to the notice', () => {
+  const storage = memoryStorage();
+  core.save(storage, fillCap(core.emptyStore(), 300));
+  const persisted = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 3 },
+    recordedAt: '2026-12-27T18:00:00.000Z',
+  }));
+  assert.equal(persisted.saved, true);
+  assert.equal(persisted.dropped, 1);
+  assert.match(persisted.notice, /Se descartó 1 registro anterior|Se descartaron 1 registro/);
+  assert.equal(core.readNotice(storage), persisted.notice);
+  assert.equal(core.load(storage).store.records.length, core.RECORD_CAP);
+  const later = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 4 },
+    recordedAt: '2026-12-27T18:30:00.000Z',
+  }));
+  assert.equal(later.saved, true);
+  assert.match(core.readNotice(storage), /Se descart/);
+});
+
+test('finished simulation combines backup, discard and failure into one notice', () => {
+  const packed = memoryStorage({ [core.STORAGE_KEY]: '{not json' });
+  const recovered = core.persistSimulation(packed, simPayload({
+    config: { ...sim.config(), seed: 41 },
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  }));
+  assert.equal(recovered.saved, true);
+  assert.match(recovered.notice, /copia de seguridad/);
+
+  const filled = memoryStorage();
+  core.save(filled, fillCap(core.emptyStore(), 400));
+  const current = filled.getItem(core.STORAGE_KEY);
+  const tight = quotaStorage(2000);
+  tight.getItem = (key) => {
+    if (key === core.STORAGE_KEY && !tight._wrote) return current;
+    return filled.getItem(key);
+  };
+  tight.setItem = (key, value) => {
+    if (key === core.STORAGE_KEY && String(value).length > 2000) {
+      const error = new Error('quota exceeded');
+      error.name = 'QuotaExceededError';
+      throw error;
+    }
+    if (key === core.STORAGE_KEY) tight._wrote = true;
+    filled.setItem(key, value);
+  };
+  tight.removeItem = (key) => filled.removeItem(key);
+  const finished = core.recordFinishedSimulation(tight, {
+    ...simPayload({
+      source: 'repressilator · parámetros estimados por SimEngine a partir de partes',
+      model: { ...sim.defaults, blob: 'x'.repeat(4000) },
+      recordedAt: '2026-12-27T19:00:00.000Z',
+    }),
+    derivedFromEditor: true,
+    editorSourceText: 'circuit repressilator { gene: lacI }',
+    editorFileName: 'repressilator.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics() { return [{ code: 'I-OK', severity: 'info', message: 'ok' }]; },
+  });
+  assert.equal(finished.saved, false);
+  assert.ok(finished.dropped > 0);
+  assert.match(finished.notice, /Se descart/);
+  assert.match(finished.notice, /no cabe|guardar|intacta/i);
+  assert.equal(core.readNotice(tight), finished.notice);
+  assert.equal((finished.notice.match(/Se descart/g) || []).length, 1);
+});
+
+test('evidence under tight quota keeps the new link and both records', () => {
+  const first = core.recordSimulation(core.emptyStore(), simPayload({ recordedAt: '2026-12-27T10:00:00.000Z' }));
+  const second = core.recordSimulation(first.store, simPayload({
+    config: { ...sim.config(), seed: 9 },
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }));
+  const packed = memoryStorage();
+  core.save(packed, second.store);
+  const base = packed.dump()[core.STORAGE_KEY].length;
+  const storage = quotaStorage(base + 400);
+  storage.setItem(core.STORAGE_KEY, packed.dump()[core.STORAGE_KEY]);
+  const declared = core.persistEvidence(storage, {
+    from: first.record.id,
+    to: second.record.id,
+    relation: 'supports',
+    declaredAt: '2026-12-27T12:00:00.000Z',
+  });
+  if (declared.saved) {
+    const loaded = core.load(storage);
+    assert.equal(loaded.store.evidence.some((link) => link.id === declared.link.id), true);
+    assert.equal(loaded.store.records.some((row) => row.id === first.record.id), true);
+    assert.equal(loaded.store.records.some((row) => row.id === second.record.id), true);
+  } else {
+    assert.equal(storage.getItem(core.STORAGE_KEY), packed.dump()[core.STORAGE_KEY]);
+  }
+});
+
+test('a duplicate under quota is not evicted by its own persist call', () => {
+  const storage = memoryStorage();
+  const first = core.persistSimulation(storage, simPayload());
+  const raw = storage.getItem(core.STORAGE_KEY);
+  const tight = quotaStorage(raw.length);
+  tight.setItem(core.STORAGE_KEY, raw);
+  const again = core.persistSimulation(tight, simPayload({ recordedAt: '2026-12-27T15:00:00.000Z' }));
+  assert.equal(again.duplicate, true);
+  assert.equal(again.saved, true);
+  assert.equal(core.load(tight).store.records.some((row) => row.id === first.record.id), true);
+});
+
+test('finished simulation does not attach diagnostics that cannot be saved under quota', () => {
+  const markers = Array.from({ length: 40 }, (_, i) => ({
+    code: `W-${i}`,
+    severity: 'warning',
+    message: `aviso ${i} ${'x'.repeat(80)}`,
+  }));
+  const diagStore = core.recordDiagnostics(core.emptyStore(), {
+    project: 'repressilator',
+    sourceText: 'circuit repressilator { gene: lacI }',
+    markers,
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const simStore = core.recordSimulation(core.emptyStore(), simPayload());
+  const diagSize = JSON.stringify(diagStore.store).length;
+  const simSize = JSON.stringify(simStore.store).length;
+  assert.ok(diagSize > simSize);
+  const storage = quotaStorage(Math.floor((diagSize + simSize) / 2));
+  const finished = core.recordFinishedSimulation(storage, {
+    ...simPayload({ source: 'repressilator · parámetros estimados por SimEngine a partir de partes' }),
+    derivedFromEditor: true,
+    editorSourceText: 'circuit repressilator { gene: lacI }',
+    editorFileName: 'repressilator.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics() { return markers; },
+  });
+  const loaded = core.load(storage);
+  if (finished.saved) {
+    const deps = finished.record.dependencies || [];
+    assert.equal(deps.every((dep) => dep.kind !== 'diagnostics-record' || loaded.store.records.some((row) => row.id === dep.ref)), true);
+  }
+  assert.equal(loaded.store.records.some((row) => row.tool === 'simulation-studio'), finished.saved);
+});
+
+test('corrupt and future-version storage are not silently overwritten', () => {
+  const corruptRaw = '{not json';
+  const corrupt = memoryStorage({ [core.STORAGE_KEY]: corruptRaw });
+  const recovered = core.persistSimulation(corrupt, simPayload());
+  assert.equal(recovered.saved, true);
+  assert.equal(corrupt.getItem(core.BACKUP_KEY), corruptRaw);
+  assert.equal(core.load(corrupt).corrupt, false);
+
+  const blocked = memoryStorage({
+    [core.STORAGE_KEY]: '{still broken',
+    [core.BACKUP_KEY]: '{older backup',
+  });
+  const refused = core.persistSimulation(blocked, simPayload());
+  assert.equal(refused.saved, false);
+  assert.equal(blocked.getItem(core.STORAGE_KEY), '{still broken');
+  assert.equal(blocked.getItem(core.BACKUP_KEY), '{older backup');
+
+  const futureRaw = JSON.stringify({ schema: core.SCHEMA, schemaVersion: 99, records: [], evidence: [] });
+  const future = memoryStorage({ [core.STORAGE_KEY]: futureRaw });
+  const futureSave = core.persistSimulation(future, simPayload());
+  assert.equal(futureSave.saved, false);
+  assert.equal(future.getItem(core.STORAGE_KEY), futureRaw);
+});
+
+test('pending notices accumulate across duplicates, later saves and later failures', () => {
+  const storage = memoryStorage();
+  core.save(storage, fillCap(core.emptyStore(), 500));
+  const first = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 8 },
+    recordedAt: '2026-12-27T20:00:00.000Z',
+  }));
+  assert.equal(first.saved, true);
+  assert.equal(first.dropped, 1);
+  const afterDrop = core.readNotice(storage);
+  assert.match(afterDrop, /Se descartaron 1 registro anterior/);
+
+  const duplicate = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 8 },
+    recordedAt: '2026-12-27T20:05:00.000Z',
+  }));
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(core.readNotice(storage), afterDrop);
+
+  const quiet = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 9 },
+    recordedAt: '2026-12-27T20:10:00.000Z',
+  }));
+  assert.equal(quiet.saved, true);
+  assert.match(core.readNotice(storage), /Se descartaron 2 registros anteriores/);
+  assert.equal((core.readNotice(storage).match(/Se descart/g) || []).length, 1);
+
+  const failing = {
+    getItem: (key) => storage.getItem(key),
+    setItem(key, value) {
+      if (key === core.STORAGE_KEY) throw new Error('disk full');
+      storage.setItem(key, value);
+    },
+    removeItem: (key) => storage.removeItem(key),
+  };
+  const failed = core.persistSimulation(failing, simPayload({
+    config: { ...sim.config(), seed: 10 },
+    recordedAt: '2026-12-27T20:15:00.000Z',
+  }));
+  assert.equal(failed.saved, false);
+  assert.match(core.readNotice(storage), /Se descartaron 2 registros anteriores/);
+  assert.match(core.readNotice(storage), /disk full/);
+});
+
+test('finished simulation does not double-count diagnostics drops in the pending notice', () => {
+  const storage = memoryStorage();
+  core.save(storage, fillCap(core.emptyStore(), 600));
+  const finished = core.recordFinishedSimulation(storage, {
+    ...simPayload({
+      source: 'repressilator · parámetros estimados por SimEngine a partir de partes',
+      recordedAt: '2026-12-27T21:00:00.000Z',
+    }),
+    derivedFromEditor: true,
+    editorSourceText: 'circuit repressilator { gene: lacI }',
+    editorFileName: 'repressilator.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics() { return [{ code: 'I-OK', severity: 'info', message: 'ok' }]; },
+  });
+  assert.equal(finished.saved, true);
+  assert.equal(finished.dropped, 2);
+  assert.match(finished.notice, /Se descartaron 2 registros anteriores/);
+  assert.equal(core.readNotice(storage), finished.notice);
+  assert.equal((finished.notice.match(/Se descart/g) || []).length, 1);
+});
+
+test('a second corruption can be exported and reset only after explicit confirmation', () => {
+  const storage = memoryStorage({ [core.STORAGE_KEY]: '{first broken' });
+  const first = core.persistSimulation(storage, simPayload());
+  assert.equal(first.saved, true);
+  assert.equal(storage.getItem(core.BACKUP_KEY), '{first broken');
+
+  storage.setItem(core.STORAGE_KEY, '{second broken');
+  const blocked = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 12 },
+  }));
+  assert.equal(blocked.saved, false);
+  assert.equal(storage.getItem(core.STORAGE_KEY), '{second broken');
+  assert.equal(storage.getItem(core.BACKUP_KEY), '{first broken');
+
+  const recovery = core.corruptRecovery(storage);
+  assert.equal(recovery.blocked, true);
+  const exported = core.corruptExport(storage);
+  assert.equal(exported.current.content, '{second broken');
+  assert.equal(exported.backup.content, '{first broken');
+
+  assert.equal(core.resetCorruptMemory(storage, { confirmed: false }).ok, false);
+  assert.equal(storage.getItem(core.STORAGE_KEY), '{second broken');
+  const reset = core.resetCorruptMemory(storage, { confirmed: true });
+  assert.equal(reset.ok, true);
+  assert.equal(storage.getItem(core.BACKUP_KEY), '{first broken');
+  const resumed = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 13 },
+  }));
+  assert.equal(resumed.saved, true);
+
+  const futureRaw = JSON.stringify({ schema: core.SCHEMA, schemaVersion: 99, records: [], evidence: [] });
+  const future = memoryStorage({ [core.STORAGE_KEY]: futureRaw });
+  assert.equal(core.resetCorruptMemory(future, { confirmed: true }).ok, false);
+  assert.equal(future.getItem(core.STORAGE_KEY), futureRaw);
+});
+
+test('stored memory JSON keeps only schema, schemaVersion, records and evidence', () => {
+  const storage = memoryStorage();
+  const persisted = core.persistSimulation(storage, simPayload());
+  assert.equal(persisted.saved, true);
+  const parsed = JSON.parse(storage.getItem(core.STORAGE_KEY));
+  assert.deepEqual(Object.keys(parsed).sort(), ['evidence', 'records', 'schema', 'schemaVersion']);
+});
+
+test('does not compare runs of the same model across different projects', () => {
+  const first = core.recordSimulation(core.emptyStore(), simPayload({ project: 'alpha' }));
+  const second = core.recordSimulation(first.store, simPayload({
+    project: 'beta',
+    config: { ...sim.config(), amplitude: 2 },
+    metrics: { peak: 20, peakTime: 70, final: 11, auc: 1100, crossing: 30 },
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  }));
+  const evidence = core.evidenceFor(second.store, second.record.id);
+  assert.equal(evidence.deterministic.length, 0);
+});

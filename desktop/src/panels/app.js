@@ -1500,6 +1500,7 @@
         if (panel !== 'protein-design') window.ProteinDesignWorkbench?.hide?.({ restoreSurface: true });
         if (panel !== 'construct-forensics') window.ConstructForensicsWorkbench?.hide?.({ restoreSurface: true });
         if (panel !== 'simulation') window.SimulationStudio?.hide?.({ restoreSurface: true });
+        if (panel !== 'result-memory') window.ResultMemory?.hide?.({ restoreSurface: true });
         if (panel !== 'cellforge') window.CellForgeWorkbench?.hide?.({ restoreSurface: true });
         if (panel !== 'systems-foundry') window.SystemsFoundryWorkbench?.hide?.({ restoreSurface: true });
 
@@ -1562,7 +1563,7 @@
           return;
         }
 
-        if (panel === 'systems-foundry' || panel === 'cellforge' || panel === 'fold-studio' || panel === 'protein-design' || panel === 'construct-forensics' || (panel === 'simulation' && !icon.dataset.legacySimulation)) {
+        if (panel === 'systems-foundry' || panel === 'cellforge' || panel === 'fold-studio' || panel === 'protein-design' || panel === 'construct-forensics' || panel === 'result-memory' || (panel === 'simulation' && !icon.dataset.legacySimulation)) {
           hideTranslationalAtlasWorkbench({ restoreSurface: false });
           hideChassisStudioWorkbench({ restoreSurface: false });
           window.ProgramMapWorkbench?.hide?.();
@@ -1579,6 +1580,7 @@
             'fold-studio': window.FoldStudioWorkbench,
             'construct-forensics': window.ConstructForensicsWorkbench,
             'simulation': window.SimulationStudio,
+            'result-memory': window.ResultMemory,
             'cellforge': window.CellForgeWorkbench,
             'systems-foundry': window.SystemsFoundryWorkbench,
           }[panel];
@@ -1657,6 +1659,7 @@
     if (panelId !== 'systems-foundry') window.SystemsFoundryWorkbench?.hide?.({ restoreSurface: true });
     if (panelId !== 'cellforge') window.CellForgeWorkbench?.hide?.({ restoreSurface: true });
     if (panelId !== 'simulation') window.SimulationStudio?.hide?.({ restoreSurface: true });
+    if (panelId !== 'result-memory') window.ResultMemory?.hide?.({ restoreSurface: true });
     if (panelId !== 'protein-design') window.ProteinDesignWorkbench?.hide?.({ restoreSurface: true });
     if (panelId !== 'construct-forensics') window.ConstructForensicsWorkbench?.hide?.({ restoreSurface: true });
     if (panelId === 'cellforge') {
@@ -1937,6 +1940,7 @@ plasmid ${plasmidName} {
     window.SystemsFoundryWorkbench?.hide?.();
     window.CellForgeWorkbench?.hide?.();
     window.SimulationStudio?.hide?.();
+    window.ResultMemory?.hide?.();
     state.mainView = 'canvas';
     hideMainContentFloatingPanels();
     window.ProteinDesignWorkbench?.hide?.();
@@ -1985,6 +1989,7 @@ plasmid ${plasmidName} {
     window.SystemsFoundryWorkbench?.hide?.();
     window.CellForgeWorkbench?.hide?.();
     window.SimulationStudio?.hide?.();
+    window.ResultMemory?.hide?.();
     state.mainView = 'editor';
     hideMainContentFloatingPanels();
     window.ProteinDesignWorkbench?.hide?.();
@@ -2239,6 +2244,15 @@ plasmid ${plasmidName} {
         badges: [quickAccessBadge('Comando', 'info'), quickAccessBadge('Diff', 'warn')],
         scoreHint: ['diff', 'merge', 'comparar'],
         run: () => openSidebarPanel('diff'),
+      },
+      {
+        id: 'qa-result-memory',
+        kind: 'command',
+        title: 'Abrir memoria de resultados',
+        detail: 'Muestra la procedencia local de ejecuciones de Simulation Studio y de diagnósticos registrados.',
+        badges: [quickAccessBadge('Comando', 'info'), quickAccessBadge('Memoria', 'success')],
+        scoreHint: ['memoria', 'procedencia', 'resultados', 'provenance'],
+        run: () => openSidebarPanel('result-memory'),
       },
       {
         id: 'qa-debug',
@@ -18039,6 +18053,7 @@ ${buildTranslationalWorkstreams(input, analysis).map(stream => `- ${stream.title
 
     if (options.focusDebugger) {
       window.SimulationStudio?.hide?.();
+      window.ResultMemory?.hide?.();
       state.sidebarVisible = false;
       simulationIcon.dataset.legacySimulation = '1';
       try { simulationIcon.click(); } finally { delete simulationIcon.dataset.legacySimulation; }

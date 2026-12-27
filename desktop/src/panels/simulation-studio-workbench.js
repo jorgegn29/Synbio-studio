@@ -5,7 +5,7 @@
   const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const fmt = (n, d = 2) => Number.isFinite(n) ? n.toFixed(d) : '—';
   const labels = { k_txn: 'Transcripción · moléculas/min', k_tln: 'Traducción · min⁻¹', d_mRNA: 'Pérdida mRNA · min⁻¹', d_protein: 'Pérdida proteína · min⁻¹', k_mat: 'Maduración · min⁻¹', molToNM: 'Conversión · nM/molécula' };
-  const state = { model: { ...C.defaults }, config: C.config(), source: 'Modelo de ejemplo · parámetros ilustrativos', hostContext: null, result: null, fit: null, dataset: null, ti: 0, vi: 1, timeScale: 1, error: '', notice: '', worker: null, busy: false, history: [] };
+  const state = { model: { ...C.defaults }, config: C.config(), source: 'Modelo de ejemplo · parámetros ilustrativos', hostContext: null, derivedFromEditor: false, editorSourceText: '', editorFileName: '', result: null, fit: null, dataset: null, ti: 0, vi: 1, timeScale: 1, error: '', notice: '', worker: null, busy: false, history: [] };
   const isOpen = () => $('#toolPanelContainer')?.dataset.workspacePerspective === 'simulation-studio';
   function field(key, label, value, model = false) { return `<label>${esc(label)}<input data-sim-field="${key}" data-model="${model}" type="number" value="${esc(value)}" step="any"></label>`; }
   function chart(series, band, dots = [], unit = 'nM') {
@@ -52,18 +52,65 @@
       <p>Violeta · ${f.training} puntos de ajuste. Ámbar · ${f.validation} puntos reservados desde ${fmt(f.cut)} min. Las tasas cinéticas permanecen en los valores configurados.</p><h4>Residuos observados − predichos</h4>${chart([{ color: '#ffbd79', points: f.residuals.map((p) => ({ t: p.t, value: p.value - p.predicted })) }], [], [], 'residuo')}<button data-ss="residuals">Exportar residuos CSV</button></section>`;
   }
   function cancel() { state.worker?.terminate(); state.worker = null; state.busy = false; }
+  function launchSnapshot() {
+    try {
+      return {
+        source: state.source,
+        model: { ...state.model },
+        config: { ...state.config },
+        cellforgeReference: state.cellforgeReference ? { ...state.cellforgeReference } : null,
+        project: global.ResultMemory?.currentProject?.() || 'sin-proyecto',
+        derivedFromEditor: !!state.derivedFromEditor,
+        editorSourceText: state.derivedFromEditor ? String(state.editorSourceText || '') : '',
+        editorFileName: state.derivedFromEditor ? String(state.editorFileName || '') : '',
+      };
+    } catch (_) {
+      return {
+        source: state.source,
+        model: { ...(state.model || {}) },
+        config: { ...(state.config || {}) },
+        cellforgeReference: null,
+        project: 'sin-proyecto',
+        derivedFromEditor: false,
+        editorSourceText: '',
+        editorFileName: '',
+      };
+    }
+  }
   function run() {
     C.validate(state);
     cancel(); state.busy = true; state.error = ''; state.notice = ''; state.result = state.fit = null;
+    let snapshot;
+    try {
+      snapshot = launchSnapshot();
+    } catch (_) {
+      snapshot = {
+        source: state.source,
+        model: { ...(state.model || {}) },
+        config: { ...(state.config || {}) },
+        cellforgeReference: null,
+        project: 'sin-proyecto',
+        derivedFromEditor: false,
+        editorSourceText: '',
+        editorFileName: '',
+      };
+    }
     state.worker = new Worker('panels/simulation-studio-worker.js');
     state.worker.onmessage = ({ data }) => {
       state.busy = false;
       if (data.error) state.error = data.error;
-      else { state.result = data.result; state.history.push({ at: new Date().toISOString(), source: state.source, metrics: data.result.metrics }); state.history = state.history.slice(-20); }
+      else {
+        state.result = data.result;
+        state.history.push({ at: new Date().toISOString(), source: snapshot.source, metrics: data.result.metrics });
+        state.history = state.history.slice(-20);
+        try {
+          global.ResultMemory?.recordSimulationRun?.(snapshot, data.result);
+        } catch (_) { /* a save failure must not break the simulation */ }
+      }
       state.worker.terminate(); state.worker = null; render();
     };
     state.worker.onerror = (e) => { cancel(); state.error = e.message; render(); };
-    state.worker.postMessage({ model: state.model, config: state.config }); render();
+    state.worker.postMessage({ model: snapshot.model, config: snapshot.config }); render();
   }
   function csv() {
     const r = state.result;
@@ -81,12 +128,18 @@
     state.error = state.notice = '';
     try {
       if (key === 'run') return run();
-      if (key === 'demo') { state.model = { ...C.defaults }; state.config = C.config(); state.source = 'Ejemplo ilustrativo · parámetros configurables'; state.hostContext = null; state.result = state.fit = null; }
+      if (key === 'demo') { state.model = { ...C.defaults }; state.config = C.config(); state.source = 'Ejemplo ilustrativo · parámetros configurables'; state.hostContext = null; state.derivedFromEditor = false; state.editorSourceText = ''; state.editorFileName = ''; state.result = state.fit = null; }
       if (key === 'editor') {
         const studio = global._synbioState;
         const source = studio?.activeFile?.model?.getValue?.() || studio?.editor?.getValue?.();
         const passport = global.HostSystemContext.read(source);
-        if (passport?.model) { useHostContext(passport); return; }
+        if (passport?.model) {
+          useHostContext(passport);
+          state.derivedFromEditor = true;
+          state.editorSourceText = String(source || '');
+          state.editorFileName = studio?.activeFile?.name || '';
+          return;
+        }
         const circuit = global.SimEngine?.parseCircuit(source);
         if (!circuit) throw new Error('Abre un circuito BioScript con partes antes de traerlo.');
         const hostProfile = global.HostCircuitCore?.profile({ name: circuit.organism.replace(/_/g, ' ') });
@@ -94,6 +147,9 @@
         state.model = global.SimEngine.buildModel(circuit); C.validate(state);
         state.hostContext = passport;
         state.source = `${circuit.name} · parámetros estimados por SimEngine a partir de partes`;
+        state.derivedFromEditor = true;
+        state.editorSourceText = String(source || '');
+        state.editorFileName = studio?.activeFile?.name || '';
         state.result = state.fit = null;
       }
       if (key === 'legacy') { hide(); global._synbioAPI?.openLegacySimulation?.(); return; }
@@ -160,6 +216,7 @@
     const model = { ...passport.model, flPerNM: 1 };
     C.validate({ model, config: state.config });
     state.model = model; state.hostContext = passport; state.result = state.fit = null;
+    state.derivedFromEditor = false; state.editorSourceText = ''; state.editorFileName = '';
     state.source = `${passport.organism.name} · parámetros declarados · ${passport.model.evidence}`;
     state.error = ''; state.notice = 'Modelo agregado cargado con parámetros del dossier. Revisa las hipótesis y el horizonte antes de simular.';
     render();
@@ -167,6 +224,7 @@
   global.SimulationStudio = { open, hide, isOpen, useHostContext,
     getCellForgeContext: () => ({ source: state.source, model: { ...state.model }, config: { ...state.config }, metrics: state.result ? { ...state.result.metrics } : null }),
     useCellForgeReference(record) {
+      if (state.busy) throw new Error('Espera a que termine el cálculo de Simulación.');
       if (!record?.snapshot?.model || record.result?.base?.status !== 'optimal') throw new Error('Se necesita una ejecución óptima de CellForge.');
       state.cellforgeReference = { model: record.snapshot.model.name, objective: record.snapshot.config.objective, unit: global.CellForgeCore.fluxUnit(record.snapshot.model, record.snapshot.config.objective), value: record.result.base.objective, fingerprint: record.fingerprint };
       render();

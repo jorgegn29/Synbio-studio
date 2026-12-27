@@ -1,0 +1,1223 @@
+/* Local memory of computational runs.
+   Records Simulation Studio results and diagnostics snapshots: tool, project,
+   input fingerprint, parameters, seed, summary metrics, output fingerprint,
+   associated diagnostics, and real dependencies. Each record carries a SHA-256
+   digest of its canonical payload. That digest detects accidental alteration
+   and missing references. It is not a signature and it does not prove who
+   produced the record. Full trajectories are not stored. Canonicalization and
+   SHA-256 come from repro-lockfile-core.js. This module does not change the
+   synbio.lock format. */
+(function (root, factory) {
+  const lock = typeof module === 'object' && module.exports
+    ? require('./repro-lockfile-core.js')
+    : root.ReproLockfileCore;
+  const api = factory(lock);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.ResultMemoryCore = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (lock) {
+  'use strict';
+
+  const VERSION = 1;
+  const SCHEMA = 'synbio-result-memory';
+  const STORAGE_KEY = 'synbio-result-memory';
+  const BACKUP_KEY = `${STORAGE_KEY}.corrupt`;
+  const NOTICE_KEY = `${STORAGE_KEY}.notice`;
+  const NOTICE_LIMIT = 1200;
+  const NOTICE_MESSAGE_CAP = 8;
+  const RECORD_CAP = 200;
+  const EVIDENCE_CAP = 400;
+  const RELATIONS = ['supports', 'contradicts', 'contextualizes'];
+  const TRAJECTORY_KEYS = {
+    base: true, band: true, variants: true, series: true, trajectory: true,
+    trajectories: true, points: true, residuals: true, ensemble: true,
+  };
+
+  function lockApi() {
+    if (lock && typeof lock.sha256 === 'function' && typeof lock.canonicalize === 'function') return lock;
+    throw new Error('repro-lockfile-core.js no está disponible para canonicalizar y calcular SHA-256.');
+  }
+
+  function sha256(message) {
+    return lockApi().sha256(message);
+  }
+
+  function canonicalize(value) {
+    return lockApi().canonicalize(value);
+  }
+
+  function text(value) {
+    return String(value ?? '').trim();
+  }
+
+  function finiteOrNull(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function seedOf(value) {
+    if (value === null || value === undefined || value === '') return null;
+    const n = Number(value);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+
+  function plain(value) {
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+    if (typeof value === 'boolean' || typeof value === 'string') return value;
+    if (Array.isArray(value)) return value.map(plain);
+    if (typeof value !== 'object') return null;
+    const out = {};
+    for (const key of Object.keys(value).sort()) {
+      if (TRAJECTORY_KEYS[key]) continue;
+      const item = value[key];
+      if (item === undefined || typeof item === 'function') continue;
+      out[key] = item && typeof item === 'object' ? plain(item) : item;
+    }
+    return out;
+  }
+
+  function fingerprint(value) {
+    return sha256(canonicalize(value == null ? null : value));
+  }
+
+  function emptyStore() {
+    return { schema: SCHEMA, schemaVersion: VERSION, records: [], evidence: [] };
+  }
+
+  function payloadOf(record) {
+    return {
+      id: text(record.id),
+      schemaVersion: VERSION,
+      tool: text(record.tool),
+      project: text(record.project),
+      recordedAt: text(record.recordedAt),
+      inputFingerprint: text(record.inputFingerprint),
+      parameters: plain(record.parameters) || {},
+      seed: seedOf(record.seed),
+      metrics: plain(record.metrics) || {},
+      outputFingerprint: text(record.outputFingerprint),
+      diagnostics: Array.isArray(record.diagnostics) ? record.diagnostics.map(summarizeMarker) : [],
+      dependencies: Array.isArray(record.dependencies) ? record.dependencies.map(normalizeDependency) : [],
+      model: text(record.model),
+    };
+  }
+
+  function digestOf(record) {
+    return sha256(canonicalize(payloadOf(record)));
+  }
+
+  function summarizeMarker(marker) {
+    const row = marker || {};
+    return {
+      code: text(row.code).slice(0, 80),
+      severity: text(row.severity).slice(0, 24),
+      source: text(row.source).slice(0, 80),
+      message: text(row.message).slice(0, 400),
+      line: Number.isInteger(row.line) ? row.line : null,
+    };
+  }
+
+  function normalizeDependency(dep) {
+    const row = dep || {};
+    return {
+      kind: text(row.kind).slice(0, 80),
+      ref: text(row.ref || row.id).slice(0, 160),
+      fingerprint: text(row.fingerprint).slice(0, 80),
+      label: text(row.label).slice(0, 200),
+    };
+  }
+
+  function newId(parts) {
+    return `rm_${sha256(canonicalize(parts)).slice(0, 20)}`;
+  }
+
+  function createRecord(input) {
+    const source = input || {};
+    const recordedAt = text(source.recordedAt) || new Date().toISOString();
+    const tool = text(source.tool);
+    const project = text(source.project) || 'sin-proyecto';
+    const parameters = plain(source.parameters) || {};
+    const metrics = plain(source.metrics) || {};
+    const diagnostics = Array.isArray(source.diagnostics) ? source.diagnostics.map(summarizeMarker) : [];
+    const dependencies = Array.isArray(source.dependencies)
+      ? source.dependencies.map(normalizeDependency).filter((dep) => dep.kind && (dep.ref || dep.fingerprint))
+      : [];
+    const inputFingerprint = text(source.inputFingerprint) || fingerprint({
+      tool,
+      project,
+      model: text(source.model),
+      parameters,
+      seed: seedOf(source.seed),
+      source: source.sourceText != null ? String(source.sourceText) : undefined,
+    });
+    const outputFingerprint = text(source.outputFingerprint) || fingerprint({
+      metrics,
+      diagnostics,
+    });
+    const id = text(source.id) || newId({
+      tool, project, recordedAt, inputFingerprint, outputFingerprint,
+    });
+    const record = {
+      id,
+      schemaVersion: VERSION,
+      tool,
+      project,
+      recordedAt,
+      inputFingerprint,
+      parameters,
+      seed: seedOf(source.seed),
+      metrics,
+      outputFingerprint,
+      diagnostics,
+      dependencies,
+      model: text(source.model) || tool,
+    };
+    record.digest = digestOf(record);
+    return record;
+  }
+
+  function isObject(value) {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+  }
+
+  function findDuplicate(store, record) {
+    const list = store && Array.isArray(store.records) ? store.records : [];
+    return list.find((item) => (
+      item.tool === record.tool
+      && item.project === record.project
+      && item.inputFingerprint === record.inputFingerprint
+      && item.outputFingerprint === record.outputFingerprint
+    )) || null;
+  }
+
+  function digestWasValid(record) {
+    return text(record && record.digest) === digestOf(record);
+  }
+
+  function pruneEvicted(store, evictedIds) {
+    const next = store;
+    const evicted = evictedIds instanceof Set ? evictedIds : new Set(evictedIds || []);
+    if (!evicted.size) return next;
+    next.records = next.records.map((record) => {
+      const dependencies = (record.dependencies || []).filter((dep) => (
+        dep.kind !== 'diagnostics-record' || !evicted.has(dep.ref)
+      ));
+      if (dependencies.length === (record.dependencies || []).length) return record;
+      const valid = digestWasValid(record);
+      const trimmed = { ...record, dependencies };
+      if (valid) trimmed.digest = digestOf(trimmed);
+      return trimmed;
+    });
+    next.evidence = next.evidence.filter((link) => !evicted.has(link.from) && !evicted.has(link.to));
+    return next;
+  }
+
+  function asIdSet(value) {
+    if (value instanceof Set) return value;
+    return new Set(Array.isArray(value) ? value.filter(Boolean) : []);
+  }
+
+  function capRecords(store, protectRecordIds, protectEvidenceIds) {
+    const protectRecords = asIdSet(protectRecordIds);
+    const protectEvidence = asIdSet(protectEvidenceIds);
+    const next = cloneStore(store);
+    next.dropped = 0;
+    if (next.records.length > RECORD_CAP) {
+      const ordered = next.records
+        .slice()
+        .sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
+      const dropCount = ordered.length - RECORD_CAP;
+      const unprotected = ordered.filter((record) => !protectRecords.has(record.id));
+      if (unprotected.length < dropCount) {
+        next.capFailed = true;
+        return next;
+      }
+      const evicted = new Set(unprotected.slice(0, dropCount).map((record) => record.id));
+      next.records = ordered.filter((record) => !evicted.has(record.id));
+      next.dropped = evicted.size;
+      pruneEvicted(next, evicted);
+    }
+    if (next.evidence.length > EVIDENCE_CAP) {
+      const dropCount = next.evidence.length - EVIDENCE_CAP;
+      const unprotected = next.evidence.filter((link) => !protectEvidence.has(link.id));
+      if (unprotected.length < dropCount) {
+        next.capFailed = true;
+        return next;
+      }
+      const drop = new Set(unprotected.slice(0, dropCount).map((link) => link.id));
+      next.evidence = next.evidence.filter((link) => !drop.has(link.id));
+    }
+    return next;
+  }
+
+  function cloneStore(store) {
+    const source = store && typeof store === 'object' ? store : emptyStore();
+    const records = Array.isArray(source.records)
+      ? source.records.filter(isObject).map((record) => ({ ...payloadOf(record), digest: text(record.digest) }))
+      : [];
+    const evidence = Array.isArray(source.evidence)
+      ? source.evidence.filter(isObject).map(normalizeEvidence)
+      : [];
+    return {
+      schema: SCHEMA,
+      schemaVersion: VERSION,
+      records,
+      evidence,
+    };
+  }
+
+  function normalizeEvidence(link) {
+    const row = link || {};
+    const payload = {
+      id: text(row.id),
+      from: text(row.from),
+      to: text(row.to),
+      relation: text(row.relation),
+      declaredAt: text(row.declaredAt),
+      note: text(row.note).slice(0, 400),
+    };
+    return { ...payload, digest: text(row.digest) || sha256(canonicalize(payload)) };
+  }
+
+  function recordRun(store, input) {
+    const next = cloneStore(store);
+    const record = createRecord(input);
+    if (!record.tool) throw new Error('Falta la herramienta del registro.');
+    const duplicate = findDuplicate(next, record);
+    if (duplicate) {
+      return { store: next, record: duplicate, duplicate: true };
+    }
+    next.records.push(record);
+    const capped = capRecords(next, [record.id]);
+    return { store: capped, record, duplicate: false, dropped: capped.dropped || 0 };
+  }
+
+  function simulationInput(input) {
+    const source = input || {};
+    const model = plain(source.model) || {};
+    const config = plain(source.config) || {};
+    const parameters = { model, config };
+    const metrics = plain({
+      ...(source.metrics || {}),
+      targetFraction: source.targetFraction,
+      sensitivity: Array.isArray(source.sensitivity)
+        ? source.sensitivity.map((row) => ({ key: text(row.key), elasticity: finiteOrNull(row.elasticity) }))
+        : undefined,
+    }) || {};
+    const dependencies = [];
+    const ref = source.cellforgeReference;
+    if (ref && (ref.fingerprint || ref.model)) {
+      dependencies.push({
+        kind: 'cellforge-reference',
+        ref: text(ref.fingerprint || ref.model),
+        fingerprint: text(ref.fingerprint),
+        label: text(ref.model || 'CellForge'),
+      });
+    }
+    if (source.diagnosticsRecordId) {
+      dependencies.push({
+        kind: 'diagnostics-record',
+        ref: text(source.diagnosticsRecordId),
+        fingerprint: text(source.diagnosticsFingerprint),
+        label: 'Diagnósticos del circuito del que procede la simulación',
+      });
+    }
+    return {
+      tool: 'simulation-studio',
+      project: source.project,
+      model: text(source.source) || 'simulation-studio',
+      parameters,
+      seed: config.seed != null ? config.seed : source.seed,
+      metrics,
+      diagnostics: source.diagnostics,
+      dependencies,
+      recordedAt: source.recordedAt,
+      inputFingerprint: fingerprint({
+        tool: 'simulation-studio',
+        model,
+        config,
+        source: text(source.source),
+        cellforge: ref && ref.fingerprint ? text(ref.fingerprint) : null,
+      }),
+      outputFingerprint: fingerprint({ metrics }),
+    };
+  }
+
+  function diagnosticsInput(input) {
+    const source = input || {};
+    const sourceText = String(source.sourceText ?? source.source ?? '');
+    const markers = Array.isArray(source.markers) ? source.markers.map(summarizeMarker) : [];
+    const metrics = {
+      total: markers.length,
+      errors: markers.filter((item) => item.severity === 'error').length,
+      warnings: markers.filter((item) => item.severity === 'warning').length,
+      infos: markers.filter((item) => item.severity === 'info' || item.severity === 'information').length,
+    };
+    return {
+      tool: 'diagnostics',
+      project: source.project,
+      model: 'bio-diagnostics',
+      parameters: {
+        fileName: text(source.fileName),
+        sourceLength: sourceText.length,
+        reason: text(source.reason) || 'user',
+      },
+      seed: null,
+      metrics,
+      diagnostics: markers,
+      recordedAt: source.recordedAt,
+      sourceText,
+      inputFingerprint: fingerprint({ tool: 'diagnostics', sourceText }),
+      outputFingerprint: fingerprint({ markers, metrics }),
+    };
+  }
+
+  function recordSimulation(store, input) {
+    return recordRun(store, simulationInput(input));
+  }
+
+  function recordDiagnostics(store, input) {
+    return recordRun(store, diagnosticsInput(input));
+  }
+
+  function byId(store, id) {
+    const list = store && Array.isArray(store.records) ? store.records : [];
+    return list.find((record) => record.id === id) || null;
+  }
+
+  function verifyRecord(record, store) {
+    const issues = [];
+    if (!record || typeof record !== 'object') {
+      return { ok: false, issues: [{ code: 'missing-record', message: 'El registro no existe.' }] };
+    }
+    const expected = digestOf(record);
+    if (text(record.digest) !== expected) {
+      issues.push({
+        code: 'digest-mismatch',
+        message: 'El SHA-256 del registro no coincide con su contenido. Detecta un cambio accidental; no es una firma.',
+      });
+    }
+    const deps = Array.isArray(record.dependencies) ? record.dependencies : [];
+    for (const dep of deps) {
+      if (dep.kind === 'diagnostics-record' && dep.ref && store && !byId(store, dep.ref)) {
+        issues.push({
+          code: 'missing-reference',
+          message: `Falta el registro de diagnósticos ${dep.ref}.`,
+          ref: dep.ref,
+        });
+      }
+    }
+    return { ok: issues.length === 0, issues, digest: expected };
+  }
+
+  function verifyStore(store) {
+    const next = cloneStore(store);
+    const records = next.records.map((record) => ({ id: record.id, ...verifyRecord(record, next) }));
+    const evidence = next.evidence.map((link) => {
+      const payload = { id: link.id, from: link.from, to: link.to, relation: link.relation, declaredAt: link.declaredAt, note: link.note };
+      const expected = sha256(canonicalize(payload));
+      const issues = [];
+      if (link.digest !== expected) {
+        issues.push({ code: 'digest-mismatch', message: 'El SHA-256 del enlace de evidencia no coincide. Detecta un cambio accidental; no es una firma.' });
+      }
+      if (!byId(next, link.from) || !byId(next, link.to)) {
+        issues.push({ code: 'missing-reference', message: 'El enlace de evidencia apunta a un registro ausente.' });
+      }
+      if (!RELATIONS.includes(link.relation)) {
+        issues.push({ code: 'invalid-relation', message: 'La relación de evidencia no es supports, contradicts ni contextualizes.' });
+      }
+      return { id: link.id, ok: issues.length === 0, issues };
+    });
+    return {
+      ok: records.every((row) => row.ok) && evidence.every((row) => row.ok),
+      records,
+      evidence,
+    };
+  }
+
+  function provenance(store, id) {
+    const record = byId(store, id);
+    if (!record) {
+      return { record: null, missing: true, dependencies: [], dependents: [], integrity: verifyRecord(null, store) };
+    }
+    const dependencies = (record.dependencies || []).map((dep) => {
+      if (dep.kind === 'diagnostics-record') {
+        const target = byId(store, dep.ref);
+        return { ...dep, present: !!target, record: target };
+      }
+      return { ...dep, present: true, record: null };
+    });
+    const dependents = (store.records || []).filter((item) => (
+      (item.dependencies || []).some((dep) => dep.kind === 'diagnostics-record' && dep.ref === record.id)
+    ));
+    return {
+      record,
+      missing: false,
+      dependencies,
+      dependents,
+      integrity: verifyRecord(record, store),
+    };
+  }
+
+  function diffValues(before, after, prefix, lines) {
+    const left = before && typeof before === 'object' ? before : {};
+    const right = after && typeof after === 'object' ? after : {};
+    const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])].sort();
+    for (const key of keys) {
+      const a = left[key];
+      const b = right[key];
+      const path = prefix ? `${prefix}.${key}` : key;
+      if (a && typeof a === 'object' && b && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+        diffValues(a, b, path, lines);
+        continue;
+      }
+      if (canonicalize(a === undefined ? null : a) !== canonicalize(b === undefined ? null : b)) {
+        lines.push({
+          field: path,
+          before: a === undefined ? null : a,
+          after: b === undefined ? null : b,
+          text: `${path}: ${formatValue(a)} → ${formatValue(b)}`,
+        });
+      }
+    }
+  }
+
+  function formatValue(value) {
+    if (value === undefined || value === null || value === '') return 'ninguno';
+    if (typeof value === 'object') return canonicalize(value);
+    return String(value);
+  }
+
+  function diffRuns(store, idA, idB) {
+    const left = byId(store, idA);
+    const right = byId(store, idB);
+    if (!left || !right) {
+      return { ok: false, missing: true, lines: [], text: 'Falta uno de los dos registros.' };
+    }
+    const lines = [];
+    if (left.tool !== right.tool) {
+      lines.push({ field: 'tool', before: left.tool, after: right.tool, text: `herramienta: ${left.tool} → ${right.tool}` });
+    }
+    if (left.project !== right.project) {
+      lines.push({ field: 'project', before: left.project, after: right.project, text: `proyecto: ${left.project} → ${right.project}` });
+    }
+    if (left.model !== right.model) {
+      lines.push({ field: 'model', before: left.model, after: right.model, text: `modelo: ${left.model} → ${right.model}` });
+    }
+    if (left.seed !== right.seed) {
+      lines.push({ field: 'seed', before: left.seed, after: right.seed, text: `semilla: ${formatValue(left.seed)} → ${formatValue(right.seed)}` });
+    }
+    if (left.inputFingerprint !== right.inputFingerprint) {
+      lines.push({ field: 'inputFingerprint', before: left.inputFingerprint, after: right.inputFingerprint, text: 'La huella de entrada cambió.' });
+    }
+    if (left.outputFingerprint !== right.outputFingerprint) {
+      lines.push({ field: 'outputFingerprint', before: left.outputFingerprint, after: right.outputFingerprint, text: 'La huella de salida cambió.' });
+    }
+    diffValues(left.parameters, right.parameters, 'parámetro', lines);
+    diffValues(left.metrics, right.metrics, 'métrica', lines);
+    return {
+      ok: true,
+      missing: false,
+      sameTool: left.tool === right.tool,
+      sameModel: left.tool === right.tool && left.model === right.model,
+      lines,
+      text: lines.map((line) => line.text).join('\n'),
+    };
+  }
+
+  function sameModel(a, b) {
+    return a && b && a.tool === b.tool && a.model === b.model && a.project === b.project;
+  }
+
+  function deterministicEvidence(store, id) {
+    const record = byId(store, id);
+    if (!record) return [];
+    const rows = [];
+    for (const other of store.records || []) {
+      if (other.id === record.id || !sameModel(record, other)) continue;
+      if (record.inputFingerprint === other.inputFingerprint && record.outputFingerprint !== other.outputFingerprint) {
+        rows.push({
+          kind: 'deterministic',
+          relation: 'contradicts',
+          from: other.id,
+          to: record.id,
+          basis: 'identical-inputs-different-output',
+          text: 'Misma huella de entrada y distinta huella de salida en el mismo modelo.',
+        });
+      } else if (record.inputFingerprint === other.inputFingerprint && record.outputFingerprint === other.outputFingerprint) {
+        rows.push({
+          kind: 'deterministic',
+          relation: 'supports',
+          from: other.id,
+          to: record.id,
+          basis: 'identical-inputs-identical-output',
+          text: 'Misma huella de entrada y misma huella de salida en el mismo modelo.',
+        });
+      } else if (record.inputFingerprint !== other.inputFingerprint) {
+        const changed = [];
+        diffValues(other.parameters, record.parameters, 'parámetro', changed);
+        if (other.seed !== record.seed) {
+          changed.push({ field: 'seed', text: `semilla: ${formatValue(other.seed)} → ${formatValue(record.seed)}` });
+        }
+        if (changed.length) {
+          rows.push({
+            kind: 'deterministic',
+            relation: 'contextualizes',
+            from: other.id,
+            to: record.id,
+            basis: 'changed-parameter',
+            text: `Parámetro cambiado en el mismo modelo: ${changed.map((line) => line.text).join('; ')}`,
+          });
+        }
+      }
+    }
+    return rows;
+  }
+
+  function declareEvidence(store, input) {
+    const next = cloneStore(store);
+    const source = input || {};
+    const relation = text(source.relation);
+    if (!RELATIONS.includes(relation)) {
+      throw new Error('La evidencia declarada debe ser supports, contradicts o contextualizes.');
+    }
+    const from = text(source.from);
+    const to = text(source.to);
+    if (!from || !to) throw new Error('La evidencia declarada necesita dos registros.');
+    if (!byId(next, from) || !byId(next, to)) throw new Error('La evidencia declarada apunta a un registro ausente.');
+    const declaredAt = text(source.declaredAt) || new Date().toISOString();
+    const payload = {
+      id: text(source.id) || newId({ from, to, relation, declaredAt }),
+      from,
+      to,
+      relation,
+      declaredAt,
+      note: text(source.note).slice(0, 400),
+    };
+    const link = { ...payload, digest: sha256(canonicalize(payload)) };
+    const exists = next.evidence.find((item) => item.from === from && item.to === to && item.relation === relation);
+    if (exists) return { store: next, link: exists, duplicate: true };
+    next.evidence.push(link);
+    if (next.evidence.length > EVIDENCE_CAP) next.evidence = next.evidence.slice(-EVIDENCE_CAP);
+    return { store: next, link, duplicate: false };
+  }
+
+  function evidenceFor(store, id) {
+    const declared = (store.evidence || []).filter((link) => link.from === id || link.to === id).map((link) => ({
+      kind: 'declared',
+      relation: link.relation,
+      from: link.from,
+      to: link.to,
+      note: link.note,
+      declaredAt: link.declaredAt,
+      text: `Declarada por el usuario: ${link.relation}.`,
+    }));
+    return {
+      declared,
+      deterministic: deterministicEvidence(store, id),
+    };
+  }
+
+  function graph(store, options) {
+    const until = options && options.until ? String(options.until) : '';
+    const records = (store.records || [])
+      .filter((record) => !until || String(record.recordedAt) <= until)
+      .slice()
+      .sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
+    const ids = new Set(records.map((record) => record.id));
+    const projects = [...new Set(records.map((record) => record.project))];
+    const nodes = records.map((record, index) => ({
+      id: record.id,
+      project: record.project,
+      tool: record.tool,
+      recordedAt: record.recordedAt,
+      index,
+    }));
+    const edges = [];
+    for (const record of records) {
+      for (const dep of record.dependencies || []) {
+        if (dep.kind === 'diagnostics-record' && ids.has(dep.ref)) {
+          edges.push({ from: dep.ref, to: record.id, kind: 'dependency' });
+        }
+      }
+    }
+    for (const link of store.evidence || []) {
+      if (ids.has(link.from) && ids.has(link.to)) {
+        edges.push({ from: link.from, to: link.to, kind: link.relation });
+      }
+    }
+    return { nodes, edges, projects };
+  }
+
+  function parseStore(raw) {
+    if (raw == null || raw === '') return { store: emptyStore(), corrupt: false, empty: true };
+    let parsed;
+    try {
+      parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    } catch (_) {
+      return { store: emptyStore(), corrupt: true, empty: true };
+    }
+    if (!parsed || typeof parsed !== 'object' || parsed.schema !== SCHEMA) {
+      return { store: emptyStore(), corrupt: true, empty: true };
+    }
+    if (parsed.schemaVersion !== VERSION) {
+      return { store: emptyStore(), corrupt: true, empty: true, unsupportedVersion: parsed.schemaVersion };
+    }
+    if (!Array.isArray(parsed.records) || !Array.isArray(parsed.evidence)) {
+      return { store: emptyStore(), corrupt: true, empty: true };
+    }
+    if (parsed.records.some((record) => !isObject(record)) || parsed.evidence.some((link) => !isObject(link))) {
+      return { store: emptyStore(), corrupt: true, empty: true };
+    }
+    return { store: cloneStore(parsed), corrupt: false, empty: parsed.records.length === 0 };
+  }
+
+  function load(storage) {
+    if (!storage || typeof storage.getItem !== 'function') {
+      return { store: emptyStore(), corrupt: false, empty: true, error: 'storage-unavailable' };
+    }
+    try {
+      return parseStore(storage.getItem(STORAGE_KEY));
+    } catch (error) {
+      return { store: emptyStore(), corrupt: true, empty: true, error: error && error.message };
+    }
+  }
+
+  function isQuotaError(error) {
+    const name = error && error.name;
+    const message = String(error && error.message || error || '');
+    return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || /quota/i.test(message);
+  }
+
+  function discardText(count) {
+    if (!count) return '';
+    return `Se descartaron ${count} registro${count === 1 ? '' : 's'} anterior${count === 1 ? '' : 'es'} para hacer sitio.`;
+  }
+
+  function joinNotice(parts) {
+    const seen = new Set();
+    const out = [];
+    for (const part of parts || []) {
+      const value = String(part || '').trim();
+      if (!value || seen.has(value)) continue;
+      seen.add(value);
+      out.push(value);
+    }
+    return out.join(' ');
+  }
+
+  function buildNotice({ backedUp, dropped, error, includeDiscard }) {
+    return joinNotice([
+      backedUp ? 'La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.' : '',
+      includeDiscard ? discardText(dropped) : '',
+      error || '',
+    ]);
+  }
+
+  function emptyNoticeState() {
+    return { dropped: 0, messages: [] };
+  }
+
+  function parseNoticeState(raw) {
+    if (!raw) return emptyNoticeState();
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const dropped = Number(parsed.dropped);
+        return {
+          dropped: Number.isFinite(dropped) && dropped > 0 ? Math.floor(dropped) : 0,
+          messages: Array.isArray(parsed.messages)
+            ? parsed.messages.map((item) => String(item || '').trim()).filter(Boolean)
+            : [],
+        };
+      }
+    } catch (_) { /* legacy plain-text notice */ }
+    return { dropped: 0, messages: [String(raw)] };
+  }
+
+  function formatNoticeState(state) {
+    const textValue = joinNotice([discardText(state && state.dropped), ...((state && state.messages) || [])]);
+    return textValue.length > NOTICE_LIMIT ? textValue.slice(0, NOTICE_LIMIT) : textValue;
+  }
+
+  function readNoticeState(storage) {
+    if (!storage || typeof storage.getItem !== 'function') return emptyNoticeState();
+    try { return parseNoticeState(storage.getItem(NOTICE_KEY)); } catch (_) { return emptyNoticeState(); }
+  }
+
+  function writeNoticeState(storage, state) {
+    if (!storage || typeof storage.setItem !== 'function') return formatNoticeState(state);
+    const next = {
+      dropped: state.dropped || 0,
+      messages: (state.messages || []).slice(-NOTICE_MESSAGE_CAP),
+    };
+    try { storage.setItem(NOTICE_KEY, JSON.stringify(next)); } catch (_) { /* notice is best-effort */ }
+    return formatNoticeState(next);
+  }
+
+  function accumulateNotice(storage, update) {
+    const state = readNoticeState(storage);
+    const dropped = Number(update && update.dropped);
+    if (Number.isFinite(dropped) && dropped > 0) state.dropped += Math.floor(dropped);
+    for (const message of (update && update.messages) || []) {
+      const value = String(message || '').trim();
+      if (!value || state.messages.includes(value)) continue;
+      state.messages.push(value);
+    }
+    if (!state.dropped && !state.messages.length) return '';
+    return writeNoticeState(storage, state);
+  }
+
+  function rememberNotice(storage, message) {
+    return accumulateNotice(storage, { messages: message ? [message] : [] });
+  }
+
+  function readNotice(storage) {
+    return formatNoticeState(readNoticeState(storage));
+  }
+
+  function clearNotice(storage) {
+    if (!storage) return;
+    try {
+      if (typeof storage.removeItem === 'function') storage.removeItem(NOTICE_KEY);
+      else if (typeof storage.setItem === 'function') storage.setItem(NOTICE_KEY, '');
+    } catch (_) { /* notice is best-effort */ }
+  }
+
+  function persistableStore(store) {
+    return cloneStore(store);
+  }
+
+  function backupCorrupt(storage, raw) {
+    let existing = null;
+    try { existing = storage.getItem(BACKUP_KEY); } catch (error) {
+      return { ok: false, error: 'No se pudo leer la copia de la memoria corrupta. No se sobrescribió.' };
+    }
+    if (existing != null && existing !== '' && existing !== raw) {
+      return { ok: false, error: 'Ya existe una copia de seguridad distinta de la memoria corrupta. No se sobrescribió.' };
+    }
+    try {
+      storage.setItem(BACKUP_KEY, String(raw));
+      return { ok: true };
+    } catch (_) {
+      return { ok: false, error: 'No se pudo guardar la copia de la memoria corrupta. No se sobrescribió.' };
+    }
+  }
+
+  function prepareWrite(storage) {
+    if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
+      return { ok: false, error: 'storage-unavailable', store: emptyStore() };
+    }
+    let raw;
+    try { raw = storage.getItem(STORAGE_KEY); } catch (error) {
+      return { ok: false, error: error && error.message, store: emptyStore() };
+    }
+    if (raw == null || raw === '') return { ok: true, store: emptyStore(), raw, corrupt: false };
+    const loaded = parseStore(raw);
+    if (loaded.unsupportedVersion != null) {
+      return {
+        ok: false,
+        error: 'La memoria local usa una versión de esquema no admitida. No se sobrescribió.',
+        store: emptyStore(),
+        unsupportedVersion: loaded.unsupportedVersion,
+      };
+    }
+    if (loaded.corrupt) {
+      const backup = backupCorrupt(storage, raw);
+      if (!backup.ok) return { ...backup, store: emptyStore(), corrupt: true };
+      return {
+        ok: true,
+        store: emptyStore(),
+        raw,
+        corrupt: true,
+        backedUp: true,
+        notice: 'La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.',
+      };
+    }
+    return { ok: true, store: loaded.store, raw, corrupt: false };
+  }
+
+  function protectedPresent(store, protect) {
+    const records = new Set((store.records || []).map((record) => record.id));
+    const evidence = new Set((store.evidence || []).map((link) => link.id));
+    for (const id of protect.recordIds) if (!records.has(id)) return false;
+    for (const id of protect.evidenceIds) if (!evidence.has(id)) return false;
+    return true;
+  }
+
+  function save(storage, store, options) {
+    if (!storage || typeof storage.setItem !== 'function') {
+      return { ok: false, error: 'No se pudo guardar la memoria local.', dropped: 0 };
+    }
+    const protect = {
+      recordIds: asIdSet(options && options.protectRecordIds),
+      evidenceIds: asIdSet(options && options.protectEvidenceIds),
+    };
+    let next = capRecords(store, protect.recordIds, protect.evidenceIds);
+    if (next.capFailed || !protectedPresent(next, protect)) {
+      return { ok: false, error: 'No se pudo guardar: el elemento protegido no cabe en el límite de la memoria.', dropped: 0 };
+    }
+    let dropped = next.dropped || 0;
+    const attempt = (payload) => {
+      storage.setItem(STORAGE_KEY, JSON.stringify(persistableStore(payload)));
+    };
+    try {
+      attempt(next);
+      return { ok: true, store: next, dropped };
+    } catch (error) {
+      if (!isQuotaError(error)) {
+        return { ok: false, error: error && error.message, store: next, dropped: 0 };
+      }
+      while (true) {
+        const candidates = next.records
+          .filter((record) => !protect.recordIds.has(record.id))
+          .sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
+        if (!candidates.length) {
+          return {
+            ok: false,
+            error: 'No se pudo guardar: no cabe ni siquiera conservando el elemento protegido. La memoria anterior se dejó intacta.',
+            dropped: 0,
+            quota: true,
+          };
+        }
+        next = cloneStore(next);
+        const evictedId = candidates[0].id;
+        next.records = next.records.filter((record) => record.id !== evictedId);
+        dropped += 1;
+        next = pruneEvicted(next, [evictedId]);
+        if (!next.records.length) {
+          return {
+            ok: false,
+            error: 'No se pudo guardar: no cabe ni siquiera conservando el elemento protegido. La memoria anterior se dejó intacta.',
+            dropped: 0,
+            quota: true,
+          };
+        }
+        try {
+          attempt(next);
+          return { ok: true, store: next, dropped, quota: true };
+        } catch (retryError) {
+          if (!isQuotaError(retryError)) {
+            return { ok: false, error: retryError && retryError.message, store: next, dropped: 0, quota: true };
+          }
+        }
+      }
+    }
+  }
+
+  function persistRecord(storage, mutator, locate) {
+    try {
+      const prepared = prepareWrite(storage);
+      if (!prepared.ok) {
+        const notice = accumulateNotice(storage, { messages: [prepared.error] });
+        return {
+          store: prepared.store || emptyStore(),
+          record: null,
+          link: null,
+          duplicate: false,
+          saved: false,
+          dropped: 0,
+          corrupt: !!prepared.corrupt,
+          unsupportedVersion: prepared.unsupportedVersion,
+          error: prepared.error,
+          notice,
+        };
+      }
+      const result = mutator(prepared.store);
+      const located = locate(prepared.store, result);
+      if (result.duplicate) {
+        if (!located) {
+          return { ...result, saved: false, dropped: 0, error: 'El elemento duplicado no está en la memoria guardada.' };
+        }
+        const notice = prepared.backedUp
+          ? accumulateNotice(storage, { messages: ['La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.'] })
+          : readNotice(storage);
+        return {
+          ...result,
+          record: result.record || located,
+          link: result.link || (located && located.from ? located : result.link),
+          saved: true,
+          dropped: 0,
+          corrupt: !!prepared.corrupt,
+          backedUp: !!prepared.backedUp,
+          error: null,
+          store: prepared.store,
+          notice,
+        };
+      }
+      const protect = {
+        protectRecordIds: [],
+        protectEvidenceIds: [],
+      };
+      if (result.record && result.record.id) protect.protectRecordIds.push(result.record.id);
+      if (result.link) {
+        protect.protectEvidenceIds.push(result.link.id);
+        protect.protectRecordIds.push(result.link.from, result.link.to);
+      }
+      const saved = save(storage, result.store, protect);
+      if (!saved.ok) {
+        const notice = accumulateNotice(storage, {
+          messages: [
+            prepared.backedUp ? 'La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.' : '',
+            saved.error,
+          ],
+        });
+        return {
+          ...result,
+          saved: false,
+          dropped: 0,
+          quota: !!saved.quota,
+          corrupt: !!prepared.corrupt,
+          backedUp: !!prepared.backedUp,
+          error: saved.error,
+          store: prepared.store,
+          notice,
+        };
+      }
+      const stored = locate(saved.store, result);
+      if (!stored) {
+        const notice = accumulateNotice(storage, {
+          messages: [
+            prepared.backedUp ? 'La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.' : '',
+            'El elemento no quedó en la memoria guardada.',
+          ],
+        });
+        return {
+          ...result,
+          saved: false,
+          dropped: 0,
+          error: 'El elemento no quedó en la memoria guardada.',
+          store: saved.store,
+          notice,
+        };
+      }
+      const dropped = (result.dropped || 0) + (saved.dropped || 0);
+      const notice = accumulateNotice(storage, {
+        dropped,
+        messages: prepared.backedUp
+          ? ['La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.']
+          : [],
+      });
+      return {
+        ...result,
+        record: result.record ? stored : result.record,
+        link: result.link ? stored : result.link,
+        saved: true,
+        quota: !!saved.quota,
+        dropped,
+        corrupt: !!prepared.corrupt,
+        backedUp: !!prepared.backedUp,
+        error: null,
+        store: saved.store,
+        notice,
+      };
+    } catch (error) {
+      return {
+        store: emptyStore(),
+        record: null,
+        link: null,
+        duplicate: false,
+        saved: false,
+        dropped: 0,
+        error: error && error.message,
+      };
+    }
+  }
+
+  function persistSimulation(storage, input) {
+    return persistRecord(storage, (store) => recordSimulation(store, input), (store, result) => (
+      result.record && byId(store, result.record.id)
+    ));
+  }
+
+  function persistDiagnostics(storage, input) {
+    return persistRecord(storage, (store) => recordDiagnostics(store, input), (store, result) => (
+      result.record && byId(store, result.record.id)
+    ));
+  }
+
+  function persistEvidence(storage, input) {
+    return persistRecord(storage, (store) => declareEvidence(store, input), (store, result) => (
+      result.link && (store.evidence || []).find((link) => link.id === result.link.id)
+    ));
+  }
+
+  function derivesFromEditor(snapshot) {
+    return !!(snapshot && snapshot.derivedFromEditor && String(snapshot.editorSourceText || '').length);
+  }
+
+  function corruptRecovery(storage) {
+    if (!storage || typeof storage.getItem !== 'function') {
+      return { needed: false, blocked: false };
+    }
+    let raw = null;
+    let backup = null;
+    try { raw = storage.getItem(STORAGE_KEY); } catch (_) {
+      return { needed: false, blocked: false };
+    }
+    if (raw == null || raw === '') return { needed: false, blocked: false };
+    const loaded = parseStore(raw);
+    if (loaded.unsupportedVersion != null) {
+      return {
+        needed: false,
+        blocked: false,
+        future: true,
+        message: 'La memoria local usa una versión de esquema no admitida. No se sobrescribe.',
+      };
+    }
+    if (!loaded.corrupt) return { needed: false, blocked: false };
+    let backupReadable = true;
+    try { backup = storage.getItem(BACKUP_KEY); } catch (_) { backupReadable = false; }
+    const differentBackup = backupReadable && backup != null && backup !== '' && backup !== raw;
+    const notice = readNotice(storage);
+    const backupFailed = /copia de la memoria corrupta/i.test(notice);
+    const blocked = !backupReadable || differentBackup || backupFailed;
+    return {
+      needed: true,
+      blocked,
+      future: false,
+      current: String(raw),
+      backup: backupReadable && backup != null ? String(backup) : null,
+      message: blocked
+        ? 'No se puede guardar la memoria corrupta sin pisar una copia de seguridad. Descarga los valores y, si lo decides, reinicia la memoria.'
+        : 'El almacenamiento local está corrupto. La próxima escritura guardará una copia de seguridad si es posible.',
+    };
+  }
+
+  function corruptExport(storage) {
+    const recovery = corruptRecovery(storage);
+    return {
+      current: {
+        name: 'synbio-result-memory.corrupt-current.txt',
+        content: recovery.current || '',
+      },
+      backup: recovery.backup != null
+        ? { name: 'synbio-result-memory.corrupt-backup.txt', content: recovery.backup }
+        : null,
+    };
+  }
+
+  function resetCorruptMemory(storage, options) {
+    if (!options || options.confirmed !== true) {
+      return { ok: false, error: 'El reinicio de la memoria requiere una confirmación explícita.' };
+    }
+    if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function') {
+      return { ok: false, error: 'No se pudo reiniciar la memoria local.' };
+    }
+    let raw;
+    try { raw = storage.getItem(STORAGE_KEY); } catch (error) {
+      return { ok: false, error: error && error.message };
+    }
+    const loaded = parseStore(raw);
+    if (loaded.unsupportedVersion != null) {
+      return { ok: false, error: 'Una versión de esquema futura no se reinicia desde aquí.' };
+    }
+    if (!loaded.corrupt) {
+      return { ok: false, error: 'La memoria no está corrupta.' };
+    }
+    try {
+      storage.setItem(STORAGE_KEY, JSON.stringify(emptyStore()));
+      return { ok: true, store: emptyStore() };
+    } catch (error) {
+      return { ok: false, error: error && error.message };
+    }
+  }
+
+  function recordFinishedSimulation(storage, snapshot, result, hooks) {
+    const snap = snapshot || {};
+    const output = result || {};
+    try {
+      let diagnosticsRecordId = null;
+      let diagnosticsFingerprint = '';
+      let diagnosticsDropped = 0;
+      let backedUp = false;
+      let diagnosticsError = '';
+      if (derivesFromEditor(snap) && hooks && typeof hooks.runDiagnostics === 'function') {
+        const markers = hooks.runDiagnostics(String(snap.editorSourceText)) || [];
+        const diag = persistDiagnostics(storage, {
+          project: snap.project,
+          sourceText: snap.editorSourceText,
+          markers,
+          fileName: snap.editorFileName,
+          reason: 'computation',
+        });
+        backedUp = !!diag.backedUp;
+        if (diag.saved) diagnosticsDropped = diag.dropped || 0;
+        else diagnosticsError = diag.error || '';
+        if (diag.saved && diag.record && diag.record.id && byId(diag.store, diag.record.id)) {
+          diagnosticsRecordId = diag.record.id;
+          diagnosticsFingerprint = diag.record.outputFingerprint || '';
+        }
+      }
+      const saved = persistSimulation(storage, {
+        project: snap.project,
+        source: snap.source,
+        model: snap.model,
+        config: snap.config,
+        metrics: output.metrics,
+        targetFraction: output.targetFraction,
+        sensitivity: output.sensitivity,
+        cellforgeReference: snap.cellforgeReference || null,
+        diagnosticsRecordId,
+        diagnosticsFingerprint,
+        recordedAt: snap.recordedAt,
+      });
+      if (saved.saved && diagnosticsRecordId && saved.record && !byId(saved.store, diagnosticsRecordId)) {
+        saved.record = byId(saved.store, saved.record.id) || saved.record;
+      }
+      const dropped = (saved.saved ? (saved.dropped || 0) : 0) + diagnosticsDropped;
+      saved.dropped = dropped;
+      saved.diagnosticsDropped = diagnosticsDropped;
+      saved.backedUp = backedUp || !!saved.backedUp;
+      saved.notice = readNotice(storage);
+      return saved;
+    } catch (error) {
+      return { saved: false, error: error && error.message, record: null, duplicate: false };
+    }
+  }
+
+  return {
+    VERSION,
+    SCHEMA,
+    STORAGE_KEY,
+    BACKUP_KEY,
+    NOTICE_KEY,
+    RECORD_CAP,
+    readNotice,
+    rememberNotice,
+    clearNotice,
+    accumulateNotice,
+    corruptRecovery,
+    corruptExport,
+    resetCorruptMemory,
+    RELATIONS,
+    sha256,
+    canonicalize,
+    fingerprint,
+    emptyStore,
+    createRecord,
+    digestOf,
+    recordRun,
+    recordSimulation,
+    recordDiagnostics,
+    simulationInput,
+    diagnosticsInput,
+    declareEvidence,
+    provenance,
+    diffRuns,
+    evidenceFor,
+    verifyRecord,
+    verifyStore,
+    graph,
+    parseStore,
+    load,
+    save,
+    persistSimulation,
+    persistDiagnostics,
+    persistEvidence,
+    recordFinishedSimulation,
+    derivesFromEditor,
+    summarizeMarker,
+    plain,
+  };
+});
