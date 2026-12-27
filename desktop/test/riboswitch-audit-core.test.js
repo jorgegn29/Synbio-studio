@@ -331,6 +331,41 @@ test('eukaryotic host names are accent-folded', () => {
   });
 });
 
+test('inhibidor is read as OFF and adenine still warns W-RS-CLASS', () => {
+  const adenine = [
+    'riboswitch a {',
+    '  type: "adenine"',
+    '  mechanism: "inhibidor"',
+    '}',
+  ].join('\n');
+  assert.equal(codes(adenine).includes('W-RS-MECH'), false, messages(adenine));
+  assert.equal(codes(adenine).includes('W-RS-CLASS'), true, messages(adenine));
+});
+
+test('short host tokens are whole words and common strain spellings still classify', () => {
+  const missingSd = CLEAN.replace('}', '  platform: "CCCCAAAAUUUUGGGG"\n}');
+  ['Serratia marcescens', 'Rathayibacter'].forEach((host) => {
+    const text = missingSd.replace('}', '  host: "' + host + '"\n}');
+    assert.equal(codes(text).includes('W-RS-SD'), true, host + ' ' + messages(text));
+  });
+
+  ['E_coli', 'E. coli', 'BL21(DE3)', 'DH5α', 'K-12'].forEach((host) => {
+    const text = missingSd.replace('}', '  host: "' + host + '"\n}');
+    assert.equal(codes(text).includes('W-RS-SD'), true, host + ' ' + messages(text));
+  });
+
+  ['HEK293', 'HEK293T', 'CHO-K1', 'Kluyveromyces lactis', 'Cricetulus griseus'].forEach((host) => {
+    const text = missingSd.replace('}', '  host: "' + host + '"\n}');
+    assert.equal(codes(text).includes('W-RS-SD'), false, host + ' ' + messages(text));
+  });
+
+  const strepto = missingSd.replace('}', '  host: "Streptomyces griseus"\n}');
+  assert.equal(codes(strepto).includes('W-RS-SD'), true, messages(strepto));
+
+  const lactis = missingSd.replace('}', '  host: "Lactococcus lactis"\n}');
+  assert.equal(codes(lactis).includes('W-RS-SD'), true, messages(lactis));
+});
+
 test('repression and activation mechanism words keep arrow polarity', () => {
   const guanineRepress = [
     'riboswitch g {',

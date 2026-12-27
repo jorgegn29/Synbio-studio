@@ -83,9 +83,17 @@
      avisa W-RS-CHARS si tiene un carácter inválido. Un aptámero
      solo, sin plataforma, no dispara el aviso. Un huésped eucariota
      declarado tampoco, porque ahí el inicio no usa
-     Shine-Dalgarno. El huésped se pliega sin acentos, con la
-     misma lista de crispr-guide-core.js más eukaryotic,
-     eucariota, mouse y ratón. En tetraciclina no se emite
+     Shine-Dalgarno. El huésped se pliega sin acentos y se
+     parte en palabras, conservando los separadores. Los
+     nombres cortos (`rat`, `cho`, `hek`, `coli`, `k12` y
+     las cepas `bl21`, `dh5`, `k12`) se comparan como
+     palabra completa, o como esa palabra seguida de un
+     sufijo de cepa (`HEK293`, `HEK293T`, `DH5α`, `K-12`).
+     `kluyveromyces` es eucariota. `lactis` cuenta como
+     bacteria solo junto a `lactococcus` o solo, como
+     *Lactococcus lactis*. `cricetulus` es eucariota;
+     `griseus` no, porque *Streptomyces griseus* es una
+     bacteria. En tetraciclina no se emite
      W-RS-SD salvo que se declare un huésped bacteriano: esos
      riboswitches se usan sobre todo en eucariotas. Los
      motivos AGGAGG, AAGGAG, GGAGG, AGGAA y variantes
@@ -584,7 +592,7 @@
     const off = /(?:^|[^A-Za-z])OFF(?:[^A-Za-z]|$)/i.test(text)
       || /translational[_\s-]*off/i.test(text)
       || /transcription(?:al)?[_\s-]*off/i.test(text)
-      || /repression|repressor|inhibitory|inhibitor|represion|represor|inhibicion|inhibitorio/.test(folded);
+      || /repression|repressor|inhibitory|inhibitor|inhibidor|represion|represor|inhibicion|inhibitorio/.test(folded);
     if (on && !off) return 'on';
     if (off && !on) return 'off';
     return '';
@@ -629,14 +637,59 @@
     return '';
   }
 
+  function hostTokens(raw) {
+    const folded = String(raw || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/α/g, 'a')
+      .replace(/β/g, 'b')
+      .replace(/([a-z])[-_.](\d)/g, '$1$2');
+    return folded.split(/[^a-z0-9]+/).filter(Boolean);
+  }
+
+  function hostHas(tokens, stem, mode) {
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (token === stem) return true;
+      if (mode === 'strain' && token.indexOf(stem) === 0 && /^\d+[a-z]?$/.test(token.slice(stem.length))) return true;
+      if (mode === 'dh5' && /^dh5(?:alpha|a|\d+[a-z]?)?$/.test(token)) return true;
+      if (mode === 'prefix' && stem.length >= 5 && token.indexOf(stem) === 0) return true;
+    }
+    return false;
+  }
+
   function hostKind(design) {
     if (!design.host) return '';
-    const folded = foldToken(design.host.text);
-    if (!folded) return '';
-    const bacterial = ['escherichia', 'ecoli', 'coli', 'k12', 'mg1655', 'bl21', 'bacillus', 'pseudomonas', 'bacteria', 'subtilis', 'putida', 'natriegens', 'glutamicum', 'lactis', 'typhimurium', 'vibrio', 'salmonella', 'lactococcus', 'streptomyces', 'streptococcus', 'staphylococcus', 'mycobacter', 'mycoplasma', 'synechoc', 'agrobacter', 'rhizobium', 'top10', 'dh10', 'jm109', 'w3110', 'nissle', 'rel606', 'bw25113'];
-    if (bacterial.some(function (stem) { return folded.indexOf(stem) >= 0; }) || folded.indexOf('dh5') === 0) return 'bacteria';
-    const eukaryotic = ['cerevisiae', 'yeast', 'levadura', 'pastoris', 'komagataella', 'lipolytica', 'marxianus', 'pombe', 'human', 'humano', 'sapiens', 'mammal', 'mamifer', 'mamifero', 'hek', 'cho', 'hela', 'jurkat', 'ipsc', 'plant', 'planta', 'arabidopsis', 'thaliana', 'benthamiana', 'nicotiana', 'chlamydomonas', 'physcomitrella', 'griseus', 'eukaryot', 'eucariot', 'mouse', 'raton', 'rat'];
-    if (eukaryotic.some(function (stem) { return folded.indexOf(stem) >= 0; })) return 'eukaryote';
+    const tokens = hostTokens(design.host.text);
+    if (!tokens.length) return '';
+    const eukaryotic = [
+      ['kluyveromyces', 'word'], ['cricetulus', 'word'], ['cerevisiae', 'word'],
+      ['pastoris', 'word'], ['komagataella', 'word'], ['lipolytica', 'word'],
+      ['marxianus', 'word'], ['pombe', 'word'], ['yeast', 'word'], ['levadura', 'word'],
+      ['human', 'word'], ['humano', 'word'], ['sapiens', 'word'], ['mammal', 'prefix'],
+      ['mamifer', 'prefix'], ['mamifero', 'word'], ['hek', 'strain'], ['cho', 'word'],
+      ['hela', 'word'], ['jurkat', 'word'], ['ipsc', 'word'], ['plant', 'word'],
+      ['planta', 'word'], ['arabidopsis', 'word'], ['thaliana', 'word'],
+      ['benthamiana', 'word'], ['nicotiana', 'word'], ['chlamydomonas', 'word'],
+      ['physcomitrella', 'word'], ['eukaryot', 'prefix'], ['eucariot', 'prefix'],
+      ['mouse', 'word'], ['raton', 'word'], ['rat', 'word'],
+    ];
+    if (eukaryotic.some(function (entry) { return hostHas(tokens, entry[0], entry[1]); })) return 'eukaryote';
+    const bacterial = [
+      ['escherichia', 'word'], ['ecoli', 'word'], ['coli', 'word'], ['k12', 'word'],
+      ['mg1655', 'word'], ['bl21', 'strain'], ['bacillus', 'word'], ['pseudomonas', 'word'],
+      ['bacteria', 'prefix'], ['subtilis', 'word'], ['putida', 'word'], ['natriegens', 'word'],
+      ['glutamicum', 'word'], ['lactococcus', 'word'], ['typhimurium', 'word'],
+      ['vibrio', 'word'], ['salmonella', 'word'], ['streptomyces', 'word'],
+      ['streptococcus', 'word'], ['staphylococcus', 'word'], ['mycobacter', 'prefix'],
+      ['mycoplasma', 'word'], ['synechoc', 'prefix'], ['agrobacter', 'prefix'],
+      ['rhizobium', 'word'], ['top10', 'word'], ['dh10', 'strain'], ['dh5', 'dh5'],
+      ['jm109', 'word'], ['w3110', 'word'], ['nissle', 'word'], ['rel606', 'word'],
+      ['bw25113', 'word'],
+    ];
+    if (bacterial.some(function (entry) { return hostHas(tokens, entry[0], entry[1]); })) return 'bacteria';
+    if (hostHas(tokens, 'lactis', 'word')) return 'bacteria';
     return 'other';
   }
 
