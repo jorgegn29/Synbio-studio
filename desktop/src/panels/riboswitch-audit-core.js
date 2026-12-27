@@ -86,14 +86,18 @@
      Shine-Dalgarno. El huésped se pliega sin acentos y se
      parte en palabras, conservando los separadores. Los
      nombres cortos (`rat`, `cho`, `hek`, `coli`, `k12` y
-     las cepas `bl21`, `dh5`, `k12`) se comparan como
-     palabra completa, o como esa palabra seguida de un
-     sufijo de cepa (`HEK293`, `HEK293T`, `DH5α`, `K-12`).
-     `kluyveromyces` es eucariota. `lactis` cuenta como
-     bacteria solo junto a `lactococcus` o solo, como
-     *Lactococcus lactis*. `cricetulus` es eucariota;
+     las cepas `bl21`, `dh5`, `dh10`, `top10`, `k12`) se
+     comparan como palabra completa, o como esa cepa
+     seguida de un sufijo corto (`HEK293`, `HEK293T`,
+     `CHOK1`, `BL21DE3`, `DH10B`, `TOP10F'`, `DH5α`,
+     `K-12`). Los plurales habituales también cuentan.
+     `kluyveromyces` y `K. lactis` son eucariotas.
+     `lactis` cuenta como bacteria solo junto a
+     `lactococcus` o `L.` (`L. lactis`). Un `lactis`
+     suelto no se clasifica. `cricetulus` es eucariota;
      `griseus` no, porque *Streptomyces griseus* es una
-     bacteria. En tetraciclina no se emite
+     bacteria. `bacterium`, `prokaryote` y `procariota`
+     cuentan como bacteria. En tetraciclina no se emite
      W-RS-SD salvo que se declare un huésped bacteriano: esos
      riboswitches se usan sobre todo en eucariotas. Los
      motivos AGGAGG, AAGGAG, GGAGG, AGGAA y variantes
@@ -653,6 +657,8 @@
       const token = tokens[i];
       if (token === stem) return true;
       if (mode === 'strain' && token.indexOf(stem) === 0 && /^\d+[a-z]?$/.test(token.slice(stem.length))) return true;
+      if (mode === 'cho' && /^cho(?:[a-z]?\d+[a-z]?)?$/.test(token)) return true;
+      if (mode === 'code' && token.indexOf(stem) === 0 && /^[a-z0-9]{1,4}$/.test(token.slice(stem.length))) return true;
       if (mode === 'dh5' && /^dh5(?:alpha|a|\d+[a-z]?)?$/.test(token)) return true;
       if (mode === 'prefix' && stem.length >= 5 && token.indexOf(stem) === 0) return true;
     }
@@ -666,30 +672,34 @@
     const eukaryotic = [
       ['kluyveromyces', 'word'], ['cricetulus', 'word'], ['cerevisiae', 'word'],
       ['pastoris', 'word'], ['komagataella', 'word'], ['lipolytica', 'word'],
-      ['marxianus', 'word'], ['pombe', 'word'], ['yeast', 'word'], ['levadura', 'word'],
-      ['human', 'word'], ['humano', 'word'], ['sapiens', 'word'], ['mammal', 'prefix'],
-      ['mamifer', 'prefix'], ['mamifero', 'word'], ['hek', 'strain'], ['cho', 'word'],
-      ['hela', 'word'], ['jurkat', 'word'], ['ipsc', 'word'], ['plant', 'word'],
-      ['planta', 'word'], ['arabidopsis', 'word'], ['thaliana', 'word'],
+      ['marxianus', 'word'], ['pombe', 'word'], ['yeast', 'word'], ['yeasts', 'word'],
+      ['levadura', 'word'], ['levaduras', 'word'], ['human', 'word'], ['humans', 'word'],
+      ['humano', 'word'], ['humanos', 'word'], ['sapiens', 'word'], ['mammal', 'prefix'],
+      ['mamifer', 'prefix'], ['mamifero', 'word'], ['hek', 'strain'], ['cho', 'cho'],
+      ['hela', 'word'], ['jurkat', 'word'], ['ipsc', 'word'], ['ipscs', 'word'],
+      ['plant', 'word'], ['plants', 'word'], ['planta', 'word'], ['plantas', 'word'],
+      ['arabidopsis', 'word'], ['thaliana', 'word'],
       ['benthamiana', 'word'], ['nicotiana', 'word'], ['chlamydomonas', 'word'],
       ['physcomitrella', 'word'], ['eukaryot', 'prefix'], ['eucariot', 'prefix'],
-      ['mouse', 'word'], ['raton', 'word'], ['rat', 'word'],
+      ['mouse', 'word'], ['mice', 'word'], ['raton', 'word'], ['rat', 'word'], ['rats', 'word'],
     ];
     if (eukaryotic.some(function (entry) { return hostHas(tokens, entry[0], entry[1]); })) return 'eukaryote';
+    if (hostHas(tokens, 'lactis', 'word') && hostHas(tokens, 'k', 'word')) return 'eukaryote';
     const bacterial = [
       ['escherichia', 'word'], ['ecoli', 'word'], ['coli', 'word'], ['k12', 'word'],
-      ['mg1655', 'word'], ['bl21', 'strain'], ['bacillus', 'word'], ['pseudomonas', 'word'],
-      ['bacteria', 'prefix'], ['subtilis', 'word'], ['putida', 'word'], ['natriegens', 'word'],
+      ['mg1655', 'word'], ['bl21', 'code'], ['bacillus', 'word'], ['pseudomonas', 'word'],
+      ['bacteria', 'prefix'], ['bacterium', 'word'], ['prokaryot', 'prefix'],
+      ['procariot', 'prefix'], ['subtilis', 'word'], ['putida', 'word'], ['natriegens', 'word'],
       ['glutamicum', 'word'], ['lactococcus', 'word'], ['typhimurium', 'word'],
       ['vibrio', 'word'], ['salmonella', 'word'], ['streptomyces', 'word'],
       ['streptococcus', 'word'], ['staphylococcus', 'word'], ['mycobacter', 'prefix'],
       ['mycoplasma', 'word'], ['synechoc', 'prefix'], ['agrobacter', 'prefix'],
-      ['rhizobium', 'word'], ['top10', 'word'], ['dh10', 'strain'], ['dh5', 'dh5'],
+      ['rhizobium', 'word'], ['top10', 'code'], ['dh10', 'code'], ['dh5', 'dh5'],
       ['jm109', 'word'], ['w3110', 'word'], ['nissle', 'word'], ['rel606', 'word'],
       ['bw25113', 'word'],
     ];
     if (bacterial.some(function (entry) { return hostHas(tokens, entry[0], entry[1]); })) return 'bacteria';
-    if (hostHas(tokens, 'lactis', 'word')) return 'bacteria';
+    if (hostHas(tokens, 'lactis', 'word') && hostHas(tokens, 'l', 'word')) return 'bacteria';
     return 'other';
   }
 

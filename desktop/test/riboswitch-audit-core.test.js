@@ -366,6 +366,39 @@ test('short host tokens are whole words and common strain spellings still classi
   assert.equal(codes(lactis).includes('W-RS-SD'), true, messages(lactis));
 });
 
+test('lactis needs Lactococcus or L., and common host spellings still classify', () => {
+  const missingSd = CLEAN.replace('}', '  platform: "CCCCAAAAUUUUGGGG"\n}');
+  const tet = [
+    'riboswitch tet {',
+    '  type: "tetracycline"',
+    '  mechanism: "translational_OFF"',
+    '  platform: "CCCCAAAAUUUUGGGG"',
+    '}',
+  ].join('\n');
+
+  ['K. lactis', 'Kluyveromyces lactis', 'CHOK1', 'iPSCs', 'plants', 'plantas', 'humans', 'humanos', 'yeasts', 'levaduras', 'rats', 'mice'].forEach((host) => {
+    const text = missingSd.replace('}', '  host: "' + host + '"\n}');
+    assert.equal(codes(text).includes('W-RS-SD'), false, host + ' ' + messages(text));
+  });
+
+  ['L. lactis', 'Lactococcus lactis', 'DH10B', 'TOP10F\'', 'BL21DE3', 'bacterium', 'prokaryote', 'prokaryotic', 'procariota'].forEach((host) => {
+    const text = missingSd.replace('}', '  host: "' + host + '"\n}');
+    assert.equal(codes(text).includes('W-RS-SD'), true, host + ' ' + messages(text));
+  });
+
+  const bare = tet.replace('}', '  host: "lactis"\n}');
+  assert.equal(codes(bare).includes('W-RS-SD'), false, messages(bare));
+  const abbreviated = tet.replace('}', '  host: "L. lactis"\n}');
+  assert.equal(codes(abbreviated).includes('W-RS-SD'), true, messages(abbreviated));
+  const yeast = tet.replace('}', '  host: "K. lactis"\n}');
+  assert.equal(codes(yeast).includes('W-RS-SD'), false, messages(yeast));
+
+  ['Serratia marcescens', 'Rathayibacter', 'Lactobacillus plantarum', 'cholerae'].forEach((host) => {
+    const text = missingSd.replace('}', '  host: "' + host + '"\n}');
+    assert.equal(codes(text).includes('W-RS-SD'), true, host + ' ' + messages(text));
+  });
+});
+
 test('repression and activation mechanism words keep arrow polarity', () => {
   const guanineRepress = [
     'riboswitch g {',
