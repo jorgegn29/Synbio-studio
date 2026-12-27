@@ -245,7 +245,19 @@
       content. Not rule 30 (CrisprGuide spacer geometry) and not rule
       50 (PrimeEditingPegRna). No efficiency calculation and no
       genomic off-target prediction. No sequence rewrite.
-   52 Diagnostic coverage (W-COV / I-COV): an inventory of the sources
+   52 Riboswitch audit (W-RS-* / I-RS): local audit of a declared
+      riboswitch. Checks an unknown ligand type, a declared aptamer
+      sequence against the Jenison 1994 theophylline motifs or the
+      local lysine consensus, a translational mechanism whose declared
+      expression platform has no recognizable Shine-Dalgarno, a
+      mechanism that contradicts the characterized class (warning, not
+      impossibility), and kd or dynamic_range that is not a positive
+      number. Opens only on a riboswitch block with real content.
+      `let sensor: Riboswitch = sense("HER2")` does not open it. Not
+      rule 47 (toehold switches) and not the folding of
+      rna-structure-engine.js. Does not predict ON/OFF, does not
+      calculate Kd, and does not fold.
+   53 Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
       W-COV is below 0.8, or when a silence still has high false-green
@@ -2069,8 +2081,54 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function riboswitchAuditCore() {
+    if (typeof require === 'function') {
+      try { return require('./riboswitch-audit-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioRiboswitchAudit !== 'undefined') return SynBioRiboswitchAudit;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioRiboswitchAudit) return globalThis.SynBioRiboswitchAudit;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 52 — Coverage of the other sources. Reports what was not
+     RULE 52 — Riboswitch audit. Local declaration audit of a
+     riboswitch block. Opens only on a riboswitch block with real
+     content. Not rule 47 and not the folding of
+     rna-structure-engine.js. Does not predict ON/OFF, does not
+     calculate Kd, and does not fold.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagRiboswitchAudit(code) {
+    const core = riboswitchAuditCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented riboswitch block must stay silent.
+    if (!core || !core.hasDeclaredRiboswitch(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-RS: ${error.message}`,
+        source: 'RiboswitchAudit',
+        code: 'I-RS',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'RiboswitchAudit',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 53 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -3352,7 +3410,10 @@ const BioDiagnostics = (function () {
     // Rule 51: base-editor window. Silent unless a base_editor, base_editing, cbe, or abe block is opened.
     markers.push(...diagBaseEditorWindow(code));
 
-    // Rule 52: coverage of the rules above. Does not change their markers.
+    // Rule 52: riboswitch audit. Silent unless a riboswitch block is opened.
+    markers.push(...diagRiboswitchAudit(code));
+
+    // Rule 53: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences
