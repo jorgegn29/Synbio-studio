@@ -576,8 +576,92 @@ test('a quota smaller than one record leaves the previous value intact and retur
   const before = storage.getItem(core.STORAGE_KEY);
   const persisted = core.persistSimulation(storage, simPayload());
   assert.equal(persisted.saved, false);
+  assert.equal(persisted.dropped, 0);
   assert.match(String(persisted.error), /intacta|no cabe|guardar/i);
   assert.equal(storage.getItem(core.STORAGE_KEY), before);
+});
+
+test('a failed save reports dropped 0 even after in-memory quota eviction', () => {
+  const packed = memoryStorage();
+  let store = core.emptyStore();
+  for (let i = 0; i < 4; i++) {
+    store = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 20 },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 14, 0, i)).toISOString(),
+    })).store;
+  }
+  core.save(packed, store);
+  const previous = packed.getItem(core.STORAGE_KEY);
+  const storage = quotaStorage(40);
+  storage.getItem = (key) => (key === core.STORAGE_KEY ? previous : null);
+  const saved = core.save(storage, store, { protectRecordIds: [store.records[store.records.length - 1].id] });
+  assert.equal(saved.ok, false);
+  assert.equal(saved.dropped, 0);
+  assert.equal(storage.getItem(core.STORAGE_KEY), previous);
+});
+
+test('cap eviction is counted in dropped and written to the notice', () => {
+  const storage = memoryStorage();
+  core.save(storage, fillCap(core.emptyStore(), 300));
+  const persisted = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 3 },
+    recordedAt: '2026-12-27T18:00:00.000Z',
+  }));
+  assert.equal(persisted.saved, true);
+  assert.equal(persisted.dropped, 1);
+  assert.match(persisted.notice, /Se descartó 1 registro anterior|Se descartaron 1 registro/);
+  assert.equal(core.readNotice(storage), persisted.notice);
+  assert.equal(core.load(storage).store.records.length, core.RECORD_CAP);
+});
+
+test('finished simulation combines backup, discard and failure into one notice', () => {
+  const packed = memoryStorage({ [core.STORAGE_KEY]: '{not json' });
+  const recovered = core.persistSimulation(packed, simPayload({
+    config: { ...sim.config(), seed: 41 },
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  }));
+  assert.equal(recovered.saved, true);
+  assert.match(recovered.notice, /copia de seguridad/);
+
+  const filled = memoryStorage();
+  core.save(filled, fillCap(core.emptyStore(), 400));
+  const current = filled.getItem(core.STORAGE_KEY);
+  const tight = quotaStorage(2000);
+  tight.getItem = (key) => {
+    if (key === core.STORAGE_KEY && !tight._wrote) return current;
+    return filled.getItem(key);
+  };
+  tight.setItem = (key, value) => {
+    if (key === core.STORAGE_KEY && String(value).length > 2000) {
+      const error = new Error('quota exceeded');
+      error.name = 'QuotaExceededError';
+      throw error;
+    }
+    if (key === core.STORAGE_KEY) tight._wrote = true;
+    filled.setItem(key, value);
+  };
+  tight.removeItem = (key) => filled.removeItem(key);
+  const finished = core.recordFinishedSimulation(tight, {
+    ...simPayload({
+      source: 'repressilator · parámetros estimados por SimEngine a partir de partes',
+      model: { ...sim.defaults, blob: 'x'.repeat(4000) },
+      recordedAt: '2026-12-27T19:00:00.000Z',
+    }),
+    derivedFromEditor: true,
+    editorSourceText: 'circuit repressilator { gene: lacI }',
+    editorFileName: 'repressilator.bio',
+  }, {
+    metrics: { peak: 12.5, peakTime: 80, final: 10, auc: 1000, crossing: 40 },
+    targetFraction: 0.5,
+  }, {
+    runDiagnostics() { return [{ code: 'I-OK', severity: 'info', message: 'ok' }]; },
+  });
+  assert.equal(finished.saved, false);
+  assert.ok(finished.dropped > 0);
+  assert.match(finished.notice, /Se descart/);
+  assert.match(finished.notice, /no cabe|guardar|intacta/i);
+  assert.equal(core.readNotice(tight), finished.notice);
+  assert.equal((finished.notice.match(/Se descart/g) || []).length, 1);
 });
 
 test('evidence under tight quota keeps the new link and both records', () => {

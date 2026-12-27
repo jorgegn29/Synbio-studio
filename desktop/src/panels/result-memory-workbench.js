@@ -10,6 +10,7 @@
     view: 'graph',
     error: '',
     notice: '',
+    sessionNotice: '',
     yaw: 0.6,
     pitch: 0.35,
     zoom: 1,
@@ -359,9 +360,15 @@
     } else if (loaded.corrupt) {
       notices.push('El almacenamiento local está corrupto. La próxima escritura guardará una copia de seguridad si es posible; si no, no se sobrescribirá.');
     }
-    const remembered = C.readNotice ? C.readNotice(storage()) : '';
-    if (remembered) notices.push(remembered);
-    if (state.notice) notices.push(state.notice);
+    const remembered = C.consumeNotice ? C.consumeNotice(storage()) : '';
+    if (remembered) state.sessionNotice = remembered;
+    const seen = new Set();
+    for (const part of [state.sessionNotice, state.notice]) {
+      const value = String(part || '').trim();
+      if (!value || seen.has(value)) continue;
+      seen.add(value);
+      notices.push(value);
+    }
     $('#rmStatus').innerHTML = state.error
       ? `<p class="rm-error" role="alert">${esc(state.error)}</p>`
       : `<p role="status">${esc(notices.join(' '))}</p>`;
@@ -404,8 +411,7 @@
     state.notice = result.duplicate
       ? 'Esos diagnósticos ya estaban registrados para la misma huella de entrada y de salida.'
       : 'Diagnósticos registrados. Las llamadas en vivo del editor no se guardan solas.';
-    if (result.dropped) state.notice += ` Se descartaron ${result.dropped} registro${result.dropped === 1 ? '' : 's'} anterior${result.dropped === 1 ? '' : 'es'} para hacer sitio.`;
-    if (result.notice) state.notice += ` ${result.notice}`;
+    if (result.notice) state.sessionNotice = result.notice;
     state.selected = result.record?.id || state.selected;
   }
 
@@ -431,7 +437,7 @@
         const result = C.persistEvidence(storage(), { from: state.selected, to, relation, note });
         if (!result.saved) throw new Error(result.error || 'No se pudo guardar la evidencia.');
         state.notice = result.duplicate ? 'Esa evidencia ya estaba declarada.' : 'Evidencia declarada.';
-        if (result.dropped) state.notice += ` Se descartaron ${result.dropped} registro${result.dropped === 1 ? '' : 's'} anterior${result.dropped === 1 ? '' : 'es'} para hacer sitio.`;
+        if (result.notice) state.sessionNotice = result.notice;
       }
     } catch (error) {
       state.error = error.message;
@@ -474,6 +480,9 @@
   function hide({ restoreSurface = false } = {}) {
     if (!isOpen()) return false;
     disposeGraph();
+    C.clearNotice?.(storage());
+    state.sessionNotice = '';
+    state.notice = '';
     const panel = $('#toolPanelContainer');
     delete panel.dataset.workspacePerspective;
     panel.classList.remove('rm-host');
@@ -485,15 +494,9 @@
 
   function recordSimulationRun(snapshot, result) {
     try {
-      const saved = C.recordFinishedSimulation(storage(), snapshot, result, {
+      return C.recordFinishedSimulation(storage(), snapshot, result, {
         runDiagnostics: (sourceText) => (global.BioDiagnostics?.runDiagnostics ? global.BioDiagnostics.runDiagnostics(sourceText) : []),
       });
-      if (saved && saved.dropped) {
-        C.rememberNotice?.(storage(), `Se descartaron ${saved.dropped} registro${saved.dropped === 1 ? '' : 's'} anterior${saved.dropped === 1 ? '' : 'es'} para hacer sitio.`);
-      } else if (saved && saved.saved === false && saved.error) {
-        C.rememberNotice?.(storage(), saved.error);
-      }
-      return saved;
     } catch (error) {
       return { saved: false, error: error && error.message };
     }

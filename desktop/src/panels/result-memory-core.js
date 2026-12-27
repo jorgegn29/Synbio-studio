@@ -219,6 +219,7 @@
     const protectRecords = asIdSet(protectRecordIds);
     const protectEvidence = asIdSet(protectEvidenceIds);
     const next = cloneStore(store);
+    next.dropped = 0;
     if (next.records.length > RECORD_CAP) {
       const ordered = next.records
         .slice()
@@ -231,6 +232,7 @@
       }
       const evicted = new Set(unprotected.slice(0, dropCount).map((record) => record.id));
       next.records = ordered.filter((record) => !evicted.has(record.id));
+      next.dropped = evicted.size;
       pruneEvicted(next, evicted);
     }
     if (next.evidence.length > EVIDENCE_CAP) {
@@ -284,7 +286,8 @@
       return { store: next, record: duplicate, duplicate: true };
     }
     next.records.push(record);
-    return { store: capRecords(next, [record.id]), record, duplicate: false };
+    const capped = capRecords(next, [record.id]);
+    return { store: capped, record, duplicate: false, dropped: capped.dropped || 0 };
   }
 
   function simulationInput(input) {
@@ -684,14 +687,56 @@
     return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || /quota/i.test(message);
   }
 
+  function discardText(count) {
+    if (!count) return '';
+    return `Se descartaron ${count} registro${count === 1 ? '' : 's'} anterior${count === 1 ? '' : 'es'} para hacer sitio.`;
+  }
+
+  function joinNotice(parts) {
+    const seen = new Set();
+    const out = [];
+    for (const part of parts || []) {
+      const value = String(part || '').trim();
+      if (!value || seen.has(value)) continue;
+      seen.add(value);
+      out.push(value);
+    }
+    return out.join(' ');
+  }
+
+  function buildNotice({ backedUp, dropped, error, includeDiscard }) {
+    return joinNotice([
+      backedUp ? 'La memoria local estaba corrupta. Se guardó una copia de seguridad y se empezó una memoria nueva.' : '',
+      includeDiscard ? discardText(dropped) : '',
+      error || '',
+    ]);
+  }
+
   function rememberNotice(storage, message) {
-    if (!storage || typeof storage.setItem !== 'function' || !message) return;
-    try { storage.setItem(NOTICE_KEY, String(message)); } catch (_) { /* notice is best-effort */ }
+    if (!storage || typeof storage.setItem !== 'function') return;
+    try {
+      if (!message) {
+        if (typeof storage.removeItem === 'function') storage.removeItem(NOTICE_KEY);
+        else storage.setItem(NOTICE_KEY, '');
+        return;
+      }
+      storage.setItem(NOTICE_KEY, String(message));
+    } catch (_) { /* notice is best-effort */ }
   }
 
   function readNotice(storage) {
     if (!storage || typeof storage.getItem !== 'function') return '';
     try { return String(storage.getItem(NOTICE_KEY) || ''); } catch (_) { return ''; }
+  }
+
+  function clearNotice(storage) {
+    rememberNotice(storage, '');
+  }
+
+  function consumeNotice(storage) {
+    const message = readNotice(storage);
+    if (message) clearNotice(storage);
+    return message;
   }
 
   function backupCorrupt(storage, raw) {
@@ -753,7 +798,7 @@
 
   function save(storage, store, options) {
     if (!storage || typeof storage.setItem !== 'function') {
-      return { ok: false, error: 'No se pudo guardar la memoria local.' };
+      return { ok: false, error: 'No se pudo guardar la memoria local.', dropped: 0 };
     }
     const protect = {
       recordIds: asIdSet(options && options.protectRecordIds),
@@ -763,17 +808,17 @@
     if (next.capFailed || !protectedPresent(next, protect)) {
       return { ok: false, error: 'No se pudo guardar: el elemento protegido no cabe en el límite de la memoria.', dropped: 0 };
     }
+    let dropped = next.dropped || 0;
     const attempt = (payload) => {
       storage.setItem(STORAGE_KEY, JSON.stringify(payload));
     };
     try {
       attempt(next);
-      return { ok: true, store: next, dropped: 0 };
+      return { ok: true, store: next, dropped };
     } catch (error) {
       if (!isQuotaError(error)) {
-        return { ok: false, error: error && error.message, store: next };
+        return { ok: false, error: error && error.message, store: next, dropped: 0 };
       }
-      let dropped = 0;
       while (true) {
         const candidates = next.records
           .filter((record) => !protect.recordIds.has(record.id))
@@ -782,7 +827,7 @@
           return {
             ok: false,
             error: 'No se pudo guardar: no cabe ni siquiera conservando el elemento protegido. La memoria anterior se dejó intacta.',
-            dropped,
+            dropped: 0,
             quota: true,
           };
         }
@@ -795,7 +840,7 @@
           return {
             ok: false,
             error: 'No se pudo guardar: no cabe ni siquiera conservando el elemento protegido. La memoria anterior se dejó intacta.',
-            dropped,
+            dropped: 0,
             quota: true,
           };
         }
@@ -804,7 +849,7 @@
           return { ok: true, store: next, dropped, quota: true };
         } catch (retryError) {
           if (!isQuotaError(retryError)) {
-            return { ok: false, error: retryError && retryError.message, store: next, quota: true };
+            return { ok: false, error: retryError && retryError.message, store: next, dropped: 0, quota: true };
           }
         }
       }
@@ -815,6 +860,8 @@
     try {
       const prepared = prepareWrite(storage);
       if (!prepared.ok) {
+        const notice = buildNotice({ error: prepared.error });
+        rememberNotice(storage, notice);
         return {
           store: prepared.store || emptyStore(),
           record: null,
@@ -825,6 +872,7 @@
           corrupt: !!prepared.corrupt,
           unsupportedVersion: prepared.unsupportedVersion,
           error: prepared.error,
+          notice,
         };
       }
       const result = mutator(prepared.store);
@@ -833,7 +881,8 @@
         if (!located) {
           return { ...result, saved: false, dropped: 0, error: 'El elemento duplicado no está en la memoria guardada.' };
         }
-        if (prepared.notice) rememberNotice(storage, prepared.notice);
+        const notice = buildNotice({ backedUp: !!prepared.backedUp });
+        rememberNotice(storage, notice);
         return {
           ...result,
           record: result.record || located,
@@ -841,9 +890,10 @@
           saved: true,
           dropped: 0,
           corrupt: !!prepared.corrupt,
+          backedUp: !!prepared.backedUp,
           error: null,
           store: prepared.store,
-          notice: prepared.notice || '',
+          notice,
         };
       }
       const protect = {
@@ -857,41 +907,48 @@
       }
       const saved = save(storage, result.store, protect);
       if (!saved.ok) {
+        const notice = buildNotice({ backedUp: !!prepared.backedUp, error: saved.error });
+        rememberNotice(storage, notice);
         return {
           ...result,
           saved: false,
-          dropped: saved.dropped || 0,
+          dropped: 0,
           quota: !!saved.quota,
           corrupt: !!prepared.corrupt,
+          backedUp: !!prepared.backedUp,
           error: saved.error,
           store: prepared.store,
+          notice,
         };
       }
       const stored = locate(saved.store, result);
       if (!stored) {
+        const notice = buildNotice({ backedUp: !!prepared.backedUp, error: 'El elemento no quedó en la memoria guardada.' });
+        rememberNotice(storage, notice);
         return {
           ...result,
           saved: false,
-          dropped: saved.dropped || 0,
+          dropped: 0,
           error: 'El elemento no quedó en la memoria guardada.',
           store: saved.store,
+          notice,
         };
       }
-      const notices = [];
-      if (prepared.notice) notices.push(prepared.notice);
-      if (saved.dropped) notices.push(`Se descartaron ${saved.dropped} registro${saved.dropped === 1 ? '' : 's'} anterior${saved.dropped === 1 ? '' : 'es'} para hacer sitio.`);
-      if (notices.length) rememberNotice(storage, notices.join(' '));
+      const dropped = (result.dropped || 0) + (saved.dropped || 0);
+      const notice = buildNotice({ backedUp: !!prepared.backedUp, dropped, includeDiscard: true });
+      rememberNotice(storage, notice);
       return {
         ...result,
         record: result.record ? stored : result.record,
         link: result.link ? stored : result.link,
         saved: true,
         quota: !!saved.quota,
-        dropped: saved.dropped || 0,
+        dropped,
         corrupt: !!prepared.corrupt,
+        backedUp: !!prepared.backedUp,
         error: null,
         store: saved.store,
-        notice: notices.join(' '),
+        notice,
       };
     } catch (error) {
       return {
@@ -935,6 +992,8 @@
       let diagnosticsRecordId = null;
       let diagnosticsFingerprint = '';
       let diagnosticsDropped = 0;
+      let backedUp = false;
+      let diagnosticsError = '';
       if (derivesFromEditor(snap) && hooks && typeof hooks.runDiagnostics === 'function') {
         const markers = hooks.runDiagnostics(String(snap.editorSourceText)) || [];
         const diag = persistDiagnostics(storage, {
@@ -944,7 +1003,9 @@
           fileName: snap.editorFileName,
           reason: 'computation',
         });
-        diagnosticsDropped = diag.dropped || 0;
+        backedUp = !!diag.backedUp;
+        if (diag.saved) diagnosticsDropped = diag.dropped || 0;
+        else diagnosticsError = diag.error || '';
         if (diag.saved && diag.record && diag.record.id && byId(diag.store, diag.record.id)) {
           diagnosticsRecordId = diag.record.id;
           diagnosticsFingerprint = diag.record.outputFingerprint || '';
@@ -966,11 +1027,17 @@
       if (saved.saved && diagnosticsRecordId && saved.record && !byId(saved.store, diagnosticsRecordId)) {
         saved.record = byId(saved.store, saved.record.id) || saved.record;
       }
-      saved.dropped = (saved.dropped || 0) + diagnosticsDropped;
+      const dropped = (saved.saved ? (saved.dropped || 0) : 0) + diagnosticsDropped;
+      saved.dropped = dropped;
       saved.diagnosticsDropped = diagnosticsDropped;
-      if (saved.dropped) {
-        rememberNotice(storage, `Se descartaron ${saved.dropped} registro${saved.dropped === 1 ? '' : 's'} anterior${saved.dropped === 1 ? '' : 'es'} para hacer sitio.`);
-      }
+      saved.backedUp = backedUp || !!saved.backedUp;
+      saved.notice = buildNotice({
+        backedUp: saved.backedUp,
+        dropped,
+        includeDiscard: dropped > 0,
+        error: saved.saved ? diagnosticsError : joinNotice([diagnosticsError, saved.error]),
+      });
+      rememberNotice(storage, saved.notice);
       return saved;
     } catch (error) {
       return { saved: false, error: error && error.message, record: null, duplicate: false };
@@ -986,6 +1053,8 @@
     RECORD_CAP,
     readNotice,
     rememberNotice,
+    clearNotice,
+    consumeNotice,
     RELATIONS,
     sha256,
     canonicalize,
