@@ -59,7 +59,22 @@
     state.worker.onmessage = ({ data }) => {
       state.busy = false;
       if (data.error) state.error = data.error;
-      else { state.result = data.result; state.history.push({ at: new Date().toISOString(), source: state.source, metrics: data.result.metrics }); state.history = state.history.slice(-20); }
+      else {
+        state.result = data.result;
+        state.history.push({ at: new Date().toISOString(), source: state.source, metrics: data.result.metrics });
+        state.history = state.history.slice(-20);
+        try {
+          global.ResultMemory?.recordSimulationRun?.({
+            source: state.source,
+            model: state.model,
+            config: state.config,
+            metrics: data.result.metrics,
+            targetFraction: data.result.targetFraction,
+            sensitivity: data.result.sensitivity,
+            cellforgeReference: state.cellforgeReference || null,
+          });
+        } catch (_) { /* a save failure must not break the simulation */ }
+      }
       state.worker.terminate(); state.worker = null; render();
     };
     state.worker.onerror = (e) => { cancel(); state.error = e.message; render(); };
