@@ -72,18 +72,28 @@
     });
   }
   function cancel(){if(!state.worker)return;state.worker.terminate();state.worker=null;state.job++;state.busy=false;state.notice='Cálculo cancelado. No se ha creado ninguna ejecución.';render();}
+  function launchProject(){
+    try{return global.ResultMemory?.currentProject?.()||'sin-proyecto';}catch(_){return 'sin-proyecto';}
+  }
+  function recordFinishedMemory(rows,project){
+    try{
+      (rows||[]).forEach(row=>{
+        try{global.ResultMemory?.recordCellForgeRun?.({project,snapshot:row.snapshot,fingerprint:row.fingerprint,recordedAt:row.at},row.result);}catch(_){/* a memory failure must not break CellForge */}
+      });
+    }catch(_){/* a memory failure must not break CellForge */}
+  }
   function execute(kind='run',parameters=null){
     if(state.busy)return;state.error='';
     try{C.validateConfig(state.model,state.config);C.observations(state.model,state.data);if(kind==='compare'&&!state.scenarios.length)throw Error('Guarda al menos un escenario.');
-      const snap=snapshot(),job=++state.job;state.busy=true;state.progress='Preparando solver local…';state.worker=new Worker('panels/cellforge-worker.js');
+      const snap=snapshot(),job=++state.job,projectAtLaunch=launchProject();state.busy=true;state.progress='Preparando solver local…';state.worker=new Worker('panels/cellforge-worker.js');
       state.worker.onmessage=event=>{const data=event.data;if(data.id!==job||job!==state.job)return;if(data.progress){state.progress=data.progress;if(isOpen())$('#cgStatus').textContent=data.progress;return;}
         state.worker.terminate();state.worker=null;state.busy=false;
         if(data.error){state.error=data.error;render();return;}
         if(kind==='landscape'){state.landscape={snapshot:snap,result:data.result,epoch:job};state.notice=`Paisaje calculado: ${data.result.feasible}/${data.result.total} estados factibles. Cada punto conserva su propia solución.`;}
         else if(kind==='calibrate'){state.calibration=data.result;state.notice='Ajuste calculado. Revisa los errores de calibración y validación antes de aplicarlo.';}
         else {const record=(s,res)=>({id:'cg-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),at:new Date().toISOString(),name:s.name,fingerprint:C.fingerprint(s),snapshot:C.clone(s),result:res});
-          if(kind==='compare'){state.comparison=data.result.map((x,i)=>record(state.scenarios[i],x));state.history=[...state.comparison,...state.history].slice(0,12);}
-          else{const row=record(snap,data.result);state.history.unshift(row);state.history=state.history.slice(0,12);state.activeRun=row.id;}state.notice='Ejecución terminada; entradas y resultados conservados en el registro.';persist();}
+          if(kind==='compare'){state.comparison=data.result.map((x,i)=>record(state.scenarios[i],x));state.history=[...state.comparison,...state.history].slice(0,12);recordFinishedMemory(state.comparison,projectAtLaunch);}
+          else{const row=record(snap,data.result);state.history.unshift(row);state.history=state.history.slice(0,12);state.activeRun=row.id;recordFinishedMemory([row],projectAtLaunch);}state.notice='Ejecución terminada; entradas y resultados conservados en el registro.';persist();}
         render();};
       state.worker.onerror=event=>{if(job!==state.job)return;state.error=event.message||'No pudo arrancar el worker del solver.';state.worker?.terminate();state.worker=null;state.busy=false;render();};
       state.worker.postMessage({id:job,kind,parameters,model:snap.model,config:snap.config,data:snap.data,scenarios:kind==='compare'?C.clone(state.scenarios):undefined});render();

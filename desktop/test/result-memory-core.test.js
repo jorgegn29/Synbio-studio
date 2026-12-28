@@ -5,6 +5,7 @@ const path = require('node:path');
 const core = require('../src/panels/result-memory-core.js');
 const lock = require('../src/panels/repro-lockfile-core.js');
 const sim = require('../src/panels/simulation-studio-core.js');
+const cellforge = require('../src/panels/cellforge-core.js');
 
 function memoryStorage(initial) {
   const data = { ...(initial || {}) };
@@ -1311,6 +1312,330 @@ test('history view source stays read-only, escaped and in Spanish', () => {
   assert.equal(historySource.includes('persistSimulation'), false);
   assert.equal(historySource.includes('persistEvidence'), false);
   assert.equal(historySource.includes('localStorage.setItem'), false);
+});
+
+function cellforgeSnapshot(overrides = {}) {
+  const model = cellforge.demo();
+  const snapshot = {
+    model,
+    config: cellforge.config(model),
+    data: [],
+    dataSource: 'Sin datos',
+    attachments: [],
+    links: { circuit: null, simulation: null },
+    name: 'Escenario de trabajo',
+    ...overrides,
+  };
+  if (overrides.config) snapshot.config = { ...cellforge.config(model), ...overrides.config };
+  return snapshot;
+}
+
+function cellforgeResult(overrides = {}) {
+  return {
+    engine: cellforge.VERSION,
+    modelId: 'demo-bacteria',
+    base: {
+      status: 'optimal',
+      objective: 1.25,
+      fluxes: { EXPORT: 1.25, ATPM: 8.39, SECRET: 99 },
+      ...(overrides.base || {}),
+    },
+    band: { low: 1, high: 1.4, feasible: 20, total: 24 },
+    ensemble: [{ status: 'optimal', objective: 1.2 }],
+    ...overrides,
+  };
+}
+
+function cellforgePayload(overrides = {}) {
+  const snapshot = overrides.snapshot || cellforgeSnapshot(overrides.snapshotOverrides);
+  return {
+    project: 'repressilator',
+    snapshot,
+    fingerprint: overrides.fingerprint || cellforge.fingerprint(snapshot),
+    result: overrides.result || cellforgeResult(),
+    recordedAt: '2026-12-27T10:00:00.000Z',
+    ...overrides,
+    snapshot,
+  };
+}
+
+test('records a finished CellForge run with summary metrics and without flux vectors', () => {
+  const payload = cellforgePayload();
+  const result = core.recordCellForge(core.emptyStore(), payload);
+  assert.equal(result.duplicate, false);
+  const record = result.record;
+  assert.equal(record.tool, 'cellforge');
+  assert.equal(record.project, 'repressilator');
+  assert.equal(record.model, payload.snapshot.model.name);
+  assert.equal(record.seed, 42);
+  assert.equal(record.parameters.modelId, payload.snapshot.model.id);
+  assert.equal(record.parameters.modelName, payload.snapshot.model.name);
+  assert.equal(record.parameters.objective, payload.snapshot.config.objective);
+  assert.equal(record.parameters.config.pool, payload.snapshot.config.pool);
+  assert.equal(record.parameters.cellforgeFingerprint, payload.fingerprint);
+  assert.equal(record.parameters.cellforgeFingerprint.length, 8);
+  assert.equal(record.metrics.status, 'optimal');
+  assert.equal(record.metrics.objective, 1.25);
+  assert.equal(record.metrics.unit, 'mmol/gDW/h');
+  assert.equal(record.metrics.reactions, payload.snapshot.model.reactions.length);
+  assert.equal(record.inputFingerprint.length, 64);
+  assert.equal(record.outputFingerprint.length, 64);
+  assert.notEqual(record.inputFingerprint, payload.fingerprint);
+  assert.equal(JSON.stringify(record).includes('SECRET'), false);
+  assert.equal(record.metrics.fluxes, undefined);
+  assert.equal(record.digest, core.digestOf(record));
+});
+
+test('deduplicates CellForge records only when input and output fingerprints match', () => {
+  const first = core.recordCellForge(core.emptyStore(), cellforgePayload());
+  const same = core.recordCellForge(first.store, cellforgePayload({
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }));
+  assert.equal(same.duplicate, true);
+  assert.equal(same.store.records.length, 1);
+  const changed = core.recordCellForge(same.store, cellforgePayload({
+    result: cellforgeResult({ base: { status: 'optimal', objective: 2.5, fluxes: { EXPORT: 2.5 } } }),
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  }));
+  assert.equal(changed.duplicate, false);
+  assert.equal(changed.store.records.length, 2);
+});
+
+test('a CellForge memory failure does not throw from recordFinishedCellForge', () => {
+  const storage = {
+    getItem() { return null; },
+    setItem() { throw new Error('disk full'); },
+  };
+  const finished = core.recordFinishedCellForge(storage, cellforgePayload(), cellforgeResult());
+  assert.equal(finished.saved, false);
+  const model = cellforge.demo();
+  const solved = cellforge.solve(model, cellforge.config(model), []);
+  assert.equal(solved.status, 'optimal');
+});
+
+test('old result-memory stores still load after CellForge recording is added', () => {
+  const storage = memoryStorage();
+  const persisted = core.persistSimulation(storage, simPayload());
+  const loaded = core.load(storage);
+  assert.equal(loaded.corrupt, false);
+  assert.equal(loaded.store.schemaVersion, 1);
+  assert.equal(loaded.store.records[0].id, persisted.record.id);
+  const raw = JSON.parse(storage.getItem(core.STORAGE_KEY));
+  assert.deepEqual(Object.keys(raw).sort(), ['evidence', 'records', 'schema', 'schemaVersion']);
+});
+
+test('links a simulation to the unique stored CellForge run in the same project', () => {
+  const cf = core.recordCellForge(core.emptyStore(), cellforgePayload({ project: 'alpha' }));
+  const simRun = core.recordSimulation(cf.store, simPayload({
+    project: 'alpha',
+    cellforgeReference: { model: cf.record.model, fingerprint: cf.record.parameters.cellforgeFingerprint, objective: 'EXPORT' },
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }));
+  const provenance = core.provenance(simRun.store, simRun.record.id);
+  assert.equal(provenance.dependencies[0].match, 'unique');
+  assert.equal(provenance.dependencies[0].stored, true);
+  assert.equal(provenance.dependencies[0].record.id, cf.record.id);
+  const reverse = core.provenance(simRun.store, cf.record.id);
+  assert.equal(reverse.dependents.some((item) => item.id === simRun.record.id), true);
+  const history = core.resultHistory(simRun.store, simRun.record.id);
+  assert.equal(history.provenance.storedSources.length, 1);
+  assert.equal(history.provenance.external.length, 0);
+  assert.match(history.provenance.storedSources[0].label, /CellForge/);
+  assert.equal(history.provenance.storedSources[0].label.includes(cf.record.id), false);
+  assert.match(history.summary, /registro CellForge guardado/);
+  const reverseHistory = core.resultHistory(simRun.store, cf.record.id);
+  assert.equal(reverseHistory.provenance.dependents.shown[0].id, simRun.record.id);
+  const graph = core.graph(simRun.store);
+  assert.equal(graph.edges.some((edge) => edge.from === cf.record.id && edge.to === simRun.record.id), true);
+});
+
+test('keeps an unmatched CellForge reference external and does not claim eviction', () => {
+  const recorded = core.recordSimulation(core.emptyStore(), simPayload({
+    cellforgeReference: { model: 'e_coli_core', fingerprint: 'deadbeef', objective: 'biomass' },
+  }));
+  const history = core.resultHistory(recorded.store, recorded.record.id);
+  assert.equal(history.provenance.external[0].kind, 'cellforge-reference');
+  assert.equal(history.provenance.external[0].stored, false);
+  assert.equal(history.provenance.storedSources.length, 0);
+  assert.match(history.summary, /dependencia externa CellForge/);
+  assert.match(history.summary, /No está entre los registros guardados/);
+  assert.equal(history.summary.includes('expuls'), false);
+  assert.equal(history.summary.includes('evict'), false);
+});
+
+test('does not pick a CellForge record when more than one stored run shares the fingerprint', () => {
+  const first = core.recordCellForge(core.emptyStore(), cellforgePayload({
+    project: 'alpha',
+    fingerprint: 'abcd1234',
+  }));
+  const second = core.recordCellForge(first.store, cellforgePayload({
+    project: 'alpha',
+    fingerprint: 'abcd1234',
+    result: cellforgeResult({ base: { status: 'optimal', objective: 3.5, fluxes: { EXPORT: 3.5 } } }),
+    recordedAt: '2026-12-27T10:30:00.000Z',
+  }));
+  assert.equal(second.store.records.filter((row) => row.tool === 'cellforge').length, 2);
+  const simRun = core.recordSimulation(second.store, simPayload({
+    project: 'alpha',
+    cellforgeReference: { model: 'Bacteria · red ilustrativa', fingerprint: 'abcd1234', objective: 'EXPORT' },
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }));
+  const provenance = core.provenance(simRun.store, simRun.record.id);
+  assert.equal(provenance.dependencies[0].match, 'ambiguous');
+  assert.equal(provenance.dependencies[0].record, null);
+  const history = core.resultHistory(simRun.store, simRun.record.id);
+  assert.equal(history.provenance.ambiguous.length, 1);
+  assert.equal(history.provenance.storedSources.length, 0);
+  assert.match(history.summary, /ambigua/);
+  assert.equal(core.provenance(simRun.store, first.record.id).dependents.length, 0);
+  assert.equal(core.provenance(simRun.store, second.record.id).dependents.length, 0);
+});
+
+test('does not match a CellForge reference across projects', () => {
+  const cf = core.recordCellForge(core.emptyStore(), cellforgePayload({
+    project: 'beta',
+    fingerprint: 'ffff0001',
+  }));
+  const simRun = core.recordSimulation(cf.store, simPayload({
+    project: 'alpha',
+    cellforgeReference: { model: cf.record.model, fingerprint: 'ffff0001', objective: 'EXPORT' },
+  }));
+  const provenance = core.provenance(simRun.store, simRun.record.id);
+  assert.equal(provenance.dependencies[0].match, 'none');
+  assert.equal(provenance.dependencies[0].stored, false);
+  const history = core.resultHistory(simRun.store, simRun.record.id);
+  assert.equal(history.provenance.external.length, 1);
+  assert.equal(history.provenance.storedSources.length, 0);
+  assert.equal(core.provenance(simRun.store, cf.record.id).dependents.length, 0);
+});
+
+test('history grouping keeps CellForge separate from simulations and diagnostics', () => {
+  const cf = core.recordCellForge(core.emptyStore(), cellforgePayload({
+    project: 'alpha',
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  }));
+  const later = core.recordCellForge(cf.store, cellforgePayload({
+    project: 'alpha',
+    snapshotOverrides: { config: { pool: 0.2 } },
+    result: cellforgeResult({ base: { status: 'optimal', objective: 0.8, fluxes: { EXPORT: 0.8 } } }),
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }));
+  const simRun = core.recordSimulation(later.store, simPayload({
+    project: 'alpha',
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  }));
+  const diag = core.recordDiagnostics(simRun.store, {
+    project: 'alpha',
+    sourceText: 'circuit x {}',
+    fileName: 'x.bio',
+    markers: [],
+    recordedAt: '2026-12-27T13:00:00.000Z',
+  });
+  const history = core.resultHistory(diag.store, later.record.id);
+  assert.equal(history.runs.total, 2);
+  assert.equal(history.runs.shown.every((row) => row.tool === 'cellforge'), true);
+  assert.equal(history.record.tool, 'cellforge');
+  assert.match(history.summary, /CellForge/);
+  assert.equal(history.summary.includes('cellforge'), false);
+});
+
+test('missing diagnostics references are described without the internal id', () => {
+  const diag = core.recordDiagnostics(core.emptyStore(), {
+    project: 'p1',
+    sourceText: 'circuit x {}',
+    fileName: 'x.bio',
+    markers: [],
+    recordedAt: '2026-12-27T10:00:00.000Z',
+  });
+  const recorded = core.recordSimulation(diag.store, simPayload({
+    diagnosticsRecordId: diag.record.id,
+    diagnosticsFingerprint: diag.record.outputFingerprint,
+  }));
+  const stripped = {
+    ...recorded.store,
+    records: recorded.store.records.filter((row) => row.id !== diag.record.id),
+  };
+  const integrity = core.verifyRecord(stripped.records[0], stripped);
+  const missing = integrity.issues.find((item) => item.code === 'missing-reference');
+  assert.ok(missing);
+  assert.equal(missing.message.includes(diag.record.id), false);
+  assert.equal(missing.message.includes('rm_'), false);
+  assert.match(missing.message, /diagnósticos/);
+  const history = core.resultHistory(stripped, recorded.record.id);
+  assert.equal(history.summary.includes(diag.record.id), false);
+  assert.equal(history.integrity.issues.some((item) => String(item.message).includes('rm_')), false);
+});
+
+test('result memory dates use the Spanish locale', () => {
+  const workbench = fs.readFileSync(path.join(__dirname, '../src/panels/result-memory-workbench.js'), 'utf8');
+  const coreSource = fs.readFileSync(path.join(__dirname, '../src/panels/result-memory-core.js'), 'utf8');
+  assert.equal(workbench.includes("toLocaleString('es')"), true);
+  assert.equal(workbench.includes('toLocaleString()'), false);
+  assert.equal(coreSource.includes("toLocaleString('es')"), true);
+  assert.equal(coreSource.includes('toLocaleString()'), false);
+  const recorded = core.recordSimulation(core.emptyStore(), simPayload());
+  const history = core.resultHistory(recorded.store, recorded.record.id);
+  const formatted = new Date('2026-12-27T10:00:00.000Z').toLocaleString('es');
+  assert.equal(history.summary.includes(formatted) || history.summary.includes(formatted.split(',')[0]), true);
+});
+
+test('record-cap eviction counts evidence links removed with those records', () => {
+  const storage = memoryStorage();
+  let store = fillCap(core.emptyStore(), 500);
+  const ordered = store.records.slice().sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
+  const declared = core.declareEvidence(store, {
+    from: ordered[0].id,
+    to: ordered[1].id,
+    relation: 'supports',
+    declaredAt: '2026-12-27T12:30:00.000Z',
+  });
+  core.save(storage, declared.store);
+  const persisted = core.persistSimulation(storage, simPayload({
+    config: { ...sim.config(), seed: 9 },
+    recordedAt: '2026-12-27T18:00:00.000Z',
+  }));
+  assert.equal(persisted.saved, true);
+  assert.equal(persisted.dropped, 1);
+  assert.equal(persisted.evidenceDropped, 1);
+  assert.match(persisted.notice, /Se descartó 1 registro anterior para hacer sitio\./);
+  assert.match(persisted.notice, /Se descartó 1 enlace de evidencia anterior para hacer sitio\./);
+  assert.equal(core.load(storage).store.evidence.length, 0);
+
+  const failing = {
+    getItem: (key) => storage.getItem(key),
+    setItem(key, value) {
+      if (key === core.STORAGE_KEY) throw new Error('disk full');
+      storage.setItem(key, value);
+    },
+    removeItem: (key) => storage.removeItem(key),
+  };
+  const beforeNotice = core.readNotice(storage);
+  const failed = core.persistSimulation(failing, simPayload({
+    config: { ...sim.config(), seed: 10 },
+    recordedAt: '2026-12-27T19:00:00.000Z',
+  }));
+  assert.equal(failed.saved, false);
+  assert.equal(failed.evidenceDropped, 0);
+  assert.match(beforeNotice, /Se descartó 1 enlace de evidencia anterior para hacer sitio\./);
+  assert.equal((core.readNotice(storage).match(/enlace de evidencia/g) || []).length, 1);
+});
+
+test('CellForge workbench records finished runs and comparisons without changing its 12-run history', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/panels/cellforge-workbench.js'), 'utf8');
+  assert.equal(source.includes('recordCellForgeRun'), true);
+  assert.equal(source.includes('currentProject'), true);
+  assert.equal(source.includes("||'sin-proyecto'"), true);
+  assert.equal(source.includes('projectAtLaunch'), true);
+  assert.equal(source.includes('slice(0,12)'), true);
+  assert.equal(source.includes("kind==='landscape'"), true);
+  assert.equal(source.includes("kind==='calibrate'"), true);
+  const landscapeAt = source.indexOf("if(kind==='landscape')");
+  const calibrateAt = source.indexOf("kind==='calibrate'");
+  const recordCallAt = source.indexOf('recordFinishedMemory(state.comparison');
+  const singleRecordAt = source.indexOf('recordFinishedMemory([row]');
+  assert.equal(landscapeAt >= 0 && recordCallAt > landscapeAt, true);
+  assert.equal(calibrateAt >= 0 && singleRecordAt > calibrateAt, true);
+  assert.equal(source.includes('a memory failure must not break CellForge'), true);
 });
 
 test('history view hides the until control and other views keep it', () => {

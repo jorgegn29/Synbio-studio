@@ -64,6 +64,7 @@
   function toolLabel(tool) {
     if (tool === 'simulation-studio') return 'Simulation Studio';
     if (tool === 'diagnostics') return 'Diagnósticos';
+    if (tool === 'cellforge') return 'CellForge';
     return tool || 'herramienta';
   }
 
@@ -77,7 +78,7 @@
   function formatDate(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return String(value || '');
-    return date.toLocaleString();
+    return date.toLocaleString('es');
   }
 
   function formatDisplay(value) {
@@ -220,7 +221,7 @@
     );
     const graph = C.graph(store, { until: state.until });
     meshes = records.map((record) => {
-      const color = record.tool === 'diagnostics' ? 0xffbd79 : 0x71e3cd;
+      const color = record.tool === 'diagnostics' ? 0xffbd79 : record.tool === 'cellforge' ? 0x8ab4ff : 0x71e3cd;
       const mesh = new THREE.Mesh(
         new THREE.SphereGeometry(record.id === state.selected ? 0.48 : 0.36, 18, 18),
         new THREE.MeshStandardMaterial({ color, emissive: record.id === state.selected ? 0x224444 : 0x000000 }),
@@ -298,6 +299,23 @@
     return `<dl class="rm-kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
   }
 
+  function dependencyLine(dep) {
+    if (dep.kind === 'diagnostics-record') {
+      const label = dep.record ? `${toolLabel(dep.record.tool)} · ${formatDate(dep.record.recordedAt)}` : 'Diagnósticos';
+      return `${label} · ${dep.present ? 'presente' : 'referencia ausente'}`;
+    }
+    if (dep.kind === 'cellforge-reference') {
+      if (dep.match === 'unique' && dep.record) {
+        return `CellForge · ${dep.record.model} · ${formatDate(dep.record.recordedAt)} · fuente guardada`;
+      }
+      if (dep.match === 'ambiguous') {
+        return 'CellForge · coincidencia ambigua · no se elige un registro';
+      }
+      return `CellForge · dependencia externa · no está entre los registros guardados${dep.fingerprint ? ` · ${dep.fingerprint}` : ''}`;
+    }
+    return `${dep.label || dep.kind} · ${dep.present ? 'presente' : 'referencia ausente'}`;
+  }
+
   function detailView(store) {
     const record = (store.records || []).find((item) => item.id === state.selected);
     if (!record) {
@@ -324,8 +342,8 @@
       <p class="rm-muted">El SHA-256 detecta un cambio accidental o una referencia ausente. No es una firma y no identifica al autor.</p>
       ${integrity.ok ? '<p>Integridad: el digest coincide con el contenido.</p>' : `<p class="rm-error" role="alert">${esc(integrity.issues.map((item) => item.message).join(' '))}</p>`}
       <h3>Procedencia</h3>
-      ${prov.dependencies.length ? `<ul>${prov.dependencies.map((dep) => `<li>${esc(dep.kind)} · ${esc(dep.label || dep.ref)} · ${dep.present ? 'presente' : 'referencia ausente'}${dep.fingerprint ? ` · ${esc(dep.fingerprint)}` : ''}</li>`).join('')}</ul>` : '<p>Este registro no declara dependencias.</p>'}
-      ${prov.dependents.length ? `<p>Registros que dependen de este: ${esc(prov.dependents.map((item) => item.id).join(', '))}</p>` : ''}
+      ${prov.dependencies.length ? `<ul>${prov.dependencies.map((dep) => `<li>${esc(dependencyLine(dep))}</li>`).join('')}</ul>` : '<p>Este registro no declara dependencias.</p>'}
+      ${prov.dependents.length ? `<p>Registros que dependen de este: ${esc(prov.dependents.map((item) => `${toolLabel(item.tool)} · ${formatDate(item.recordedAt)}`).join('; '))}</p>` : ''}
       <h3>Parámetros</h3>
       ${kv(paramRows)}
       <h3>Métricas</h3>
@@ -357,6 +375,8 @@
     const diagnostics = history.provenance.diagnostics;
     const dependents = history.provenance.dependents;
     const external = history.provenance.external;
+    const storedSources = history.provenance.storedSources || [];
+    const ambiguous = history.provenance.ambiguous || [];
     const summaryLines = Array.isArray(history.summaryLines) ? history.summaryLines : [history.summary];
     const omittedLine = (count, singular, plural) => {
       if (!count) return '';
@@ -370,9 +390,11 @@
       ${history.warnings.map((warning) => `<p class="rm-error" role="alert">${esc(warning)}</p>`).join('')}
       <h3>Procedencia</h3>
       ${diagnostics.length ? `<ul>${diagnostics.map((dep) => `<li>${esc(dep.label || 'Diagnósticos')} · ${dep.present ? 'presente' : 'referencia ausente'}</li>`).join('')}</ul>` : '<p>Este registro no depende de un registro de diagnósticos guardado.</p>'}
+      ${storedSources.length ? `<ul>${storedSources.map((dep) => `<li>${esc(dep.label || 'CellForge')} · fuente guardada</li>`).join('')}</ul>` : ''}
       ${dependents.shown.length ? `<ul>${dependents.shown.map((item) => `<li>Simulación dependiente · ${esc(item.label)}</li>`).join('')}</ul>` : '<p>Ninguna simulación guardada depende de este registro.</p>'}
       ${omittedLine(dependents.omitted, 'simulación dependiente', 'simulaciones dependientes')}
-      ${external.length ? `<ul>${external.map((dep) => `<li>${esc(dep.label || 'CellForge')} · dependencia externa · no es un registro guardado${dep.fingerprintShort ? ` · ${esc(dep.fingerprintShort)}` : ''}</li>`).join('')}</ul>` : ''}
+      ${ambiguous.length ? `<ul>${ambiguous.map((dep) => `<li>${esc(dep.label || 'CellForge')} · coincidencia ambigua · no se elige un registro${dep.fingerprintShort ? ` · ${esc(dep.fingerprintShort)}` : ''}</li>`).join('')}</ul>` : ''}
+      ${external.length ? `<ul>${external.map((dep) => `<li>${esc(dep.label || 'CellForge')} · dependencia externa · no está entre los registros guardados${dep.fingerprintShort ? ` · ${esc(dep.fingerprintShort)}` : ''}</li>`).join('')}</ul>` : ''}
       <h3>Ejecuciones del mismo proyecto, herramienta y modelo</h3>
       <p class="rm-muted">${esc(`${history.runs.total} ${history.runs.total === 1 ? 'ejecución guardada' : 'ejecuciones guardadas'}${history.runs.omitted ? (history.runs.omitted === 1 ? ' · se omitió 1' : ` · se omitieron ${history.runs.omitted}`) : ''}`)}</p>
       <ol class="rm-history-runs">${history.runs.shown.map((item) => `<li${item.selected ? ' class="rm-history-selected"' : ''}>${esc(toolLabel(item.tool))} · ${esc(item.project)} · ${esc(item.model)}${item.fileName ? ` · ${esc(item.fileName)}` : ''} · ${esc(formatDate(item.recordedAt))}${item.selected ? ' · seleccionado' : ''}</li>`).join('')}</ol>
@@ -424,7 +446,7 @@
       ? `<section class="rm-card"><h3>Memoria corrupta</h3><p>${esc(recovery.message)}</p><div class="rm-actions"><button data-rm="download-corrupt-current">Descargar valor corrupto</button>${recovery.backup != null ? '<button data-rm="download-corrupt-backup">Descargar copia de seguridad</button>' : ''}<button data-rm="reset-memory">Reiniciar memoria</button></div></section>`
       : '';
     $('#rmMain').innerHTML = recoveryCard + (empty
-      ? `<section class="rm-card"><h2>Sin registros</h2><p>No hay ejecuciones guardadas. Ejecuta Simulation Studio o registra los diagnósticos del editor. Esta vista no muestra datos de ejemplo.</p></section>`
+      ? `<section class="rm-card"><h2>Sin registros</h2><p>No hay ejecuciones guardadas. Ejecuta Simulation Studio o CellForge, o registra los diagnósticos del editor. Esta vista no muestra datos de ejemplo.</p></section>`
       : `<div class="rm-actions">
           <button data-rm="view-graph" ${state.view === 'graph' ? 'disabled' : ''}>Grafo 3D</button>
           <button data-rm="view-list" ${state.view === 'list' ? 'disabled' : ''}>Lista accesible</button>
@@ -546,7 +568,7 @@
     panel.dataset.workspacePerspective = 'result-memory';
     panel.classList.add('rm-host');
     panel.style.display = 'flex';
-    panel.innerHTML = `<div class="rm-shell"><header class="rm-header"><div><small>SYNBIO STUDIO / MEMORIA LOCAL</small><h2>Memoria de resultados</h2></div><div class="rm-actions"><button class="rm-primary" data-rm="record-diagnostics">Registrar diagnósticos del editor</button><button data-rm="close" aria-label="Cerrar memoria de resultados">×</button></div></header><main class="rm-body"><section class="rm-hero"><small>PROCEDENCIA DE CÁLCULOS LOCALES</small><h1>De dónde sale un resultado, qué cambió y qué evidencia hay.</h1><p>Registro local de ejecuciones de Simulation Studio y de diagnósticos pedidos o tomados al terminar un cálculo cuando la simulación procede de ese circuito. No sustituye a Mapa Vivo, Results Hub, Lab Run Center ni Lab Notebook. El SHA-256 detecta cambios accidentales; no es una firma. No se guardan trayectorias completas. CellForge, Fold Studio y Systems Foundry no son fuentes de esta memoria; si Simulation Studio guarda una referencia CellForge, esa referencia aparece como dependencia.</p></section><div id="rmStatus" aria-live="polite"></div><div id="rmMain"></div></main></div>`;
+    panel.innerHTML = `<div class="rm-shell"><header class="rm-header"><div><small>SYNBIO STUDIO / MEMORIA LOCAL</small><h2>Memoria de resultados</h2></div><div class="rm-actions"><button class="rm-primary" data-rm="record-diagnostics">Registrar diagnósticos del editor</button><button data-rm="close" aria-label="Cerrar memoria de resultados">×</button></div></header><main class="rm-body"><section class="rm-hero"><small>PROCEDENCIA DE CÁLCULOS LOCALES</small><h1>De dónde sale un resultado, qué cambió y qué evidencia hay.</h1><p>Registro local de ejecuciones de Simulation Studio, de CellForge y de diagnósticos pedidos o tomados al terminar un cálculo cuando la simulación procede de ese circuito. No sustituye a Mapa Vivo, Results Hub, Lab Run Center ni Lab Notebook. El SHA-256 detecta cambios accidentales; no es una firma. No se guardan trayectorias completas ni vectores de flujo. Si Simulation Studio guarda una referencia CellForge y hay exactamente un registro CellForge del mismo proyecto con esa huella, la procedencia enlaza esa ejecución. Fold Studio y Systems Foundry no son fuentes de esta memoria.</p></section><div id="rmStatus" aria-live="polite"></div><div id="rmMain"></div></main></div>`;
     $('.rm-shell').addEventListener('click', action);
     $('.rm-shell').addEventListener('change', onChange);
     render();
@@ -578,11 +600,20 @@
     }
   }
 
+  function recordCellForgeRun(snapshot, result) {
+    try {
+      return C.recordFinishedCellForge(storage(), snapshot, result);
+    } catch (error) {
+      return { saved: false, error: error && error.message };
+    }
+  }
+
   global.ResultMemory = {
     open,
     hide,
     isOpen,
     recordSimulationRun,
+    recordCellForgeRun,
     currentProject,
   };
 })(window);
