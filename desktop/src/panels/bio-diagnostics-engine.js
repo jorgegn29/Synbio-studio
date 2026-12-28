@@ -257,7 +257,17 @@
       rule 47 (toehold switches) and not the folding of
       rna-structure-engine.js. Does not predict ON/OFF, does not
       calculate Kd, and does not fold.
-   53 Diagnostic coverage (W-COV / I-COV): an inventory of the sources
+   53 Genetic code expansion (E-GCE-* / W-GCE-* / I-GCE-*): local
+      coherence audit of a declared amber suppression or ncAA
+      incorporation design. Checks the reassigned codon, in-frame
+      sites, terminal stop, bacterial release-factor notes, known
+      pair-host orthogonality, duplicate ncAA assignments, quadruplet
+      frame, and eukaryotic NMD notes. Opens only on a
+      genetic_code_expansion, amber_suppression or ncaa_incorporation
+      block with real content. Short aliases gce and ncaa do not open
+      it. Does not generate sequences, does not design aaRS/tRNA
+      pairs, and does not predict incorporation efficiency.
+   54 Diagnostic coverage (W-COV / I-COV): an inventory of the sources
       above. EJECUTADA, SILENCIADA POR FALTA DE DECLARACIÓN, NO APLICABLE
       AL HUÉSPED, or SIN DATO EVALUABLE. The index is executed / applicable.
       W-COV is below 0.8, or when a silence still has high false-green
@@ -2127,8 +2137,55 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function geneticCodeExpansionCore() {
+    if (typeof require === 'function') {
+      try { return require('./genetic-code-expansion-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioGeneticCodeExpansion !== 'undefined') return SynBioGeneticCodeExpansion;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioGeneticCodeExpansion) return globalThis.SynBioGeneticCodeExpansion;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 53 — Coverage of the other sources. Reports what was not
+     RULE 53 — Genetic code expansion. Local declaration audit of an
+     amber-suppression or ncAA-incorporation block. Opens only on a
+     genetic_code_expansion, amber_suppression or ncaa_incorporation
+     block with real content. Short aliases gce and ncaa do not open
+     it. Does not generate sequences, does not design aaRS/tRNA pairs,
+     and does not predict incorporation efficiency.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagGeneticCodeExpansion(code) {
+    const core = geneticCodeExpansionCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented genetic_code_expansion block must stay silent.
+    if (!core || !core.hasDeclaredGeneticCodeExpansion(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-GCE: ${error.message}`,
+        source: 'GeneticCodeExpansion',
+        code: 'I-GCE',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'GeneticCodeExpansion',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 54 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -3413,7 +3470,10 @@ const BioDiagnostics = (function () {
     // Rule 52: riboswitch audit. Silent unless a riboswitch block is opened.
     markers.push(...diagRiboswitchAudit(code));
 
-    // Rule 53: coverage of the rules above. Does not change their markers.
+    // Rule 53: genetic code expansion. Silent unless a genetic_code_expansion, amber_suppression, or ncaa_incorporation block is opened.
+    markers.push(...diagGeneticCodeExpansion(code));
+
+    // Rule 54: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences

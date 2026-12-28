@@ -139,6 +139,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  pegrna pCov { spacer: "GGCCCAGACTGAGCACGTGA" pbs: "CGTGCTCAGTCTG" rtt: "ACGTACATCA" target: "GGCCCAGACTGAGCACGTGATGGACGTACGTA" edit: "TGT" }',
     '  cbe beCov { editor: BE4max spacer: "TTTATTCGTGGATTTATTTA" position: 7 cas: SpCas9 pam: NGG }',
     '  riboswitch rCov { type: "theophylline" mechanism: "translational_ON" kd: 0.1 dynamic_range: 20 }',
+    '  genetic_code_expansion gceCov { cds: "ATGAAATAGGCCTAA" reassigned_codon: TAG ncaa: pAzF orthogonal_pair: "Mj-TyrRS/tRNA" host: E_coli rf1_deleted: true }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -516,6 +517,33 @@ test('riboswitch audit coverage matches the engine for a declared block and stay
   });
 });
 
+test('genetic code expansion coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'genetic_code_expansion { cds: "ATGAAATAGGCCTAA" reassigned_codon: TAG ncaa: pAzF orthogonal_pair: "Mj-TyrRS/tRNA" host: E_coli rf1_deleted: true }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const alias = 'gce { cds: "ATGAAATAGGCCTAA" reassigned_codon: TAG }\n';
+  const commented = '// genetic_code_expansion { cds: "ATGAAATAGGCCTAA" reassigned_codon: TAG }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-GCE'), true);
+  assert.equal(row(core.evaluate(block), 'GeneticCodeExpansion').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'GeneticCodeExpansion').rule, 53);
+
+  [silent, alias, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'GeneticCodeExpansion'), [], text);
+    assert.equal(row(core.evaluate(text), 'GeneticCodeExpansion').status, core.MISSING, text);
+  });
+});
+
+test('a genetic-code-expansion catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
+  const emptyRef = 'sequence empty_ref = "   "\ngenetic_code_expansion { cds: empty_ref }\n';
+  const sepRef = 'sequence sep_ref = " + , | "\ngenetic_code_expansion { cds: sep_ref }\n';
+  [emptyRef, sepRef].forEach((text) => {
+    const item = row(core.evaluate(text), 'GeneticCodeExpansion');
+    assert.notEqual(item.status, core.EXECUTED, text);
+    assert.equal(item.status, core.MISSING, text);
+  });
+});
+
 test('a riboswitch catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
   const emptyRef = 'sequence empty_ref = "   "\nriboswitch { aptamer: empty_ref }\n';
   const sepRef = 'sequence sep_ref = " + , | "\nriboswitch { sequence: sep_ref }\n';
@@ -737,6 +765,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  pegrna pCov { spacer: "GGCCCAGACTGAGCACGTGA" pbs: "CGTGCTCAGTCTG" rtt: "ACGTACATCA" target: "GGCCCAGACTGAGCACGTGATGGACGTACGTA" edit: "TGT" }',
     '  cbe beCov { editor: BE4max spacer: "TTTATTCGTGGATTTATTTA" position: 7 cas: SpCas9 pam: NGG }',
     '  riboswitch rCov { type: "theophylline" mechanism: "translational_ON" kd: 0.1 dynamic_range: 20 }',
+    '  genetic_code_expansion gceCov { cds: "ATGAAATAGGCCTAA" reassigned_codon: TAG ncaa: pAzF orthogonal_pair: "Mj-TyrRS/tRNA" host: E_coli rf1_deleted: true }',
     '  synbio.lock',
     '}',
   ].join('\n');

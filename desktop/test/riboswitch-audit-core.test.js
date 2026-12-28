@@ -593,7 +593,7 @@ test('coverage stays aligned with the engine and the source file declares the li
   const row = quiet.inventory.find((item) => item.source === 'RiboswitchAudit');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 52);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 46 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 47 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'RiboswitchAudit'), false);
 
   const samples = [
