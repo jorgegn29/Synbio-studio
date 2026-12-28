@@ -1,12 +1,12 @@
 /* Local memory of computational runs.
-   Records Simulation Studio results and diagnostics snapshots: tool, project,
-   input fingerprint, parameters, seed, summary metrics, output fingerprint,
-   associated diagnostics, and real dependencies. Each record carries a SHA-256
-   digest of its canonical payload. That digest detects accidental alteration
-   and missing references. It is not a signature and it does not prove who
-   produced the record. Full trajectories are not stored. Canonicalization and
-   SHA-256 come from repro-lockfile-core.js. This module does not change the
-   synbio.lock format. */
+   Records Simulation Studio results, CellForge metabolic runs and diagnostics
+   snapshots: tool, project, input fingerprint, parameters, seed, summary
+   metrics, output fingerprint, associated diagnostics, and real dependencies.
+   Each record carries a SHA-256 digest of its canonical payload. That digest
+   detects accidental alteration and missing references. It is not a signature
+   and it does not prove who produced the record. Full trajectories and flux
+   vectors are not stored. Canonicalization and SHA-256 come from
+   repro-lockfile-core.js. This module does not change the synbio.lock format. */
 (function (root, factory) {
   const lock = typeof module === 'object' && module.exports
     ? require('./repro-lockfile-core.js')
@@ -34,6 +34,7 @@
   const TRAJECTORY_KEYS = {
     base: true, band: true, variants: true, series: true, trajectory: true,
     trajectories: true, points: true, residuals: true, ensemble: true,
+    fluxes: true, fva: true, frontier: true, contrast: true, enzymeUsage: true,
   };
 
   function lockApi() {
@@ -212,7 +213,9 @@
       if (valid) trimmed.digest = digestOf(trimmed);
       return trimmed;
     });
+    const beforeEvidence = (next.evidence || []).length;
     next.evidence = next.evidence.filter((link) => !evicted.has(link.from) && !evicted.has(link.to));
+    next.prunedEvidence = beforeEvidence - next.evidence.length;
     return next;
   }
 
@@ -241,6 +244,7 @@
       next.records = ordered.filter((record) => !evicted.has(record.id));
       next.dropped = evicted.size;
       pruneEvicted(next, evicted);
+      next.evidenceDropped = (next.evidenceDropped || 0) + (next.prunedEvidence || 0);
     }
     if (next.evidence.length > EVIDENCE_CAP) {
       const dropCount = next.evidence.length - EVIDENCE_CAP;
@@ -251,7 +255,7 @@
       }
       const drop = new Set(unprotected.slice(0, dropCount).map((link) => link.id));
       next.evidence = next.evidence.filter((link) => !drop.has(link.id));
-      next.evidenceDropped = drop.size;
+      next.evidenceDropped = (next.evidenceDropped || 0) + drop.size;
     }
     return next;
   }
@@ -355,6 +359,105 @@
     };
   }
 
+  function cellforgeFingerprintOf(record) {
+    return text(record && record.parameters && record.parameters.cellforgeFingerprint);
+  }
+
+  function cellforgeConfigOf(config) {
+    const source = config && typeof config === 'object' ? config : {};
+    return plain({
+      objective: source.objective,
+      pool: source.pool,
+      proteinCost: source.proteinCost,
+      atpDemand: source.atpDemand,
+      capacityScale: source.capacityScale,
+      activities: source.activities,
+      bounds: source.bounds,
+      genesOff: source.genesOff,
+      uncertainty: source.uncertainty,
+    }) || {};
+  }
+
+  function cellforgeUnit(snapshot, objective) {
+    const model = snapshot && snapshot.model;
+    const id = text(objective);
+    if (model && model.reactionUnits && model.reactionUnits[id]) return text(model.reactionUnits[id]);
+    return 'mmol/gDW/h';
+  }
+
+  function cellforgeInput(input) {
+    const source = input || {};
+    const snapshot = source.snapshot && typeof source.snapshot === 'object' ? source.snapshot : source;
+    const model = snapshot.model && typeof snapshot.model === 'object' ? snapshot.model : {};
+    const config = snapshot.config && typeof snapshot.config === 'object' ? snapshot.config : {};
+    const result = source.result && typeof source.result === 'object' ? source.result : {};
+    const base = result.base && typeof result.base === 'object' ? result.base : {};
+    const modelId = text(model.id || source.modelId);
+    const modelName = text(model.name || source.model || modelId) || 'CellForge';
+    const objective = text(config.objective || source.objective);
+    const cellforgeFingerprint = text(source.fingerprint || source.cellforgeFingerprint);
+    const solveConfig = cellforgeConfigOf(config);
+    const data = Array.isArray(snapshot.data) ? snapshot.data : [];
+    const parameters = {
+      modelId,
+      modelName,
+      objective,
+      config: solveConfig,
+      cellforgeFingerprint,
+      observationCount: data.length,
+    };
+    const status = text(base.status || result.status);
+    const metrics = plain({
+      status,
+      objective: finiteOrNull(base.objective),
+      unit: text(source.unit) || cellforgeUnit(snapshot, objective),
+      reactions: Array.isArray(model.reactions) ? model.reactions.length : finiteOrNull(source.reactions),
+      metabolites: Array.isArray(model.metabolites) ? model.metabolites.length : finiteOrNull(source.metabolites),
+      enzymes: Array.isArray(model.enzymes) ? model.enzymes.length : finiteOrNull(source.enzymes),
+      observations: data.length,
+      bandFeasible: result.band && Number.isFinite(Number(result.band.feasible)) ? Number(result.band.feasible) : undefined,
+      bandTotal: result.band && Number.isFinite(Number(result.band.total)) ? Number(result.band.total) : undefined,
+    }) || {};
+    const fluxes = base.fluxes && typeof base.fluxes === 'object' ? base.fluxes : null;
+    return {
+      tool: 'cellforge',
+      project: source.project,
+      model: modelName,
+      parameters,
+      seed: config.seed != null ? config.seed : source.seed,
+      metrics,
+      recordedAt: source.recordedAt,
+      inputFingerprint: fingerprint({
+        tool: 'cellforge',
+        model,
+        config,
+        data,
+      }),
+      outputFingerprint: fingerprint({ metrics, fluxes }),
+    };
+  }
+
+  function storedCellforgeFingerprint(store, input) {
+    const source = input || {};
+    const built = cellforgeInput(source);
+    const project = text(source.project) || 'sin-proyecto';
+    const match = (store && Array.isArray(store.records) ? store.records : []).find((record) => (
+      record
+      && record.tool === 'cellforge'
+      && text(record.project) === project
+      && record.inputFingerprint === built.inputFingerprint
+      && record.outputFingerprint === built.outputFingerprint
+    ));
+    if (match) return cellforgeFingerprintOf(match) || built.parameters.cellforgeFingerprint;
+    return built.parameters.cellforgeFingerprint;
+  }
+
+  function parametersForDiff(record) {
+    const params = { ...((record && record.parameters) || {}) };
+    if (record && record.tool === 'cellforge') delete params.cellforgeFingerprint;
+    return params;
+  }
+
   function diagnosticsInput(input) {
     const source = input || {};
     const sourceText = String(source.sourceText ?? source.source ?? '');
@@ -392,6 +495,69 @@
     return recordRun(store, diagnosticsInput(input));
   }
 
+  function recordCellForge(store, input) {
+    return recordRun(store, cellforgeInput(input));
+  }
+
+  function cellforgeMatches(store, fingerprint, project) {
+    const wanted = text(fingerprint);
+    const wantedProject = text(project);
+    if (!wanted) return [];
+    return (store && Array.isArray(store.records) ? store.records : []).filter((record) => (
+      record
+      && record.tool === 'cellforge'
+      && text(record.project) === wantedProject
+      && cellforgeFingerprintOf(record) === wanted
+    ));
+  }
+
+  function resolveCellforgeReference(store, dep, project) {
+    const fingerprint = text(dep && (dep.fingerprint || dep.ref));
+    const sameProject = cellforgeMatches(store, fingerprint, project);
+    if (sameProject.length === 1) {
+      return {
+        match: 'unique',
+        stored: true,
+        present: true,
+        external: false,
+        ambiguous: false,
+        record: sameProject[0],
+      };
+    }
+    if (sameProject.length > 1) {
+      return {
+        match: 'ambiguous',
+        stored: false,
+        present: true,
+        external: true,
+        ambiguous: true,
+        record: null,
+      };
+    }
+    return {
+      match: 'none',
+      stored: false,
+      present: true,
+      external: true,
+      ambiguous: false,
+      record: null,
+    };
+  }
+
+  function uniqueCellforgeDependents(store, record) {
+    if (!record || record.tool !== 'cellforge') return [];
+    const fingerprint = cellforgeFingerprintOf(record);
+    if (!fingerprint) return [];
+    return (store.records || []).filter((item) => {
+      if (!item || item.id === record.id) return false;
+      return (item.dependencies || []).some((dep) => {
+        if (dep.kind !== 'cellforge-reference') return false;
+        const resolved = resolveCellforgeReference(store, dep, item.project);
+        return resolved.match === 'unique' && resolved.record && resolved.record.id === record.id;
+      });
+    });
+  }
+
   function byId(store, id) {
     const list = store && Array.isArray(store.records) ? store.records : [];
     return list.find((record) => record.id === id) || null;
@@ -414,7 +580,7 @@
       if (dep.kind === 'diagnostics-record' && dep.ref && store && !byId(store, dep.ref)) {
         issues.push({
           code: 'missing-reference',
-          message: `Falta el registro de diagnósticos ${dep.ref}.`,
+          message: 'Falta el registro de diagnósticos referenciado.',
           ref: dep.ref,
         });
       }
@@ -455,13 +621,25 @@
     const dependencies = (record.dependencies || []).map((dep) => {
       if (dep.kind === 'diagnostics-record') {
         const target = byId(store, dep.ref);
-        return { ...dep, present: !!target, record: target };
+        return { ...dep, present: !!target, record: target, stored: !!target, match: target ? 'unique' : 'none' };
+      }
+      if (dep.kind === 'cellforge-reference') {
+        const resolved = resolveCellforgeReference(store, dep, record.project);
+        return {
+          ...dep,
+          present: resolved.present,
+          record: resolved.record,
+          stored: resolved.stored,
+          external: resolved.external,
+          ambiguous: resolved.ambiguous,
+          match: resolved.match,
+        };
       }
       return { ...dep, present: true, record: null };
     });
     const dependents = (store.records || []).filter((item) => (
       (item.dependencies || []).some((dep) => dep.kind === 'diagnostics-record' && dep.ref === record.id)
-    ));
+    )).concat(uniqueCellforgeDependents(store, record));
     return {
       record,
       missing: false,
@@ -525,7 +703,17 @@
     if (left.outputFingerprint !== right.outputFingerprint) {
       lines.push({ field: 'outputFingerprint', before: left.outputFingerprint, after: right.outputFingerprint, text: 'La huella de salida cambió.' });
     }
-    diffValues(left.parameters, right.parameters, 'parámetro', lines);
+    const parameterStart = lines.length;
+    diffValues(parametersForDiff(left), parametersForDiff(right), 'parámetro', lines);
+    const parameterChanged = lines.length > parameterStart || left.seed !== right.seed || left.model !== right.model;
+    if (left.inputFingerprint !== right.inputFingerprint && !parameterChanged) {
+      lines.push({
+        field: 'unexplained-input',
+        before: left.inputFingerprint,
+        after: right.inputFingerprint,
+        text: 'El contenido del modelo o las observaciones cambiaron.',
+      });
+    }
     diffValues(left.metrics, right.metrics, 'métrica', lines);
     return {
       ok: true,
@@ -567,7 +755,7 @@
         });
       } else if (record.inputFingerprint !== other.inputFingerprint) {
         const changed = [];
-        diffValues(other.parameters, record.parameters, 'parámetro', changed);
+        diffValues(parametersForDiff(other), parametersForDiff(record), 'parámetro', changed);
         if (other.seed !== record.seed) {
           changed.push({ field: 'seed', text: `semilla: ${formatValue(other.seed)} → ${formatValue(record.seed)}` });
         }
@@ -579,6 +767,15 @@
             to: record.id,
             basis: 'changed-parameter',
             text: `Parámetro cambiado en el mismo modelo: ${changed.map((line) => line.text).join('; ')}`,
+          });
+        } else if (record.tool === 'cellforge' || other.tool === 'cellforge') {
+          rows.push({
+            kind: 'deterministic',
+            relation: 'contextualizes',
+            from: other.id,
+            to: record.id,
+            basis: 'changed-parameter',
+            text: 'El contenido del modelo o las observaciones cambiaron.',
           });
         }
       }
@@ -656,6 +853,12 @@
         if (dep.kind === 'diagnostics-record' && ids.has(dep.ref)) {
           edges.push({ from: dep.ref, to: record.id, kind: 'dependency' });
         }
+        if (dep.kind === 'cellforge-reference') {
+          const resolved = resolveCellforgeReference({ records }, dep, record.project);
+          if (resolved.match === 'unique' && resolved.record && ids.has(resolved.record.id)) {
+            edges.push({ from: resolved.record.id, to: record.id, kind: 'dependency' });
+          }
+        }
       }
     }
     for (const link of store.evidence || []) {
@@ -728,13 +931,14 @@
   function historyToolLabel(tool) {
     if (tool === 'simulation-studio') return 'Simulation Studio';
     if (tool === 'diagnostics') return 'Diagnósticos';
+    if (tool === 'cellforge') return 'CellForge';
     return tool || 'herramienta';
   }
 
   function formatHistoryDate(value) {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return String(value || '');
-    return date.toLocaleString();
+    return date.toLocaleString('es');
   }
 
   function shortenFingerprint(value) {
@@ -794,19 +998,31 @@
     const diagnostics = history.provenance.diagnostics;
     const dependents = history.provenance.dependents;
     const external = history.provenance.external;
-    if (!diagnostics.length && !dependents.total && !external.length) {
-      lines.push('Procedencia: este registro no declara diagnósticos guardados ni una dependencia externa.');
+    const storedSources = history.provenance.storedSources || [];
+    const ambiguous = history.provenance.ambiguous || [];
+    if (!diagnostics.length && !dependents.total && !external.length && !storedSources.length && !ambiguous.length) {
+      if (record.tool === 'cellforge') {
+        lines.push('Procedencia: esta ejecución CellForge no declara una fuente guardada.');
+      } else {
+        lines.push('Procedencia: este registro no declara diagnósticos guardados ni una dependencia externa.');
+      }
     } else {
       if (diagnostics.length) {
         lines.push(`Procedencia: depende de ${diagnostics.length} ${diagnostics.length === 1 ? 'registro' : 'registros'} de diagnósticos.`);
+      }
+      if (storedSources.length) {
+        lines.push(`Procedencia: depende de ${storedSources.length} ${storedSources.length === 1 ? 'registro CellForge guardado' : 'registros CellForge guardados'}.`);
       }
       if (dependents.total) {
         lines.push(`Procedencia: ${dependents.total} ${dependents.total === 1 ? 'simulación guardada depende' : 'simulaciones guardadas dependen'} de este registro.`);
         const omittedDependents = omittedText(dependents.omitted, 'simulación dependiente', 'simulaciones dependientes');
         if (omittedDependents) lines.push(omittedDependents);
       }
+      if (ambiguous.length) {
+        lines.push('Procedencia: la coincidencia con un registro CellForge es ambigua. No se elige uno.');
+      }
       if (external.length) {
-        lines.push('Procedencia: hay una dependencia externa CellForge. No es un registro guardado.');
+        lines.push('Procedencia: hay una dependencia externa CellForge. No está entre los registros guardados.');
       }
     }
     const runCount = history.runs.total;
@@ -864,6 +1080,8 @@
           diagnostics: [],
           dependents: { total: 0, shown: [], omitted: 0 },
           external: [],
+          storedSources: [],
+          ambiguous: [],
         },
         runs: { total: 0, shown: [], omitted: 0, steps: [] },
         evidence: {
@@ -898,8 +1116,38 @@
         stored: true,
       }))
       .sort((a, b) => compareStable(a.recordedAt, a.ref, b.recordedAt, b.ref));
+    const storedSources = (provenanceInfo.dependencies || [])
+      .filter((dep) => dep.kind === 'cellforge-reference' && dep.match === 'unique' && dep.record)
+      .map((dep) => ({
+        kind: dep.kind,
+        ref: dep.record.id,
+        label: historyRecordLabel(dep.record),
+        fingerprint: dep.fingerprint,
+        fingerprintShort: shortenFingerprint(dep.fingerprint),
+        present: true,
+        stored: true,
+        external: false,
+        recordedAt: dep.record.recordedAt,
+        tool: dep.record.tool,
+        model: dep.record.model,
+      }))
+      .sort((a, b) => compareStable(a.recordedAt, a.ref, b.recordedAt, b.ref));
+    const ambiguous = (provenanceInfo.dependencies || [])
+      .filter((dep) => dep.kind === 'cellforge-reference' && dep.match === 'ambiguous')
+      .map((dep) => ({
+        kind: dep.kind,
+        ref: dep.ref,
+        label: 'CellForge',
+        fingerprint: dep.fingerprint,
+        fingerprintShort: shortenFingerprint(dep.fingerprint),
+        present: true,
+        stored: false,
+        external: true,
+        ambiguous: true,
+        recordedAt: '',
+      }));
     const external = (provenanceInfo.dependencies || [])
-      .filter((dep) => dep.kind !== 'diagnostics-record')
+      .filter((dep) => dep.kind !== 'diagnostics-record' && !(dep.kind === 'cellforge-reference' && (dep.match === 'unique' || dep.match === 'ambiguous')))
       .map((dep) => ({
         kind: dep.kind,
         ref: dep.ref,
@@ -910,6 +1158,7 @@
         external: true,
         stored: false,
         recordedAt: '',
+        missingStored: dep.kind === 'cellforge-reference',
       }));
     const dependentsAll = (provenanceInfo.dependents || [])
       .slice()
@@ -1008,7 +1257,7 @@
       readOnly: true,
       record: copyRecord(record),
       warnings: historyWarnings(record),
-      provenance: { diagnostics, dependents, external },
+      provenance: { diagnostics, dependents, external, storedSources, ambiguous },
       runs: {
         total: grouped.length,
         shown: runWindow.shown.map((item) => ({
@@ -1276,7 +1525,7 @@
       return { ok: false, error: 'No se pudo guardar: el elemento protegido no cabe en el límite de la memoria.', dropped: 0, evidenceDropped: 0 };
     }
     let dropped = next.dropped || 0;
-    const evidenceDropped = next.evidenceDropped || 0;
+    let evidenceDropped = next.evidenceDropped || 0;
     const attempt = (payload) => {
       storage.setItem(STORAGE_KEY, JSON.stringify(persistableStore(payload)));
     };
@@ -1305,6 +1554,7 @@
         next.records = next.records.filter((record) => record.id !== evictedId);
         dropped += 1;
         next = pruneEvicted(next, [evictedId]);
+        evidenceDropped += next.prunedEvidence || 0;
         if (!next.records.length) {
           return {
             ok: false,
@@ -1465,6 +1715,12 @@
     ));
   }
 
+  function persistCellForge(storage, input) {
+    return persistRecord(storage, (store) => recordCellForge(store, input), (store, result) => (
+      result.record && byId(store, result.record.id)
+    ));
+  }
+
   function persistEvidence(storage, input) {
     return persistRecord(storage, (store) => declareEvidence(store, input), (store, result) => (
       result.link && (store.evidence || []).find((link) => link.id === result.link.id)
@@ -1559,6 +1815,22 @@
     }
   }
 
+  function recordFinishedCellForge(storage, snapshot, result) {
+    const snap = snapshot || {};
+    try {
+      return persistCellForge(storage, {
+        project: snap.project,
+        snapshot: snap.snapshot || snap,
+        fingerprint: snap.fingerprint || snap.cellforgeFingerprint,
+        result: result || {},
+        recordedAt: snap.recordedAt,
+        unit: snap.unit,
+      });
+    } catch (error) {
+      return { saved: false, error: error && error.message, record: null, duplicate: false };
+    }
+  }
+
   function recordFinishedSimulation(storage, snapshot, result, hooks) {
     const snap = snapshot || {};
     const output = result || {};
@@ -1640,8 +1912,12 @@
     recordRun,
     recordSimulation,
     recordDiagnostics,
+    recordCellForge,
     simulationInput,
     diagnosticsInput,
+    cellforgeInput,
+    storedCellforgeFingerprint,
+    resolveCellforgeReference,
     declareEvidence,
     provenance,
     diffRuns,
@@ -1655,8 +1931,10 @@
     save,
     persistSimulation,
     persistDiagnostics,
+    persistCellForge,
     persistEvidence,
     recordFinishedSimulation,
+    recordFinishedCellForge,
     derivesFromEditor,
     summarizeMarker,
     plain,
