@@ -42,7 +42,8 @@ test('a declared amber suppression design reports I-GCE', () => {
   assert.equal(codes(CLEAN).includes('I-GCE'), true, messages(CLEAN));
   assert.equal(codes(CLEAN).some((code) => code.indexOf('E-GCE') === 0 || code.indexOf('W-GCE') === 0), false, messages(CLEAN));
   assert.match(messages(CLEAN), /Wang/);
-  assert.match(messages(CLEAN), /Sin red/);
+  assert.match(messages(CLEAN), /sin red/);
+  assert.equal(messages(CLEAN).includes('Sin red'), false);
   assert.match(messages(CLEAN), /no genera secuencias/);
   assert.match(messages(CLEAN), /no diseña pares/);
   assert.match(messages(CLEAN), /laboratorio húmedo/);
@@ -451,4 +452,81 @@ test('coverage stays aligned with the engine and other stop rules do not change 
 
   const mrna = 'mrna m { sequence: "GGGAAAUGGCUAAAUAGUAA" promoter: T7 }\n';
   assert.equal(diag.runDiagnostics(mrna).some((item) => item.source === 'GeneticCodeExpansion'), false);
+});
+
+test('E-GCE-STOP fires only when the last in-frame codon is a matching stop, or terminal_stop matches', () => {
+  const senseEnd = 'genetic_code_expansion x { cds: "ATGAAAGCCTAGGGG" reassigned_codon: GGG host: E_coli }';
+  assert.equal(codes(senseEnd).includes('E-GCE-STOP'), false, messages(senseEnd));
+  assert.equal(codes(senseEnd).includes('W-GCE-TERM'), true, messages(senseEnd));
+  assert.equal(codes(senseEnd).includes('W-GCE-SITE'), false, messages(senseEnd));
+
+  const quadEnd = 'genetic_code_expansion x { cds: "ATGAAAGCCTAAAGGA" reassigned_codon: AGGA quadruplet_sites: 13 host: E_coli }';
+  assert.equal(codes(quadEnd).includes('E-GCE-STOP'), false, messages(quadEnd));
+  assert.equal(codes(quadEnd).includes('W-GCE-TERM'), true, messages(quadEnd));
+
+  const realStop = 'genetic_code_expansion x { cds: "ATGAAATAGGCCTAG" reassigned_codon: TAG host: E_coli rf1_deleted: true }';
+  assert.equal(codes(realStop).includes('E-GCE-STOP'), true, messages(realStop));
+
+  const declared = CLEAN.replace('}', '  terminal_stop: UAG\n}');
+  assert.equal(codes(declared).includes('E-GCE-STOP'), true, messages(declared));
+});
+
+test('E-GCE-HOST for E.coli-TyrRS is limited to E. coli; other bacteria get a note, not that error', () => {
+  const subtilis = 'genetic_code_expansion x { cds: "ATGAAATAGGCCTAA" reassigned_codon: TAG rf1_deleted: true orthogonal_pair: "E.coli-TyrRS/tRNA" host: "Bacillus subtilis" }';
+  assert.equal(codes(subtilis).includes('E-GCE-HOST'), false, messages(subtilis));
+  assert.equal(codes(subtilis).some((code) => code === 'W-GCE-HOST' || code === 'I-GCE-HOST' || code === 'I-GCE-PAIR'), true, messages(subtilis));
+  assert.match(messages(subtilis), /E\. coli|otra bacteria|no se evalúa|no se documenta/);
+
+  const ecoli = CLEAN.replace('Mj-TyrRS/tRNA', 'E.coli-TyrRS/tRNA');
+  assert.equal(codes(ecoli).includes('E-GCE-HOST'), true, messages(ecoli));
+
+  ['Mj-TyrRS/tRNA', 'PylRS/tRNA-Pyl'].forEach((pair) => {
+    const text = 'genetic_code_expansion x { cds: "ATGAAATAGGCCTAA" reassigned_codon: TAG rf1_deleted: true orthogonal_pair: "' + pair + '" host: "Bacillus subtilis" }';
+    assert.equal(codes(text).includes('E-GCE-HOST'), false, pair + ' ' + messages(text));
+    assert.equal(codes(text).includes('I-GCE'), false, pair + ' ' + messages(text));
+    assert.equal(codes(text).some((code) => code === 'W-GCE-HOST' || code === 'I-GCE-HOST' || code === 'I-GCE-PAIR'), true, pair + ' ' + messages(text));
+  });
+});
+
+test('a contradictory pair, case-folded ncaa names, missing catalog refs, scerevisiae, and duplicate quadruplet errors', () => {
+  const mixed = 'genetic_code_expansion x { cds: "ATGAAATAGGCCTAA" reassigned_codon: TAG rf1_deleted: true orthogonal_pair: "Mj PylRS" host: E_coli }';
+  assert.equal(codes(mixed).includes('W-GCE-PAIR'), true, messages(mixed));
+  assert.equal(codes(mixed).includes('I-GCE'), false, messages(mixed));
+
+  const sameNcaa = 'genetic_code_expansion x { cds: "ATGAAATAGGCCTAA" assignments: "TAG:pAzF, TAG:pazf" host: E_coli rf1_deleted: true }';
+  assert.equal(codes(sameNcaa).includes('E-GCE-NCAA'), false, messages(sameNcaa));
+
+  const missing = 'genetic_code_expansion x { cds: missing reassigned_codon: TAG host: E_coli }';
+  assert.equal(codes(missing).includes('E-GCE-CHARS'), false, messages(missing));
+  assert.match(messages(missing), /no existe/);
+
+  const yeast = 'genetic_code_expansion x { cds: "ATGAAATAGGCCTAA" reassigned_codon: TAG orthogonal_pair: "E.coli-TyrRS/tRNA" host: scerevisiae }';
+  assert.equal(codes(yeast).includes('I-GCE-PAIR'), false, messages(yeast));
+  assert.equal(codes(yeast).includes('E-GCE-HOST'), false, messages(yeast));
+  assert.equal(codes(yeast).includes('I-GCE-ERF'), true, messages(yeast));
+
+  const dup = 'genetic_code_expansion quad { cds: "ATGAGGATAA" quadruplet_codon: AGG quadruplet_sites: 4 host: E_coli }';
+  assert.equal(codes(dup).filter((code) => code === 'E-GCE-QUAD').length, 1, messages(dup));
+});
+
+test('documentation includes a syntax example that the audit accepts as written', () => {
+  const readme = fs.readFileSync(path.join(__dirname, '../../README.md'), 'utf8');
+  const changelog = fs.readFileSync(path.join(__dirname, '../../CHANGELOG.md'), 'utf8');
+  const desktop = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
+  const example = [
+    'genetic_code_expansion amber {',
+    '  cds: "ATGAAATAGGCCTAA"',
+    '  reassigned_codon: TAG',
+    '  ncaa: pAzF',
+    '  orthogonal_pair: "Mj-TyrRS/tRNA"',
+    '  host: E_coli',
+    '  rf1_deleted: true',
+    '}',
+  ].join('\n');
+  [readme, changelog, desktop].forEach((doc) => {
+    assert.equal(doc.includes('cds: "ATGAAATAGGCCTAA"'), true);
+    assert.equal(doc.includes('orthogonal_pair: "Mj-TyrRS/tRNA"'), true);
+  });
+  assert.equal(codes(example).includes('I-GCE'), true, messages(example));
+  assert.equal(codes(example).some((code) => code.indexOf('E-GCE') === 0 || code.indexOf('W-GCE') === 0), false, messages(example));
 });

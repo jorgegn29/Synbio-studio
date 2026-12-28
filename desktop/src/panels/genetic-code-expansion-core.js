@@ -49,8 +49,10 @@
      recodificado que haya liberado ese codón.
    - W-GCE-SITE: 0 sitios en marco del codón reasignado,
      sin contar el stop terminal.
-   - E-GCE-STOP: el stop terminal (último codón en marco o
-     `terminal_stop`) coincide con el codón reasignado.
+   - E-GCE-STOP: el último codón en marco es realmente un
+     stop igual al reasignado, o el `terminal_stop` declarado
+     coincide con él. Si el último codón no es stop, cuenta
+     como sitio interno y no dispara este error.
      Traspaso y extensión C-terminal. Se sugiere otro stop.
    - W-GCE-TERM: el CDS no termina en stop y no se declara
      `terminal_stop`.
@@ -66,9 +68,16 @@
      E. coli y no es ortogonal en eucariotas; E.coli-TyrRS/tRNA
      se usa en eucariotas y no es ortogonal en E. coli;
      PylRS/tRNA^Pyl de Methanosarcina se usa en E. coli y en
-     eucariotas.
+     eucariotas. El error de E.coli-TyrRS se limita a E. coli.
+     En otra bacteria, un par conocido no se da por válido
+     sin matiz: W-GCE-HOST.
    - I-GCE-PAIR: par o huésped desconocido; no se evalúa.
-   - W-GCE-PAIR: solo `aars` o solo `trna`.
+   - W-GCE-PAIR: solo `aars` o solo `trna`, o un par
+     contradictorio como «Mj PylRS».
+   - W-GCE-HOST: par conocido en una bacteria que no es
+     E. coli; la tabla documentada no cubre ese huésped.
+   - E-GCE-REF: un campo de secuencia nombra un
+     `sequence` que no existe en el archivo.
    - E-GCE-PAIR: `aars` y `trna` de pares conocidos distintos.
    - E-GCE-NCAA: dos ncAA distintos asignados al mismo codón.
    - I-GCE-MULTI: varios ncAA en codones distintos; hacen
@@ -110,9 +119,10 @@
 
    Diagnósticos (source GeneticCodeExpansion):
    - E-GCE-CODON, E-GCE-STOP, E-GCE-HOST, E-GCE-PAIR,
-     E-GCE-NCAA, E-GCE-QUAD, E-GCE-CHARS, E-GCE-LEN
+     E-GCE-NCAA, E-GCE-QUAD, E-GCE-CHARS, E-GCE-LEN,
+     E-GCE-REF
    - W-GCE-SENSE, W-GCE-SITE, W-GCE-TERM, W-GCE-RF,
-     W-GCE-PAIR, W-GCE-NUM
+     W-GCE-PAIR, W-GCE-HOST, W-GCE-NUM
    - I-GCE, I-GCE-RF1, I-GCE-ERF, I-GCE-PAIR, I-GCE-MULTI,
      I-GCE-QUAD, I-GCE-NMD
 
@@ -132,7 +142,7 @@
   const NEUMANN = 'Neumann H, Wang K, Davis L, Garcia-Alai M, Chin JW. 2010. Nature 464:441-444. doi:10.1038/nature08817: la decodificación de codones cuádruples suele requerir un ribosoma ortogonal.';
   const SCOLNICK = 'Scolnick E, Tompkins R, Caskey T, Nirenberg M. 1968. PNAS 61:768-774: RF1 reconoce UAA y UAG; RF2 reconoce UAA y UGA.';
   const NAGY = 'Nagy E, Maquat LE. 1998. Trends Biochem Sci 23:198-199: un stop más de ~50-55 nt aguas arriba de la última unión de exón puede disparar NMD.';
-  const LIMIT = 'Límites: no genera secuencias, no diseña pares aaRS/tRNA, no predice eficiencia de incorporación. Heurística local, Sin red, sin validación en laboratorio húmedo.';
+  const LIMIT = 'Límites: no genera secuencias, no diseña pares aaRS/tRNA, no predice eficiencia de incorporación. Heurística local, sin red, sin validación en laboratorio húmedo.';
 
   const CITE = {
     wang: WANG,
@@ -367,6 +377,14 @@
   function resolveValue(raw, catalog, allowCatalog) {
     const token = cleanToken(raw);
     const named = allowCatalog ? lookupSequence(token, catalog) : null;
+    const identifier = /^[A-Za-z_][\w]*$/.test(token);
+    const bodyGuess = compactSeq(stripPrefix(token));
+    let nt = 0;
+    for (let n = 0; n < bodyGuess.length; n += 1) {
+      if (/[ACGTU]/i.test(bodyGuess.charAt(n))) nt += 1;
+    }
+    const sequenceAttempt = bodyGuess.length > 0 && (nt / bodyGuess.length) >= 0.75;
+    const missingRef = !!(allowCatalog && identifier && named == null && !sequenceAttempt);
     const source = named != null ? named : token;
     const body = stripPrefix(source);
     return {
@@ -375,6 +393,7 @@
       text: body,
       rna: toRna(body),
       ref: named != null ? token : '',
+      missingRef: missingRef,
     };
   }
 
@@ -430,7 +449,7 @@
     const tokens = nameTokens(raw);
     if (!tokens.length) return '';
     const eukaryotic = [
-      'cerevisiae', 'pastoris', 'komagataella', 'pombe', 'yeast', 'yeasts',
+      'cerevisiae', 'scerevisiae', 'saccharomyces', 'pastoris', 'komagataella', 'pombe', 'yeast', 'yeasts',
       'human', 'humans', 'humano', 'hek', 'cho', 'hela', 'hek293', 'hek293t',
       'mammal', 'mammalian', 'mouse', 'mice', 'arabidopsis', 'nicotiana',
       'eukaryote', 'eukaryotic', 'eucariota', 'eucariotas', 'sce',
@@ -449,6 +468,14 @@
     if (hasToken(tokens, 'e') && hasToken(tokens, 'coli')) return 'bacteria';
     if (hasToken(tokens, 's') && hasToken(tokens, 'cerevisiae')) return 'eukaryote';
     return 'other';
+  }
+
+  function isEcoliHost(raw) {
+    const tokens = nameTokens(raw);
+    if (!tokens.length) return false;
+    if (hasAny(tokens, ['escherichia', 'ecoli', 'k12', 'bl21', 'dh5a', 'dh5alpha', 'mg1655', 'top10', 'dh10b', 'jm109'])) return true;
+    if (hasToken(tokens, 'e') && hasToken(tokens, 'coli')) return true;
+    return false;
   }
 
   function classifyPairTokens(tokens) {
@@ -635,7 +662,16 @@
       if (item.codon && uniqueCodons.indexOf(item.codon) < 0) uniqueCodons.push(item.codon);
     });
 
-    if (design.cds) {
+    if (design.cds && design.cds.missingRef) {
+      out.push(diagnostic(
+        'E-GCE-REF',
+        'error',
+        'E-GCE-REF: el CDS del ' + where + ' nombra «' + design.cds.raw
+          + '», y esa secuencia no existe en el archivo. No se lee como secuencia. ' + LIMIT,
+        line,
+        { ref: design.cds.raw },
+      ));
+    } else if (design.cds) {
       const bad = invalidLetters(cdsRaw);
       if (bad.length) {
         out.push(diagnostic(
@@ -778,7 +814,8 @@
         if (codon0.length === 4 && quadStarts.length === 0 && design.quadSites) {
           /* sites failed numeric parse */
         }
-        if ((design.quadSites || codon0.length === 4) && codon0 && codon0.length !== 4 && design.quadSites) {
+        if ((design.quadSites || codon0.length === 4) && codon0 && codon0.length !== 4 && design.quadSites
+          && !out.some(function (item) { return item.code === 'E-GCE-QUAD'; })) {
           out.push(diagnostic(
             'E-GCE-QUAD',
             'error',
@@ -860,7 +897,7 @@
       }
     });
 
-    if (cdsRna && uniqueCodons.length && !invalidLetters(cdsRaw).length && !walked.truncated) {
+    if (cdsRna && uniqueCodons.length && design.cds && !design.cds.missingRef && !invalidLetters(cdsRaw).length && !walked.truncated) {
       uniqueCodons.forEach(function (codon) {
         if (codon.length !== 3 && codon.length !== 4) return;
         let sites = 0;
@@ -883,7 +920,8 @@
 
     uniqueCodons.forEach(function (codon) {
       if (!codon) return;
-      const lastMatches = lastCodon === codon;
+      const lastIsStop = !!(last && last.size === 3 && STOPS[lastCodon]);
+      const lastMatches = lastIsStop && lastCodon === codon;
       const declaredMatches = declaredStop && declaredStop === codon;
       if (lastMatches || declaredMatches) {
         out.push(diagnostic(
@@ -898,7 +936,7 @@
       }
     });
 
-    if (cdsRna && !terminal && !walked.truncated && !invalidLetters(cdsRaw).length) {
+    if (cdsRna && design.cds && !design.cds.missingRef && !terminal && !walked.truncated && !invalidLetters(cdsRaw).length) {
       out.push(diagnostic(
         'W-GCE-TERM',
         'warning',
@@ -974,15 +1012,20 @@
     }
     const pairClass = pairRaw ? classifyPair(pairRaw) : (aarsClass && aarsClass !== 'unknown' ? aarsClass : trnaClass);
     if (pairRaw || aarsRaw || trnaRaw) {
-      if (!pairClass || pairClass === 'unknown' || pairClass === 'mixed') {
-        if (pairClass !== 'mixed') {
-          out.push(diagnostic(
-            'I-GCE-PAIR',
-            'info',
-            'I-GCE-PAIR: el par ortogonal del ' + where + ' no se reconoce; la ortogonalidad par↔huésped no se evalúa. ' + LIMIT,
-            line,
-          ));
-        }
+      if (pairClass === 'mixed') {
+        out.push(diagnostic(
+          'W-GCE-PAIR',
+          'warning',
+          'W-GCE-PAIR: el par del ' + where + ' mezcla nombres de pares conocidos distintos. No se evalúa como un par coherente. ' + LIMIT,
+          line,
+        ));
+      } else if (!pairClass || pairClass === 'unknown') {
+        out.push(diagnostic(
+          'I-GCE-PAIR',
+          'info',
+          'I-GCE-PAIR: el par ortogonal del ' + where + ' no se reconoce; la ortogonalidad par↔huésped no se evalúa. ' + LIMIT,
+          line,
+        ));
       } else if (!design.host) {
         /* no host: skip host mismatch */
       } else if (host === 'other' || host === '') {
@@ -1000,12 +1043,19 @@
             + ' no es ortogonal en eucariotas. ' + WANG + ' ' + CHIN + ' ' + LIMIT,
           line,
         ));
-      } else if (pairClass === 'ecoliTyr' && host === 'bacteria') {
+      } else if (pairClass === 'ecoliTyr' && isEcoliHost(design.host.text)) {
         out.push(diagnostic(
           'E-GCE-HOST',
           'error',
           'E-GCE-HOST: el par E.coli-TyrRS/tRNA del ' + where
             + ' no es ortogonal en E. coli. ' + CHIN + ' ' + LIMIT,
+          line,
+        ));
+      } else if (host === 'bacteria' && !isEcoliHost(design.host.text)) {
+        out.push(diagnostic(
+          'W-GCE-HOST',
+          'warning',
+          'W-GCE-HOST: el par del ' + where + ' está documentado para E. coli o eucariotas, no para esta otra bacteria. No se da por válido sin ese matiz. ' + LIMIT,
           line,
         ));
       }
@@ -1015,7 +1065,10 @@
     assignments.forEach(function (item) {
       if (!item.codon || !item.ncaa) return;
       if (!byCodon[item.codon]) byCodon[item.codon] = [];
-      if (byCodon[item.codon].indexOf(item.ncaa) < 0) byCodon[item.codon].push(item.ncaa);
+      const folded = item.ncaa.toLowerCase();
+      if (!byCodon[item.codon].some(function (name) { return name.toLowerCase() === folded; })) {
+        byCodon[item.codon].push(item.ncaa);
+      }
     });
     Object.keys(byCodon).forEach(function (codon) {
       if (byCodon[codon].length > 1) {
@@ -1030,7 +1083,9 @@
     });
     const ncaaNames = [];
     assignments.forEach(function (item) {
-      if (item.ncaa && ncaaNames.indexOf(item.ncaa) < 0) ncaaNames.push(item.ncaa);
+      if (item.ncaa && !ncaaNames.some(function (name) { return name.toLowerCase() === item.ncaa.toLowerCase(); })) {
+        ncaaNames.push(item.ncaa);
+      }
     });
     if (ncaaNames.length > 1 && uniqueCodons.length > 1) {
       out.push(diagnostic(
