@@ -255,7 +255,7 @@
       }
       const drop = new Set(unprotected.slice(0, dropCount).map((link) => link.id));
       next.evidence = next.evidence.filter((link) => !drop.has(link.id));
-      next.evidenceDropped = drop.size;
+      next.evidenceDropped = (next.evidenceDropped || 0) + drop.size;
     }
     return next;
   }
@@ -418,6 +418,7 @@
       bandFeasible: result.band && Number.isFinite(Number(result.band.feasible)) ? Number(result.band.feasible) : undefined,
       bandTotal: result.band && Number.isFinite(Number(result.band.total)) ? Number(result.band.total) : undefined,
     }) || {};
+    const fluxes = base.fluxes && typeof base.fluxes === 'object' ? base.fluxes : null;
     return {
       tool: 'cellforge',
       project: source.project,
@@ -428,16 +429,33 @@
       recordedAt: source.recordedAt,
       inputFingerprint: fingerprint({
         tool: 'cellforge',
-        modelId,
-        modelName,
-        objective,
-        config: solveConfig,
-        seed: seedOf(config.seed != null ? config.seed : source.seed),
-        cellforgeFingerprint,
-        observationCount: data.length,
+        model,
+        config,
+        data,
       }),
-      outputFingerprint: fingerprint({ metrics }),
+      outputFingerprint: fingerprint({ metrics, fluxes }),
     };
+  }
+
+  function storedCellforgeFingerprint(store, input) {
+    const source = input || {};
+    const built = cellforgeInput(source);
+    const project = text(source.project) || 'sin-proyecto';
+    const match = (store && Array.isArray(store.records) ? store.records : []).find((record) => (
+      record
+      && record.tool === 'cellforge'
+      && text(record.project) === project
+      && record.inputFingerprint === built.inputFingerprint
+      && record.outputFingerprint === built.outputFingerprint
+    ));
+    if (match) return cellforgeFingerprintOf(match) || built.parameters.cellforgeFingerprint;
+    return built.parameters.cellforgeFingerprint;
+  }
+
+  function parametersForDiff(record) {
+    const params = { ...((record && record.parameters) || {}) };
+    if (record && record.tool === 'cellforge') delete params.cellforgeFingerprint;
+    return params;
   }
 
   function diagnosticsInput(input) {
@@ -685,7 +703,17 @@
     if (left.outputFingerprint !== right.outputFingerprint) {
       lines.push({ field: 'outputFingerprint', before: left.outputFingerprint, after: right.outputFingerprint, text: 'La huella de salida cambió.' });
     }
-    diffValues(left.parameters, right.parameters, 'parámetro', lines);
+    const parameterStart = lines.length;
+    diffValues(parametersForDiff(left), parametersForDiff(right), 'parámetro', lines);
+    const parameterChanged = lines.length > parameterStart || left.seed !== right.seed || left.model !== right.model;
+    if (left.inputFingerprint !== right.inputFingerprint && !parameterChanged) {
+      lines.push({
+        field: 'unexplained-input',
+        before: left.inputFingerprint,
+        after: right.inputFingerprint,
+        text: 'El contenido del modelo o las observaciones cambiaron.',
+      });
+    }
     diffValues(left.metrics, right.metrics, 'métrica', lines);
     return {
       ok: true,
@@ -727,7 +755,7 @@
         });
       } else if (record.inputFingerprint !== other.inputFingerprint) {
         const changed = [];
-        diffValues(other.parameters, record.parameters, 'parámetro', changed);
+        diffValues(parametersForDiff(other), parametersForDiff(record), 'parámetro', changed);
         if (other.seed !== record.seed) {
           changed.push({ field: 'seed', text: `semilla: ${formatValue(other.seed)} → ${formatValue(record.seed)}` });
         }
@@ -739,6 +767,15 @@
             to: record.id,
             basis: 'changed-parameter',
             text: `Parámetro cambiado en el mismo modelo: ${changed.map((line) => line.text).join('; ')}`,
+          });
+        } else if (record.tool === 'cellforge' || other.tool === 'cellforge') {
+          rows.push({
+            kind: 'deterministic',
+            relation: 'contextualizes',
+            from: other.id,
+            to: record.id,
+            basis: 'changed-parameter',
+            text: 'El contenido del modelo o las observaciones cambiaron.',
           });
         }
       }
@@ -964,7 +1001,11 @@
     const storedSources = history.provenance.storedSources || [];
     const ambiguous = history.provenance.ambiguous || [];
     if (!diagnostics.length && !dependents.total && !external.length && !storedSources.length && !ambiguous.length) {
-      lines.push('Procedencia: este registro no declara diagnósticos guardados ni una dependencia externa.');
+      if (record.tool === 'cellforge') {
+        lines.push('Procedencia: esta ejecución CellForge no declara una fuente guardada.');
+      } else {
+        lines.push('Procedencia: este registro no declara diagnósticos guardados ni una dependencia externa.');
+      }
     } else {
       if (diagnostics.length) {
         lines.push(`Procedencia: depende de ${diagnostics.length} ${diagnostics.length === 1 ? 'registro' : 'registros'} de diagnósticos.`);
@@ -1875,6 +1916,7 @@
     simulationInput,
     diagnosticsInput,
     cellforgeInput,
+    storedCellforgeFingerprint,
     resolveCellforgeReference,
     declareEvidence,
     provenance,

@@ -1636,6 +1636,196 @@ test('CellForge workbench records finished runs and comparisons without changing
   assert.equal(landscapeAt >= 0 && recordCallAt > landscapeAt, true);
   assert.equal(calibrateAt >= 0 && singleRecordAt > calibrateAt, true);
   assert.equal(source.includes('a memory failure must not break CellForge'), true);
+  assert.equal(source.includes('scenariosAtLaunch'), true);
+  assert.equal(source.includes('storedCellforgeFingerprint'), true);
+});
+
+test('CellForge input fingerprint uses solve inputs and ignores the run name', () => {
+  const first = core.recordCellForge(core.emptyStore(), cellforgePayload({
+    snapshotOverrides: { name: 'Escenario A' },
+  }));
+  const renamedSnapshot = cellforgeSnapshot({ name: 'Escenario B' });
+  const renamed = core.recordCellForge(first.store, cellforgePayload({
+    snapshot: renamedSnapshot,
+    fingerprint: cellforge.fingerprint(renamedSnapshot),
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }));
+  assert.equal(first.record.inputFingerprint, renamed.record.inputFingerprint);
+  assert.notEqual(first.record.parameters.cellforgeFingerprint, cellforge.fingerprint(renamedSnapshot));
+  assert.equal(renamed.duplicate, true);
+  assert.equal(renamed.store.records.length, 1);
+  assert.equal(JSON.stringify(first.record.parameters).includes('reactions'), false);
+  const changedModel = cellforge.demo();
+  changedModel.reactions[0].upper = changedModel.reactions[0].upper + 1;
+  const other = core.recordCellForge(core.emptyStore(), cellforgePayload({
+    snapshot: cellforgeSnapshot({ model: changedModel }),
+  }));
+  assert.notEqual(first.record.inputFingerprint, other.record.inputFingerprint);
+});
+
+test('CellForge output fingerprint distinguishes flux vectors with the same objective', () => {
+  const first = core.recordCellForge(core.emptyStore(), cellforgePayload({
+    result: cellforgeResult({
+      elapsedMs: 12,
+      base: { status: 'optimal', objective: 1.25, fluxes: { EXPORT: 1.25, ATPM: 8 } },
+    }),
+  }));
+  const second = core.recordCellForge(first.store, cellforgePayload({
+    result: cellforgeResult({
+      elapsedMs: 99,
+      base: { status: 'optimal', objective: 1.25, fluxes: { EXPORT: 1.25, ATPM: 9 } },
+    }),
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }));
+  assert.equal(second.duplicate, false);
+  assert.equal(second.store.records.length, 2);
+  assert.notEqual(first.record.outputFingerprint, second.record.outputFingerprint);
+  assert.equal(first.record.metrics.objective, second.record.metrics.objective);
+  assert.equal(JSON.stringify(first.record).includes('elapsedMs'), false);
+  assert.equal(first.record.metrics.fluxes, undefined);
+  const timed = core.recordCellForge(core.emptyStore(), cellforgePayload({
+    result: cellforgeResult({
+      elapsedMs: 500,
+      base: { status: 'optimal', objective: 1.25, fluxes: { EXPORT: 1.25, ATPM: 8 } },
+    }),
+  }));
+  assert.equal(timed.record.outputFingerprint, first.record.outputFingerprint);
+});
+
+test('CellForge diffs hide the FNV fingerprint and explain unexplained input changes', () => {
+  const first = core.recordCellForge(core.emptyStore(), cellforgePayload({
+    snapshotOverrides: { name: 'Uno' },
+  }));
+  const model = cellforge.clone(first.store.records[0] && cellforge.demo());
+  const changedModel = cellforge.demo();
+  changedModel.reactions.find((row) => row.id === 'CARBON').upper = 9;
+  const second = core.recordCellForge(first.store, cellforgePayload({
+    snapshot: cellforgeSnapshot({ model: changedModel, name: 'Dos' }),
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }));
+  const diff = core.diffRuns(second.store, first.record.id, second.record.id);
+  assert.equal(diff.lines.some((line) => String(line.field).includes('cellforgeFingerprint')), false);
+  assert.equal(diff.text.includes('cellforgeFingerprint'), false);
+  assert.match(diff.text, /contenido del modelo o las observaciones cambiaron/);
+  const evidence = core.evidenceFor(second.store, second.record.id);
+  assert.equal(evidence.deterministic.some((row) => String(row.text).includes('cellforgeFingerprint')), false);
+  assert.equal(evidence.deterministic.some((row) => /contenido del modelo o las observaciones cambiaron/.test(row.text)), true);
+  assert.equal(model.id, changedModel.id);
+});
+
+test('CellForge history does not talk about diagnostics records', () => {
+  const recorded = core.recordCellForge(core.emptyStore(), cellforgePayload());
+  const history = core.resultHistory(recorded.store, recorded.record.id);
+  assert.match(history.summary, /esta ejecución CellForge no declara una fuente guardada/);
+  assert.equal(history.summary.includes('diagnósticos'), false);
+  const workbench = fs.readFileSync(path.join(__dirname, '../src/panels/result-memory-workbench.js'), 'utf8');
+  assert.equal(workbench.includes('Esta ejecución CellForge no declara una fuente guardada.'), true);
+});
+
+test('compare records the scenario copy captured at launch', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/panels/cellforge-workbench.js'), 'utf8');
+  assert.equal(source.includes('scenariosAtLaunch'), true);
+  assert.equal(source.includes('record(scenariosAtLaunch[i],x)'), true);
+  assert.equal(source.includes('scenarios:scenariosAtLaunch||undefined'), true);
+  assert.equal(source.includes('record(state.scenarios[i],x)'), false);
+});
+
+test('record and evidence caps accumulate dropped evidence in one save', () => {
+  let store = core.emptyStore();
+  const records = [];
+  for (let i = 0; i < core.RECORD_CAP + 1; i++) {
+    const recorded = core.recordSimulation(store, simPayload({
+      config: { ...sim.config(), seed: i + 1 },
+      recordedAt: new Date(Date.UTC(2026, 11, 27, 10, 0, i)).toISOString(),
+    }));
+    store = recorded.store;
+    records.push(recorded.record);
+  }
+  assert.equal(store.records.length, core.RECORD_CAP);
+  store = {
+    ...store,
+    records: [
+      core.recordSimulation(core.emptyStore(), simPayload({
+        config: { ...sim.config(), seed: 999 },
+        recordedAt: '2026-12-20T00:00:00.000Z',
+      })).record,
+      ...store.records,
+    ],
+  };
+  const oldest = store.records.slice().sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)))[0];
+  const others = store.records.filter((record) => record.id !== oldest.id);
+  const evidence = [];
+  const makeLink = (from, to, relation, declaredAt, index) => {
+    const payload = {
+      id: `ev_${index}`,
+      from,
+      to,
+      relation,
+      declaredAt,
+      note: '',
+    };
+    return { ...payload, digest: core.sha256(core.canonicalize(payload)) };
+  };
+  for (let i = 0; i < core.EVIDENCE_CAP + 1; i++) {
+    const from = others[i % others.length];
+    const to = others[(i + 1) % others.length];
+    evidence.push(makeLink(
+      from.id,
+      to.id,
+      core.RELATIONS[i % core.RELATIONS.length],
+      new Date(Date.UTC(2026, 11, 27, 12, 0, i)).toISOString(),
+      i,
+    ));
+  }
+  evidence.push(makeLink(oldest.id, others[0].id, 'supports', '2026-12-27T13:00:00.000Z', core.EVIDENCE_CAP + 1));
+  store.evidence = evidence;
+  const storage = memoryStorage();
+  const saved = core.save(storage, store);
+  assert.equal(saved.ok, true);
+  assert.equal(saved.dropped, 1);
+  assert.equal(saved.evidenceDropped >= 2, true);
+  assert.equal(core.load(storage).store.records.length, core.RECORD_CAP);
+  assert.equal(core.load(storage).store.evidence.length, core.EVIDENCE_CAP);
+});
+
+test('a renamed duplicate run still links a simulation through the stored CellForge fingerprint', () => {
+  const firstSnapshot = cellforgeSnapshot({ name: 'Primera' });
+  const first = core.recordCellForge(core.emptyStore(), cellforgePayload({
+    project: 'alpha',
+    snapshot: firstSnapshot,
+    fingerprint: cellforge.fingerprint(firstSnapshot),
+  }));
+  const renamedSnapshot = cellforgeSnapshot({ name: 'Segunda' });
+  const renamedFingerprint = cellforge.fingerprint(renamedSnapshot);
+  const second = core.recordCellForge(first.store, cellforgePayload({
+    project: 'alpha',
+    snapshot: renamedSnapshot,
+    fingerprint: renamedFingerprint,
+    recordedAt: '2026-12-27T11:00:00.000Z',
+  }));
+  assert.equal(second.duplicate, true);
+  assert.notEqual(renamedFingerprint, first.record.parameters.cellforgeFingerprint);
+  const resolved = core.storedCellforgeFingerprint(second.store, {
+    project: 'alpha',
+    snapshot: renamedSnapshot,
+    fingerprint: renamedFingerprint,
+    result: cellforgeResult(),
+  });
+  assert.equal(resolved, first.record.parameters.cellforgeFingerprint);
+  const missed = core.recordSimulation(second.store, simPayload({
+    project: 'alpha',
+    cellforgeReference: { model: first.record.model, fingerprint: renamedFingerprint, objective: 'EXPORT' },
+  }));
+  assert.equal(core.provenance(missed.store, missed.record.id).dependencies[0].match, 'none');
+  const linked = core.recordSimulation(second.store, simPayload({
+    project: 'alpha',
+    cellforgeReference: { model: first.record.model, fingerprint: resolved, objective: 'EXPORT' },
+    recordedAt: '2026-12-27T12:00:00.000Z',
+  }));
+  assert.equal(core.provenance(linked.store, linked.record.id).dependencies[0].match, 'unique');
+  assert.equal(core.provenance(linked.store, linked.record.id).dependencies[0].record.id, first.record.id);
+  const source = fs.readFileSync(path.join(__dirname, '../src/panels/cellforge-workbench.js'), 'utf8');
+  assert.equal(source.includes('storedCellforgeFingerprint'), true);
 });
 
 test('history view hides the until control and other views keep it', () => {

@@ -389,7 +389,7 @@
       ${summaryLines.map((line) => `<p>${esc(line)}</p>`).join('')}
       ${history.warnings.map((warning) => `<p class="rm-error" role="alert">${esc(warning)}</p>`).join('')}
       <h3>Procedencia</h3>
-      ${diagnostics.length ? `<ul>${diagnostics.map((dep) => `<li>${esc(dep.label || 'Diagnósticos')} · ${dep.present ? 'presente' : 'referencia ausente'}</li>`).join('')}</ul>` : '<p>Este registro no depende de un registro de diagnósticos guardado.</p>'}
+      ${diagnostics.length ? `<ul>${diagnostics.map((dep) => `<li>${esc(dep.label || 'Diagnósticos')} · ${dep.present ? 'presente' : 'referencia ausente'}</li>`).join('')}</ul>` : (record.tool === 'cellforge' ? '<p>Esta ejecución CellForge no declara una fuente guardada.</p>' : '<p>Este registro no depende de un registro de diagnósticos guardado.</p>')}
       ${storedSources.length ? `<ul>${storedSources.map((dep) => `<li>${esc(dep.label || 'CellForge')} · fuente guardada</li>`).join('')}</ul>` : ''}
       ${dependents.shown.length ? `<ul>${dependents.shown.map((item) => `<li>Simulación dependiente · ${esc(item.label)}</li>`).join('')}</ul>` : '<p>Ninguna simulación guardada depende de este registro.</p>'}
       ${omittedLine(dependents.omitted, 'simulación dependiente', 'simulaciones dependientes')}

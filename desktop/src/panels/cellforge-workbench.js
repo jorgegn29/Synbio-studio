@@ -85,18 +85,18 @@
   function execute(kind='run',parameters=null){
     if(state.busy)return;state.error='';
     try{C.validateConfig(state.model,state.config);C.observations(state.model,state.data);if(kind==='compare'&&!state.scenarios.length)throw Error('Guarda al menos un escenario.');
-      const snap=snapshot(),job=++state.job,projectAtLaunch=launchProject();state.busy=true;state.progress='Preparando solver local…';state.worker=new Worker('panels/cellforge-worker.js');
+      const snap=snapshot(),job=++state.job,projectAtLaunch=launchProject(),scenariosAtLaunch=kind==='compare'?C.clone(state.scenarios):null;state.busy=true;state.progress='Preparando solver local…';state.worker=new Worker('panels/cellforge-worker.js');
       state.worker.onmessage=event=>{const data=event.data;if(data.id!==job||job!==state.job)return;if(data.progress){state.progress=data.progress;if(isOpen())$('#cgStatus').textContent=data.progress;return;}
         state.worker.terminate();state.worker=null;state.busy=false;
         if(data.error){state.error=data.error;render();return;}
         if(kind==='landscape'){state.landscape={snapshot:snap,result:data.result,epoch:job};state.notice=`Paisaje calculado: ${data.result.feasible}/${data.result.total} estados factibles. Cada punto conserva su propia solución.`;}
         else if(kind==='calibrate'){state.calibration=data.result;state.notice='Ajuste calculado. Revisa los errores de calibración y validación antes de aplicarlo.';}
         else {const record=(s,res)=>({id:'cg-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),at:new Date().toISOString(),name:s.name,fingerprint:C.fingerprint(s),snapshot:C.clone(s),result:res});
-          if(kind==='compare'){state.comparison=data.result.map((x,i)=>record(state.scenarios[i],x));state.history=[...state.comparison,...state.history].slice(0,12);recordFinishedMemory(state.comparison,projectAtLaunch);}
+          if(kind==='compare'){state.comparison=data.result.map((x,i)=>record(scenariosAtLaunch[i],x));state.history=[...state.comparison,...state.history].slice(0,12);recordFinishedMemory(state.comparison,projectAtLaunch);}
           else{const row=record(snap,data.result);state.history.unshift(row);state.history=state.history.slice(0,12);state.activeRun=row.id;recordFinishedMemory([row],projectAtLaunch);}state.notice='Ejecución terminada; entradas y resultados conservados en el registro.';persist();}
         render();};
       state.worker.onerror=event=>{if(job!==state.job)return;state.error=event.message||'No pudo arrancar el worker del solver.';state.worker?.terminate();state.worker=null;state.busy=false;render();};
-      state.worker.postMessage({id:job,kind,parameters,model:snap.model,config:snap.config,data:snap.data,scenarios:kind==='compare'?C.clone(state.scenarios):undefined});render();
+      state.worker.postMessage({id:job,kind,parameters,model:snap.model,config:snap.config,data:snap.data,scenarios:scenariosAtLaunch||undefined});render();
     }catch(error){state.error=error.message;render();}
   }
   function download(name,text,type='application/json'){const u=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
@@ -116,7 +116,16 @@
       if(key==='from-fold'){const report=global.FoldStudioWorkbench?.getReport();if(!report?.structure?.sequence)throw Error('Carga y analiza una estructura en Fold Studio primero.');protein({name:report.meta?.id||'Estructura de Fold',sequence:report.structure.sequence,source:'Fold Studio · secuencia modelada'});}
       if(key==='from-design'){const p=global.ProteinDesignWorkbench?.getCellForgeCandidate?.();if(!p)throw Error('Selecciona un candidato en Protein Design primero.');protein(p);}
       if(key==='fold-attachment'){const a=state.attachments[index];global._synbioAPI.openSidebarPanel('fold-studio');global.FoldStudioWorkbench.predict(a.sequence,{mode:'protein'});return;}
-      if(key==='simulation'){const row=state.history.find(r=>r.id===state.activeRun);if(!row||row.result?.base.status!=='optimal')throw Error('Ejecuta primero el modelo metabólico para enviar su referencia.');global.SimulationStudio.useCellForgeReference(row);global._synbioAPI.openSidebarPanel('simulation');return;}
+      if(key==='simulation'){const row=state.history.find(r=>r.id===state.activeRun);if(!row||row.result?.base.status!=='optimal')throw Error('Ejecuta primero el modelo metabólico para enviar su referencia.');
+        let fingerprint=row.fingerprint;
+        try{
+          const project=launchProject();
+          const loaded=global.ResultMemoryCore?.load?.(global.localStorage);
+          if(loaded?.store&&global.ResultMemoryCore.storedCellforgeFingerprint){
+            fingerprint=global.ResultMemoryCore.storedCellforgeFingerprint(loaded.store,{project,snapshot:row.snapshot,fingerprint:row.fingerprint,result:row.result})||fingerprint;
+          }
+        }catch(_){/* keep the run fingerprint if memory cannot be read */}
+        global.SimulationStudio.useCellForgeReference({...row,fingerprint});global._synbioAPI.openSidebarPanel('simulation');return;}
       if(key==='simulation-context'){const context=global.SimulationStudio?.getCellForgeContext?.();if(!context)throw Error('Simulación no está disponible.');state.links.simulation=context;invalidate();state.notice='Parámetros temporales vinculados al expediente. Declara las demandas metabólicas en sus unidades antes de resolver.';}
       if(key==='circuit'){const studio=global._synbioState,code=studio?.activeFile?.model?.getValue?.()||studio?.editor?.getValue?.()||'',circuit=global.SimEngine?.parseCircuit(code);if(!circuit)throw Error('Abre un BioScript con circuito antes de vincularlo.');const passport=global.HostSystemContext?.read(code);state.circuitNote=`${circuit.name} · ${circuit.organism} · ${circuit.parts?.length||0} partes. Demandas cuantitativas pendientes de declarar.`;state.links.circuit={name:circuit.name,organism:circuit.organism,parts:circuit.parts?.length||0,fingerprint:C.fingerprint(code)};if(passport)state.circuitNote+=' Dossier: '+passport.organism.name;invalidate();state.notice=state.circuitNote;}
       if(key==='save-scenario'){if(state.scenarios.length>=6)throw Error('Máximo de seis escenarios; retira uno antes de añadir otro.');state.name=$('#cgScenarioName').value.trim()||'Escenario';state.scenarios.push({...snapshot(),id:'scenario-'+Date.now()});persist();}
