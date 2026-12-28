@@ -2180,6 +2180,27 @@
       && /(?:type|ligand|mechanism|kd|dynamic_range|aptamer|sequence|platform|host)\s*[:=]/i.test(text);
   }
 
+  function geneticCodeExpansionCore() {
+    if (typeof SynBioGeneticCodeExpansion !== 'undefined' && SynBioGeneticCodeExpansion.hasDeclaredGeneticCodeExpansion) {
+      return SynBioGeneticCodeExpansion;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioGeneticCodeExpansion && globalThis.SynBioGeneticCodeExpansion.hasDeclaredGeneticCodeExpansion) {
+      return globalThis.SynBioGeneticCodeExpansion;
+    }
+    try {
+      const mod = require('./genetic-code-expansion-core');
+      if (mod && mod.hasDeclaredGeneticCodeExpansion) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  function geneticCodeExpansionSeqOf(text) {
+    const core = geneticCodeExpansionCore();
+    if (core) return core.hasDeclaredGeneticCodeExpansion(text);
+    return /^\s*(?:genetic_code_expansion|amber_suppression|ncaa_incorporation)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text)
+      && /(?:cds|sequence|orf|dna|reassigned_codon|codon|orthogonal_pair|pair|aars|synthetase|trna|ncaa|unnatural|assignments|assignment|host|organism|chassis|rf1_deleted|terminal_stop|quadruplet_sites|exon_junctions)\s*[:=]/i.test(text);
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -2344,6 +2365,7 @@
     const pegRnaSeq = pegRnaSeqOf(text);
     const baseEditorSeq = baseEditorSeqOf(text);
     const riboswitchSeq = riboswitchSeqOf(text);
+    const geneticCodeExpansionSeq = geneticCodeExpansionSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -2414,6 +2436,7 @@
       pegRnaSeq,
       baseEditorSeq,
       riboswitchSeq,
+      geneticCodeExpansionSeq,
       promoters,
       genes,
       rbs,
@@ -2910,6 +2933,14 @@
         reason: 'La auditoría de riboswitches no corre sin ese bloque y un tipo, un mecanismo, un Kd, un rango, un aptámero, una secuencia, una plataforma o un huésped con contenido.',
       }));
 
+    rows.push(facts.geneticCodeExpansionSeq
+      ? entry('GeneticCodeExpansion', 53, EXECUTED, 0, { reason: 'Hay un bloque genetic_code_expansion, amber_suppression o ncaa_incorporation con un CDS, un codón reasignado, un par, un ncAA, un huésped u otro campo reconocido.' })
+      : entry('GeneticCodeExpansion', 53, MISSING, LOW, {
+        missingField: 'genetic_code_expansion',
+        where: 'un bloque `genetic_code_expansion`, `amber_suppression` o `ncaa_incorporation` con `cds:` / `reassigned_codon:` / `orthogonal_pair:` / `aars:` / `trna:` / `ncaa:` / `assignments:` / `host:`.',
+        reason: 'La auditoría de expansión del código genético no corre sin ese bloque y un CDS, un codón reasignado, un par, un ncAA, un huésped u otro campo reconocido con contenido.',
+      }));
+
     return rows;
   }
 
@@ -3217,6 +3248,12 @@
       where: 'un bloque `riboswitch` con `type:` / `mechanism:` / `kd:` / `dynamic_range:` / `aptamer:` / `sequence:` / `platform:`.',
       literal: 'riboswitch rCov {\n  type: "theophylline"\n  mechanism: "translational_ON"\n  kd: 0.1\n  dynamic_range: 20\n}',
       skip: (facts) => facts.riboswitchSeq,
+    },
+    {
+      field: 'genetic_code_expansion',
+      where: 'un bloque `genetic_code_expansion`, `amber_suppression` o `ncaa_incorporation` con `cds:` / `reassigned_codon:` / `ncaa:` / `host:`.',
+      literal: 'genetic_code_expansion gceCov {\n  cds: "ATGAAATAGGCCTAA"\n  reassigned_codon: TAG\n  ncaa: pAzF\n  orthogonal_pair: "Mj-TyrRS/tRNA"\n  host: E_coli\n  rf1_deleted: true\n}',
+      skip: (facts) => facts.geneticCodeExpansionSeq,
     },
     {
       field: 'inducer',
