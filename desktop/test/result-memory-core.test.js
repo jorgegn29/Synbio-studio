@@ -6,6 +6,7 @@ const core = require('../src/panels/result-memory-core.js');
 const lock = require('../src/panels/repro-lockfile-core.js');
 const sim = require('../src/panels/simulation-studio-core.js');
 const cellforge = require('../src/panels/cellforge-core.js');
+const foldCore = require('../src/panels/fold-studio-core.js');
 
 function memoryStorage(initial) {
   const data = { ...(initial || {}) };
@@ -1841,3 +1842,309 @@ test('history view hides the until control and other views keep it', () => {
   assert.equal(gateAt >= 0 && gateAt < untilAt, true);
   assert.equal(workbench.includes("if (target.dataset.rm === 'until')"), true);
 });
+
+function foldPdb() {
+  return fs.readFileSync(path.join(__dirname, '../src/assets/fold-1brs-assembly.pdb'), 'utf8');
+}
+
+function foldReport(overrides = {}) {
+  const pdbText = overrides.pdbText || foldPdb();
+  return foldCore.analyzeStructure({
+    pdbText,
+    sequence: overrides.sequence,
+    meta: {
+      source: overrides.provider || 'rcsb',
+      sourceLabel: overrides.providerLabel || 'RCSB PDB · Ejemplo local',
+      id: overrides.inputId || '1BRS',
+    },
+    plddt: false,
+  });
+}
+
+function foldPayload(overrides = {}) {
+  const pdbText = overrides.pdbText || foldPdb();
+  const report = overrides.report || foldReport({ pdbText, ...overrides });
+  return {
+    project: 'repressilator',
+    provider: 'rcsb',
+    providerLabel: 'RCSB PDB · Ejemplo local',
+    mode: 'ejemplo',
+    input: '1BRS · Ensamblaje 1',
+    inputId: '1BRS',
+    experimental: true,
+    recordedAt: '2026-12-28T10:00:00.000Z',
+    report,
+    pdbText,
+    ...overrides,
+    report,
+    pdbText,
+  };
+}
+
+test('records a finished Fold Studio job with summary metrics and without PDB coordinates', () => {
+  const payload = foldPayload();
+  const result = core.recordFoldStudio(core.emptyStore(), payload);
+  assert.equal(result.duplicate, false);
+  const record = result.record;
+  assert.equal(record.tool, 'fold-studio');
+  assert.equal(record.project, 'repressilator');
+  assert.equal(record.model, 'rcsb');
+  assert.equal(record.seed, null);
+  assert.equal(record.parameters.provider, 'rcsb');
+  assert.equal(record.parameters.inputId, '1BRS');
+  assert.equal(record.parameters.sequenceLength, payload.report.structure.sequence.length);
+  assert.equal(record.parameters.sequenceFingerprint, core.sha256(payload.report.structure.sequence));
+  assert.equal(record.parameters.sequenceFingerprint.length, 64);
+  assert.equal(record.parameters.structureFingerprint, core.sha256(payload.pdbText));
+  assert.equal(record.metrics.residues, payload.report.structure.residueCount);
+  assert.equal(record.metrics.foldLabel, payload.report.foldClass.label);
+  assert.equal(record.metrics.radiusOfGyration, payload.report.geometry.radiusOfGyration);
+  assert.equal(record.inputFingerprint.length, 64);
+  assert.equal(record.outputFingerprint.length, 64);
+  assert.equal(record.digest, core.digestOf(record));
+  const stored = JSON.stringify(record);
+  assert.equal(stored.includes('ATOM'), false);
+  assert.equal(stored.includes(payload.pdbText.slice(0, 40)), false);
+  assert.equal(record.metrics.contacts, undefined);
+  assert.equal(record.parameters.pdbText, undefined);
+  assert.equal((record.dependencies || []).length, 0);
+});
+
+test('deduplicates Fold Studio records only when input and output fingerprints match', () => {
+  const first = core.recordFoldStudio(core.emptyStore(), foldPayload());
+  const same = core.recordFoldStudio(first.store, foldPayload({
+    recordedAt: '2026-12-28T11:00:00.000Z',
+  }));
+  assert.equal(same.duplicate, true);
+  assert.equal(same.store.records.length, 1);
+  const otherPdb = `${foldPdb()}\nREMARK changed coordinates marker\n`;
+  const changed = core.recordFoldStudio(same.store, foldPayload({
+    pdbText: otherPdb,
+    report: foldReport({ pdbText: otherPdb }),
+    recordedAt: '2026-12-28T12:00:00.000Z',
+  }));
+  assert.equal(changed.duplicate, false);
+  assert.equal(changed.store.records.length, 2);
+});
+
+test('Fold Studio input fingerprint covers sequence and result-changing parameters', () => {
+  const first = core.recordFoldStudio(core.emptyStore(), foldPayload({
+    provider: 'esmfold',
+    experimental: false,
+    mode: 'sequence',
+    sequence: foldReport().structure.sequence,
+  }));
+  const same = core.recordFoldStudio(first.store, foldPayload({
+    provider: 'esmfold',
+    experimental: false,
+    mode: 'sequence',
+    sequence: foldReport().structure.sequence,
+    recordedAt: '2026-12-28T11:00:00.000Z',
+  }));
+  assert.equal(same.duplicate, true);
+  const otherProvider = core.recordFoldStudio(core.emptyStore(), foldPayload({
+    provider: 'alphafold',
+    experimental: false,
+    mode: 'accession',
+    sequence: foldReport().structure.sequence,
+  }));
+  assert.notEqual(first.record.inputFingerprint, otherProvider.record.inputFingerprint);
+  const otherSequence = `${foldReport().structure.sequence}A`;
+  const changedSeq = core.recordFoldStudio(core.emptyStore(), foldPayload({
+    provider: 'esmfold',
+    experimental: false,
+    mode: 'sequence',
+    sequence: otherSequence,
+  }));
+  assert.notEqual(first.record.inputFingerprint, changedSeq.record.inputFingerprint);
+  const plddtOn = core.recordFoldStudio(core.emptyStore(), foldPayload({ importPlddt: true }));
+  const plddtOff = core.recordFoldStudio(core.emptyStore(), foldPayload({ importPlddt: false }));
+  assert.notEqual(plddtOn.record.inputFingerprint, plddtOff.record.inputFingerprint);
+});
+
+test('recordFinishedFoldStudio stores only successful jobs and uses the project captured at launch', () => {
+  const storage = memoryStorage();
+  const payload = foldPayload({ project: 'alpha', status: 'done' });
+  const finished = core.recordFinishedFoldStudio(storage, payload, {
+    report: payload.report,
+    pdbText: payload.pdbText,
+    status: 'done',
+  });
+  assert.equal(finished.saved, true);
+  assert.equal(finished.record.project, 'alpha');
+  const failed = core.recordFinishedFoldStudio(storage, { ...payload, status: 'error', project: 'beta' }, {
+    report: payload.report,
+    pdbText: payload.pdbText,
+    status: 'error',
+  });
+  assert.equal(failed.saved, false);
+  assert.equal(failed.skipped, true);
+  const running = core.recordFinishedFoldStudio(storage, { ...payload, status: 'running' }, {
+    report: payload.report,
+    pdbText: payload.pdbText,
+    status: 'running',
+  });
+  assert.equal(running.saved, false);
+  const hydrated = core.recordFinishedFoldStudio(storage, { ...payload, hydrated: true, project: 'gamma' }, {
+    report: payload.report,
+    pdbText: payload.pdbText,
+    status: 'done',
+  });
+  assert.equal(hydrated.saved, false);
+  assert.equal(core.load(storage).store.records.length, 1);
+  assert.equal(core.load(storage).store.records[0].project, 'alpha');
+});
+
+test('a Fold Studio memory failure does not throw from recordFinishedFoldStudio', () => {
+  const storage = {
+    getItem() { return null; },
+    setItem() { throw new Error('disk full'); },
+  };
+  const payload = foldPayload();
+  const finished = core.recordFinishedFoldStudio(storage, payload, {
+    report: payload.report,
+    pdbText: payload.pdbText,
+    status: 'done',
+  });
+  assert.equal(finished.saved, false);
+  const report = foldReport();
+  assert.equal(report.ok, true);
+});
+
+test('null Fold Studio inputs are rejected without writing', () => {
+  const storage = memoryStorage();
+  const missingSnapshot = core.recordFinishedFoldStudio(storage, null, { report: foldReport(), pdbText: foldPdb() });
+  const missingResult = core.recordFinishedFoldStudio(storage, foldPayload(), null);
+  assert.equal(missingSnapshot.saved, false);
+  assert.equal(missingResult.saved, false);
+  assert.equal(storage.getItem(core.STORAGE_KEY), null);
+});
+
+test('Fold Studio workbench records finished jobs, captures the project at launch and skips hydration', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/panels/fold-studio-engine.js'), 'utf8');
+  assert.equal(source.includes('recordFoldStudioRun'), true);
+  assert.equal(source.includes('currentProject'), true);
+  assert.equal(source.includes("|| 'sin-proyecto'"), true);
+  assert.equal(source.includes('project: launchProject()'), true);
+  assert.equal(source.includes("job.status !== 'done'"), true);
+  assert.equal(source.includes('a memory failure must not break Fold Studio'), true);
+  const hydrateStart = source.indexOf('function hydrate');
+  const hydrateEnd = source.indexOf('function esc');
+  const hydrateSource = source.slice(hydrateStart, hydrateEnd);
+  assert.equal(hydrateSource.includes('recordFoldStudioRun'), false);
+  assert.equal(hydrateSource.includes('recordFinishedMemory'), false);
+  assert.equal(source.includes('Trabajo interrumpido al cerrar SynBio Studio.'), true);
+  const finishStart = source.indexOf('async function finishStructure');
+  const finishEnd = source.indexOf('function runPrediction');
+  const finishSource = source.slice(finishStart, finishEnd);
+  assert.equal(finishSource.includes("job.status = 'done'"), true);
+  assert.equal(finishSource.includes('recordFinishedMemory'), true);
+});
+
+test('Fold Studio history uses a readable Spanish label and does not invent provenance', () => {
+  const recorded = core.recordFoldStudio(core.emptyStore(), foldPayload({ project: 'alpha' }));
+  const history = core.resultHistory(recorded.store, recorded.record.id);
+  assert.match(history.summary, /Fold Studio/);
+  assert.equal(history.summary.includes('fold-studio'), false);
+  assert.match(history.summary, /este trabajo de Fold Studio no declara una fuente guardada/);
+  assert.equal(history.provenance.storedSources.length, 0);
+  assert.equal((recorded.record.dependencies || []).length, 0);
+  const graph = core.graph(recorded.store);
+  assert.equal(graph.edges.length, 0);
+  const workbench = fs.readFileSync(path.join(__dirname, '../src/panels/result-memory-workbench.js'), 'utf8');
+  assert.equal(workbench.includes("if (tool === 'fold-studio') return 'Fold Studio';"), true);
+  assert.equal(workbench.includes('Este trabajo de Fold Studio no declara una fuente guardada.'), true);
+  assert.equal(workbench.includes('recordFoldStudioRun'), true);
+  assert.equal(workbench.includes('esc('), true);
+});
+
+test('old result-memory stores still load after Fold Studio recording is added', () => {
+  const storage = memoryStorage();
+  const persisted = core.persistSimulation(storage, simPayload());
+  const loaded = core.load(storage);
+  assert.equal(loaded.corrupt, false);
+  assert.equal(loaded.store.schemaVersion, 1);
+  assert.equal(loaded.store.records[0].id, persisted.record.id);
+  const raw = JSON.parse(storage.getItem(core.STORAGE_KEY));
+  assert.deepEqual(Object.keys(raw).sort(), ['evidence', 'records', 'schema', 'schemaVersion']);
+});
+
+test('recordFinishedCellForge rejects null inputs without writing an empty record', () => {
+  const storage = memoryStorage();
+  const missingSnapshot = core.recordFinishedCellForge(storage, null, cellforgeResult());
+  const missingResult = core.recordFinishedCellForge(storage, cellforgePayload(), null);
+  const bothMissing = core.recordFinishedCellForge(storage, null, null);
+  assert.equal(missingSnapshot.saved, false);
+  assert.equal(missingResult.saved, false);
+  assert.equal(bothMissing.saved, false);
+  assert.equal(storage.getItem(core.STORAGE_KEY), null);
+});
+
+test('sending a renamed duplicate CellForge run uses the stored fingerprint of the launch project', () => {
+  const firstSnapshot = cellforgeSnapshot({ name: 'Primera' });
+  const first = core.recordCellForge(core.emptyStore(), cellforgePayload({
+    project: 'alpha',
+    snapshot: firstSnapshot,
+    fingerprint: cellforge.fingerprint(firstSnapshot),
+  }));
+  const renamedSnapshot = cellforgeSnapshot({ name: 'Segunda' });
+  const renamedFingerprint = cellforge.fingerprint(renamedSnapshot);
+  const second = core.recordCellForge(first.store, cellforgePayload({
+    project: 'alpha',
+    snapshot: renamedSnapshot,
+    fingerprint: renamedFingerprint,
+    recordedAt: '2026-12-28T11:00:00.000Z',
+  }));
+  assert.equal(second.duplicate, true);
+  const wrongProject = core.storedCellforgeFingerprint(second.store, {
+    project: 'beta',
+    snapshot: renamedSnapshot,
+    fingerprint: renamedFingerprint,
+    result: cellforgeResult(),
+  });
+  assert.equal(wrongProject, renamedFingerprint);
+  const launchProject = core.storedCellforgeFingerprint(second.store, {
+    project: 'alpha',
+    snapshot: renamedSnapshot,
+    fingerprint: renamedFingerprint,
+    result: cellforgeResult(),
+  });
+  assert.equal(launchProject, first.record.parameters.cellforgeFingerprint);
+  const source = fs.readFileSync(path.join(__dirname, '../src/panels/cellforge-workbench.js'), 'utf8');
+  assert.equal(source.includes('project:projectAtLaunch'), true);
+  assert.equal(source.includes('row.project||launchProject()'), true);
+});
+
+test('compare defaults to a record of the same tool and model when one exists', () => {
+  const simRun = core.recordSimulation(core.emptyStore(), simPayload({
+    project: 'alpha',
+    recordedAt: '2026-12-28T10:00:00.000Z',
+  }));
+  const fold = core.recordFoldStudio(simRun.store, foldPayload({
+    project: 'alpha',
+    recordedAt: '2026-12-28T11:00:00.000Z',
+  }));
+  const laterFold = core.recordFoldStudio(fold.store, foldPayload({
+    project: 'alpha',
+    provider: 'esmfold',
+    experimental: false,
+    recordedAt: '2026-12-28T12:00:00.000Z',
+  }));
+  const sameModel = core.recordFoldStudio(laterFold.store, foldPayload({
+    project: 'alpha',
+    pdbText: `${foldPdb()}\nREMARK second rcsb\n`,
+    recordedAt: '2026-12-28T13:00:00.000Z',
+  }));
+  const chosen = core.defaultCompareRecord(sameModel.store.records, fold.record);
+  assert.equal(chosen.tool, 'fold-studio');
+  assert.equal(chosen.model, 'rcsb');
+  assert.equal(chosen.id, sameModel.record.id);
+  const workbench = fs.readFileSync(path.join(__dirname, '../src/panels/result-memory-workbench.js'), 'utf8');
+  assert.equal(workbench.includes('defaultCompareRecord'), true);
+  assert.equal(workbench.includes('herramientas distintas'), true);
+  const detailStart = workbench.indexOf('function detailView');
+  const detailEnd = workbench.indexOf('function historyView');
+  const detailSource = workbench.slice(detailStart, detailEnd);
+  assert.equal(detailSource.includes('others[0] && others[0].id'), false);
+});
+
