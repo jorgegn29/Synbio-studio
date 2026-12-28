@@ -1,12 +1,14 @@
 /* Local memory of computational runs.
-   Records Simulation Studio results, CellForge metabolic runs and diagnostics
-   snapshots: tool, project, input fingerprint, parameters, seed, summary
-   metrics, output fingerprint, associated diagnostics, and real dependencies.
+   Records Simulation Studio results, CellForge metabolic runs, finished
+   Fold Studio jobs and diagnostics snapshots: tool, project, input
+   fingerprint, parameters, seed, summary metrics, output fingerprint,
+   associated diagnostics, and real dependencies.
    Each record carries a SHA-256 digest of its canonical payload. That digest
    detects accidental alteration and missing references. It is not a signature
-   and it does not prove who produced the record. Full trajectories and flux
-   vectors are not stored. Canonicalization and SHA-256 come from
-   repro-lockfile-core.js. This module does not change the synbio.lock format. */
+   and it does not prove who produced the record. Full trajectories, flux
+   vectors and PDB coordinates are not stored. Canonicalization and SHA-256
+   come from repro-lockfile-core.js. This module does not change the
+   synbio.lock format. */
 (function (root, factory) {
   const lock = typeof module === 'object' && module.exports
     ? require('./repro-lockfile-core.js')
@@ -499,6 +501,101 @@
     return recordRun(store, cellforgeInput(input));
   }
 
+  function foldStudioSequenceOf(source, report) {
+    const given = source && source.sequence != null ? String(source.sequence) : '';
+    if (given.trim()) return given.replace(/\s+/g, '').toUpperCase();
+    const modelled = report && report.structure && report.structure.sequence;
+    return modelled ? String(modelled).replace(/\s+/g, '').toUpperCase() : '';
+  }
+
+  function foldStudioInput(input) {
+    const source = input || {};
+    const report = source.report && typeof source.report === 'object' ? source.report : {};
+    const meta = report.meta && typeof report.meta === 'object' ? report.meta : {};
+    const structure = report.structure && typeof report.structure === 'object' ? report.structure : {};
+    const geometry = report.geometry && typeof report.geometry === 'object' ? report.geometry : {};
+    const secondary = report.secondaryStructure && typeof report.secondaryStructure === 'object' ? report.secondaryStructure : {};
+    const confidence = report.confidence && typeof report.confidence === 'object' ? report.confidence : {};
+    const fold = report.foldClass && typeof report.foldClass === 'object' ? report.foldClass : {};
+    const match = report.sequenceMatch && typeof report.sequenceMatch === 'object' ? report.sequenceMatch : null;
+    const provider = text(source.provider || meta.source);
+    const providerLabel = text(source.providerLabel || meta.sourceLabel);
+    const mode = text(source.mode);
+    const inputId = text(source.inputId || meta.id || source.input);
+    const sequence = foldStudioSequenceOf(source, report);
+    const sequenceFingerprint = sequence ? sha256(sequence) : '';
+    const pdbText = source.pdbText != null ? String(source.pdbText) : '';
+    const structureFingerprint = pdbText ? sha256(pdbText) : text(source.structureFingerprint);
+    const importPlddt = source.importPlddt === true || source.plddt === true;
+    const modelVersion = text(source.modelVersion);
+    const experimental = source.experimental === true;
+    const parameters = {
+      provider,
+      providerLabel,
+      mode,
+      inputId,
+      sequenceLength: sequence.length,
+      sequenceFingerprint,
+      structureFingerprint,
+      importPlddt,
+      modelVersion,
+      experimental,
+    };
+    const metrics = plain({
+      residues: finiteOrNull(structure.residueCount != null ? structure.residueCount : source.residues),
+      chains: finiteOrNull(structure.chainCount),
+      atoms: finiteOrNull(structure.atomCount),
+      plddtMean: confidence.available ? finiteOrNull(confidence.mean) : null,
+      plddtMedian: confidence.available ? finiteOrNull(confidence.median) : null,
+      foldClass: text(fold.id),
+      foldLabel: text(fold.label),
+      radiusOfGyration: finiteOrNull(geometry.radiusOfGyration),
+      maxSpan: finiteOrNull(geometry.maxSpan),
+      contactCount: finiteOrNull(geometry.contactCount),
+      helixFraction: finiteOrNull(secondary.helixFraction),
+      sheetFraction: finiteOrNull(secondary.sheetFraction),
+      coilFraction: finiteOrNull(secondary.coilFraction),
+      sequenceCoverage: match ? finiteOrNull(match.coverage) : undefined,
+    }) || {};
+    const structureIsInput = provider === 'local' || provider === 'rcsb' || experimental;
+    return {
+      tool: 'fold-studio',
+      project: source.project,
+      model: provider || 'fold-studio',
+      parameters,
+      seed: null,
+      metrics,
+      recordedAt: source.recordedAt,
+      inputFingerprint: fingerprint({
+        tool: 'fold-studio',
+        provider,
+        mode,
+        inputId,
+        sequence,
+        importPlddt,
+        modelVersion,
+        structure: structureIsInput ? structureFingerprint : null,
+      }),
+      outputFingerprint: fingerprint({
+        metrics,
+        structureFingerprint,
+      }),
+    };
+  }
+
+  function recordFoldStudio(store, input) {
+    return recordRun(store, foldStudioInput(input));
+  }
+
+  function defaultCompareRecord(records, selected) {
+    if (!selected) return null;
+    const others = (Array.isArray(records) ? records : []).filter((item) => item && item.id !== selected.id);
+    return others.find((item) => item.tool === selected.tool && item.model === selected.model && item.project === selected.project)
+      || others.find((item) => item.tool === selected.tool && item.model === selected.model)
+      || others[0]
+      || null;
+  }
+
   function cellforgeMatches(store, fingerprint, project) {
     const wanted = text(fingerprint);
     const wantedProject = text(project);
@@ -711,7 +808,9 @@
         field: 'unexplained-input',
         before: left.inputFingerprint,
         after: right.inputFingerprint,
-        text: 'El contenido del modelo o las observaciones cambiaron.',
+        text: left.tool === 'fold-studio' || right.tool === 'fold-studio'
+          ? 'La secuencia o las coordenadas de entrada cambiaron.'
+          : 'El contenido del modelo o las observaciones cambiaron.',
       });
     }
     diffValues(left.metrics, right.metrics, 'métrica', lines);
@@ -776,6 +875,15 @@
             to: record.id,
             basis: 'changed-parameter',
             text: 'El contenido del modelo o las observaciones cambiaron.',
+          });
+        } else if (record.tool === 'fold-studio' || other.tool === 'fold-studio') {
+          rows.push({
+            kind: 'deterministic',
+            relation: 'contextualizes',
+            from: other.id,
+            to: record.id,
+            basis: 'changed-parameter',
+            text: 'La secuencia o las coordenadas de entrada cambiaron.',
           });
         }
       }
@@ -932,6 +1040,7 @@
     if (tool === 'simulation-studio') return 'Simulation Studio';
     if (tool === 'diagnostics') return 'Diagnósticos';
     if (tool === 'cellforge') return 'CellForge';
+    if (tool === 'fold-studio') return 'Fold Studio';
     return tool || 'herramienta';
   }
 
@@ -1003,6 +1112,8 @@
     if (!diagnostics.length && !dependents.total && !external.length && !storedSources.length && !ambiguous.length) {
       if (record.tool === 'cellforge') {
         lines.push('Procedencia: esta ejecución CellForge no declara una fuente guardada.');
+      } else if (record.tool === 'fold-studio') {
+        lines.push('Procedencia: este trabajo de Fold Studio no declara una fuente guardada.');
       } else {
         lines.push('Procedencia: este registro no declara diagnósticos guardados ni una dependencia externa.');
       }
@@ -1721,6 +1832,12 @@
     ));
   }
 
+  function persistFoldStudio(storage, input) {
+    return persistRecord(storage, (store) => recordFoldStudio(store, input), (store, result) => (
+      result.record && byId(store, result.record.id)
+    ));
+  }
+
   function persistEvidence(storage, input) {
     return persistRecord(storage, (store) => declareEvidence(store, input), (store, result) => (
       result.link && (store.evidence || []).find((link) => link.id === result.link.id)
@@ -1816,15 +1933,67 @@
   }
 
   function recordFinishedCellForge(storage, snapshot, result) {
-    const snap = snapshot || {};
+    if (snapshot == null || result == null) {
+      return {
+        saved: false,
+        error: 'Faltan las entradas de la ejecución CellForge.',
+        record: null,
+        duplicate: false,
+      };
+    }
+    const snap = snapshot;
     try {
       return persistCellForge(storage, {
         project: snap.project,
         snapshot: snap.snapshot || snap,
         fingerprint: snap.fingerprint || snap.cellforgeFingerprint,
-        result: result || {},
+        result,
         recordedAt: snap.recordedAt,
         unit: snap.unit,
+      });
+    } catch (error) {
+      return { saved: false, error: error && error.message, record: null, duplicate: false };
+    }
+  }
+
+  function recordFinishedFoldStudio(storage, snapshot, result) {
+    if (snapshot == null || result == null) {
+      return {
+        saved: false,
+        error: 'Faltan las entradas del trabajo de Fold Studio.',
+        record: null,
+        duplicate: false,
+      };
+    }
+    const snap = snapshot;
+    const output = result;
+    const status = text(snap.status || output.status);
+    if (snap.hydrated === true || snap.fromHydration === true) {
+      return { saved: false, skipped: true, error: null, record: null, duplicate: false };
+    }
+    if (status && status !== 'done') {
+      return { saved: false, skipped: true, error: null, record: null, duplicate: false };
+    }
+    const report = output.report && typeof output.report === 'object' ? output.report : output;
+    if (!report || report.ok === false) {
+      return { saved: false, skipped: true, error: null, record: null, duplicate: false };
+    }
+    try {
+      return persistFoldStudio(storage, {
+        project: snap.project,
+        provider: snap.provider,
+        providerLabel: snap.providerLabel,
+        mode: snap.mode,
+        input: snap.input,
+        inputId: snap.inputId,
+        sequence: snap.sequence,
+        importPlddt: snap.importPlddt === true || snap.plddt === true,
+        modelVersion: snap.modelVersion,
+        experimental: snap.experimental === true,
+        recordedAt: snap.recordedAt,
+        report,
+        pdbText: output.pdbText != null ? output.pdbText : snap.pdbText,
+        structureFingerprint: snap.structureFingerprint,
       });
     } catch (error) {
       return { saved: false, error: error && error.message, record: null, duplicate: false };
@@ -1913,9 +2082,12 @@
     recordSimulation,
     recordDiagnostics,
     recordCellForge,
+    recordFoldStudio,
     simulationInput,
     diagnosticsInput,
     cellforgeInput,
+    foldStudioInput,
+    defaultCompareRecord,
     storedCellforgeFingerprint,
     resolveCellforgeReference,
     declareEvidence,
@@ -1932,9 +2104,11 @@
     persistSimulation,
     persistDiagnostics,
     persistCellForge,
+    persistFoldStudio,
     persistEvidence,
     recordFinishedSimulation,
     recordFinishedCellForge,
+    recordFinishedFoldStudio,
     derivesFromEditor,
     summarizeMarker,
     plain,

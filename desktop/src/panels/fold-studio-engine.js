@@ -274,6 +274,38 @@
     { id: 'render', label: 'Renderizar 3D' },
   ];
 
+  function launchProject() {
+    try {
+      return global.ResultMemory?.currentProject?.() || 'sin-proyecto';
+    } catch (_) {
+      return 'sin-proyecto';
+    }
+  }
+
+  function recordFinishedMemory(job, payload) {
+    try {
+      if (!job || job.status !== 'done') return;
+      global.ResultMemory?.recordFoldStudioRun?.({
+        project: job.project,
+        status: job.status,
+        mode: job.mode,
+        input: job.input,
+        inputId: payload.meta?.id,
+        provider: payload.source?.provider,
+        providerLabel: payload.source?.label,
+        experimental: payload.source?.experimental === true,
+        sequence: payload.sequence,
+        importPlddt: payload.plddt === true,
+        modelVersion: payload.modelVersion,
+        recordedAt: job.finishedAt ? new Date(job.finishedAt).toISOString() : undefined,
+      }, {
+        report: payload.report,
+        pdbText: payload.pdbText,
+        status: 'done',
+      });
+    } catch (_) { /* a memory failure must not break Fold Studio */ }
+  }
+
   function newJob(input, mode) {
     return {
       id: `fold-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -286,6 +318,7 @@
       log: [],
       result: null,
       error: '',
+      project: launchProject(),
     };
   }
 
@@ -382,7 +415,7 @@
     }
   }
 
-  async function finishStructure(job, { pdbText, source, sequence, uniprot, meta, plddt }) {
+  async function finishStructure(job, { pdbText, source, sequence, uniprot, meta, plddt, modelVersion }) {
     stageStart(job, 'parse', 'Identificando cadenas y carbonos alfa');
     const parsed = Core.parsePdb(pdbText, { plddt: false });
     if (!parsed.residueCount) throw new Error('El PDB no contiene carbonos alfa de una proteína. Comprueba el formato y el contenido.');
@@ -417,6 +450,15 @@
       fold: report.foldClass.label,
       source: source.label,
     };
+    recordFinishedMemory(job, {
+      report,
+      pdbText,
+      sequence: sequence || report.structure.sequence,
+      source,
+      meta,
+      plddt,
+      modelVersion,
+    });
   }
 
   /** Pipeline real de principio a fin. */
@@ -503,6 +545,7 @@
             experimental: false,
           };
           if (!sequence && af.sequence) sequence = af.sequence;
+          job.modelVersion = af.modelVersion || '';
         } catch (afError) {
           job.log.push({ t: Date.now(), text: `AlphaFold DB: ${afError.message}. Probando ESMFold.` });
           if (!sequence) throw afError;
@@ -530,6 +573,7 @@
           organism: uniprot?.organism || fetched.organism || '',
           description: uniprot?.proteinName || fetched.title || fetched.description || '',
         },
+        modelVersion: job.modelVersion || fetched.modelVersion || '',
       });
       if (options.referencePdb) {
         state.compareTarget = '';

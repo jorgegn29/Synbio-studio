@@ -91,7 +91,7 @@
         if(data.error){state.error=data.error;render();return;}
         if(kind==='landscape'){state.landscape={snapshot:snap,result:data.result,epoch:job};state.notice=`Paisaje calculado: ${data.result.feasible}/${data.result.total} estados factibles. Cada punto conserva su propia solución.`;}
         else if(kind==='calibrate'){state.calibration=data.result;state.notice='Ajuste calculado. Revisa los errores de calibración y validación antes de aplicarlo.';}
-        else {const record=(s,res)=>({id:'cg-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),at:new Date().toISOString(),name:s.name,fingerprint:C.fingerprint(s),snapshot:C.clone(s),result:res});
+          else {const record=(s,res)=>({id:'cg-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),at:new Date().toISOString(),name:s.name,fingerprint:C.fingerprint(s),snapshot:C.clone(s),result:res,project:projectAtLaunch});
           if(kind==='compare'){state.comparison=data.result.map((x,i)=>record(scenariosAtLaunch[i],x));state.history=[...state.comparison,...state.history].slice(0,12);recordFinishedMemory(state.comparison,projectAtLaunch);}
           else{const row=record(snap,data.result);state.history.unshift(row);state.history=state.history.slice(0,12);state.activeRun=row.id;recordFinishedMemory([row],projectAtLaunch);}state.notice='Ejecución terminada; entradas y resultados conservados en el registro.';persist();}
         render();};
@@ -119,7 +119,7 @@
       if(key==='simulation'){const row=state.history.find(r=>r.id===state.activeRun);if(!row||row.result?.base.status!=='optimal')throw Error('Ejecuta primero el modelo metabólico para enviar su referencia.');
         let fingerprint=row.fingerprint;
         try{
-          const project=launchProject();
+          const project=row.project||launchProject();
           const loaded=global.ResultMemoryCore?.load?.(global.localStorage);
           if(loaded?.store&&global.ResultMemoryCore.storedCellforgeFingerprint){
             fingerprint=global.ResultMemoryCore.storedCellforgeFingerprint(loaded.store,{project,snapshot:row.snapshot,fingerprint:row.fingerprint,result:row.result})||fingerprint;
