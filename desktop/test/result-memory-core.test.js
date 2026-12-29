@@ -1837,10 +1837,10 @@ test('history view hides the until control and other views keep it', () => {
   const renderEnd = workbench.indexOf('function recordDiagnosticsFromEditor');
   const renderSource = workbench.slice(renderStart, renderEnd);
   assert.equal(renderSource.includes('Historia hasta'), true);
-  assert.equal(renderSource.includes("state.view === 'history' ? ''"), true);
+  assert.equal(renderSource.includes("state.view === 'history' || state.view === 'check' ? ''"), true);
   assert.equal(renderSource.includes('data-rm="until"'), true);
   const untilAt = renderSource.indexOf('Historia hasta');
-  const gateAt = renderSource.lastIndexOf("state.view === 'history' ? ''", untilAt);
+  const gateAt = renderSource.lastIndexOf("state.view === 'history' || state.view === 'check' ? ''", untilAt);
   assert.equal(gateAt >= 0 && gateAt < untilAt, true);
   assert.equal(workbench.includes("if (target.dataset.rm === 'until')"), true);
 });
@@ -2421,6 +2421,7 @@ test('comparing different tools uses readable Spanish labels in the difference l
   assert.match(simToFold.text, /herramienta: Simulation Studio → Fold Studio/);
   assert.equal(simToFold.text.includes('simulation-studio'), false);
   assert.equal(simToFold.text.includes('fold-studio'), false);
+  assert.equal(simToFold.text.includes('La secuencia o las coordenadas de entrada cambiaron.'), false);
   const foldToFoundry = core.diffRuns(fold.store, fold.record.id, foundryRecord.record.id);
   assert.match(foldToFoundry.text, /herramienta: Fold Studio → Systems Foundry/);
   assert.equal(foldToFoundry.text.includes('systems-foundry'), false);

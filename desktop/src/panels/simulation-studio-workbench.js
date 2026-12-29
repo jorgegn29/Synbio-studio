@@ -223,6 +223,13 @@
   }
   global.SimulationStudio = { open, hide, isOpen, useHostContext,
     getCellForgeContext: () => ({ source: state.source, model: { ...state.model }, config: { ...state.config }, metrics: state.result ? { ...state.result.metrics } : null }),
+    getMemorySnapshot: () => ({
+      available: true,
+      source: state.source,
+      model: { ...state.model },
+      config: { ...state.config },
+      cellforgeReference: state.cellforgeReference ? { ...state.cellforgeReference } : null,
+    }),
     useCellForgeReference(record) {
       if (state.busy) throw new Error('Espera a que termine el cálculo de Simulación.');
       if (!record?.snapshot?.model || record.result?.base?.status !== 'optimal') throw new Error('Se necesita una ejecución óptima de CellForge.');

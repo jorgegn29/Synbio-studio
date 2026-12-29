@@ -7,10 +7,14 @@
     selected: null,
     compare: null,
     until: '',
+    followHistoryEnd: true,
+    historyWarning: '',
     view: 'graph',
     error: '',
     notice: '',
     sessionNotice: '',
+    check: null,
+    checkStale: false,
     yaw: 0.6,
     pitch: 0.35,
     zoom: 1,
@@ -53,12 +57,161 @@
     return C.load(storage());
   }
 
+  function applyHistoryWindow(store) {
+    const resolved = C.resolveHistoryUntil(store.records || [], {
+      until: state.until,
+      followEnd: state.followHistoryEnd,
+    });
+    state.until = resolved.until;
+    state.followHistoryEnd = resolved.followEnd;
+    state.historyWarning = resolved.warning || '';
+    return resolved;
+  }
+
   function visibleRecords(store) {
     const until = state.until;
     return (store.records || [])
       .filter((record) => !until || String(record.recordedAt) <= until)
       .slice()
       .sort((a, b) => String(a.recordedAt).localeCompare(String(b.recordedAt)));
+  }
+
+  function looksLikeLocalSequence(raw) {
+    const core = global.SynBioFoldStudioCore;
+    if (!core || typeof core.parseSequenceInput !== 'function') return null;
+    const parsed = core.parseSequenceInput(raw);
+    if (parsed && parsed.valid && parsed.sequence.length >= 16) return parsed.sequence;
+    if (typeof core.looksLikeDna === 'function' && core.looksLikeDna(raw) && typeof core.translateDna === 'function') {
+      const translated = core.translateDna(raw);
+      const sequence = translated && (translated.protein || translated.sequence);
+      if (sequence && String(sequence).length >= 16) return String(sequence);
+    }
+    return null;
+  }
+
+  function collectFoldStudioCurrent() {
+    const snap = global.FoldStudioWorkbench?.getMemorySnapshot?.();
+    if (!snap) {
+      return { available: false, reason: 'Fold Studio no está disponible en esta sesión.' };
+    }
+    const input = String(snap.input || '').trim();
+    const lastJobInput = String(snap.lastJobInput || '').trim();
+    const localSequence = looksLikeLocalSequence(input);
+    const sameAsLastJob = !!(input && lastJobInput && input === lastJobInput);
+    const loadedSequence = String(snap.sequence || '').replace(/\s+/g, '').toUpperCase();
+    const structureReady = !!(snap.provider && (snap.pdbText || snap.structureFingerprint));
+    if (sameAsLastJob && snap.sequence && snap.provider && snap.inputId) {
+      return {
+        available: true,
+        checkable: true,
+        input,
+        mode: snap.mode,
+        importPlddt: snap.importPlddt === true,
+        sequence: snap.sequence,
+        pdbText: snap.pdbText || '',
+        provider: snap.provider,
+        providerLabel: snap.providerLabel,
+        experimental: snap.experimental === true,
+        modelVersion: snap.modelVersion,
+        inputId: snap.inputId,
+        lastJobInput,
+      };
+    }
+    if (!lastJobInput && snap.sequence && snap.provider && snap.inputId && structureReady) {
+      return {
+        available: true,
+        checkable: true,
+        input,
+        mode: snap.mode,
+        importPlddt: snap.importPlddt === true,
+        sequence: snap.sequence,
+        pdbText: snap.pdbText || '',
+        provider: snap.provider,
+        providerLabel: snap.providerLabel,
+        experimental: snap.experimental === true,
+        modelVersion: snap.modelVersion,
+        inputId: snap.inputId,
+        lastJobInput,
+      };
+    }
+    if (localSequence) {
+      const sameLoadedSequence = !!(loadedSequence && loadedSequence === localSequence);
+      return {
+        available: true,
+        checkable: false,
+        input,
+        mode: snap.mode,
+        importPlddt: snap.importPlddt === true,
+        sequence: localSequence,
+        pdbText: sameLoadedSequence ? (snap.pdbText || '') : '',
+        provider: sameLoadedSequence ? (snap.provider || '') : '',
+        providerLabel: sameLoadedSequence ? (snap.providerLabel || '') : '',
+        experimental: sameLoadedSequence ? snap.experimental === true : false,
+        modelVersion: sameLoadedSequence ? (snap.modelVersion || '') : '',
+        inputId: sameLoadedSequence ? (snap.inputId || '') : '',
+        lastJobInput,
+        reason: 'La secuencia abierta se puede leer, pero el proveedor o las coordenadas actuales no se pueden reconstruir de forma fiable. No se marca como cambiado solo por faltar lastJobInput.',
+      };
+    }
+    return {
+      available: true,
+      checkable: false,
+      input,
+      mode: snap.mode,
+      sequence: loadedSequence,
+      lastJobInput,
+      reason: input
+        ? 'La entrada actual de Fold Studio es una accesión, un ID PDB u otro texto que exigiría red o un nuevo trabajo. Esta comprobación no descarga nada ni vuelve a plegar.'
+        : 'Fold Studio no tiene ahora una entrada abierta con la que reconstruir la huella.',
+    };
+  }
+
+  function collectCurrent() {
+    const tools = {};
+    const simulation = global.SimulationStudio?.getMemorySnapshot?.();
+    tools['simulation-studio'] = simulation && simulation.available
+      ? simulation
+      : { available: false, reason: 'Simulation Studio no expone ahora el modelo y la configuración abiertos.' };
+    tools.diagnostics = {
+      available: true,
+      sourceText: editorSource(),
+      fileName: global._synbioState?.activeFile?.name || '',
+    };
+    const cellforge = global.CellForgeWorkbench?.getMemorySnapshot?.();
+    tools.cellforge = cellforge && cellforge.available
+      ? cellforge
+      : { available: false, reason: 'CellForge no expone ahora el modelo, la configuración y las observaciones.' };
+    tools['fold-studio'] = collectFoldStudioCurrent();
+    const foundry = global.SystemsFoundryWorkbench?.getMemorySnapshot?.();
+    tools['systems-foundry'] = foundry && foundry.available
+      ? foundry
+      : { available: false, reason: (foundry && foundry.reason) || 'Systems Foundry no tiene ahora un programa válido.' };
+    return { project: currentProject(), tools };
+  }
+
+  function checkView() {
+    if (!state.check) {
+      return `<section class="rm-card"><h3>Comprobar con lo abierto ahora</h3><p>Pulsa el botón para comparar cada registro guardado con el estado actual de su herramienta. La comprobación es de solo lectura: no escribe en la memoria, no descarga nada y no vuelve a ejecutar simulaciones.</p></section>`;
+    }
+    const stale = state.checkStale
+      ? '<p class="rm-error" role="alert">El contenido abierto cambió después de esta comprobación. El resultado corresponde al momento anterior.</p>'
+      : '';
+    return `<section class="rm-card rm-check">
+      <h3>Comprobar con lo abierto ahora</h3>
+      <p>${esc(state.check.summary)} Comprobado el ${esc(formatDate(state.check.checkedAt))}.</p>
+      ${stale}
+      ${(state.check.warnings || []).map((warning) => `<p class="rm-error" role="alert">${esc(warning)}</p>`).join('')}
+      <ul class="rm-check-list">${(state.check.records || []).map((row) => `<li>
+        <p><b>${esc(toolLabel(row.tool))}</b> · ${esc(row.project)} · ${esc(formatDate(row.recordedAt))} · ${esc(row.statusLabel)}</p>
+        <p>${esc(row.reason)}</p>
+        ${row.changeKind === 'inherited' ? '<p>Cambio heredado de una dependencia declarada.</p>' : ''}
+        ${row.changeKind === 'own' ? '<p>Cambio propio de esta herramienta.</p>' : ''}
+        ${row.changeKind === 'own-and-inherited' ? '<p>Cambio propio y, además, cambio heredado de una dependencia declarada.</p>' : ''}
+        ${row.changes.length ? `<ul>${row.changes.map((line) => `<li>${esc(line.text)}</li>`).join('')}</ul>` : ''}
+        ${row.inherited.length ? `<ul>${row.inherited.map((item) => `<li>Cadena: ${esc(item.chain)}. ${esc(item.reason)}</li>`).join('')}</ul>` : ''}
+        ${row.warnings.length ? row.warnings.map((warning) => `<p class="rm-error" role="alert">${esc(warning)}</p>`).join('') : ''}
+      </li>`).join('')}</ul>
+    </section>`;
   }
 
   function toolLabel(tool) {
@@ -426,9 +579,10 @@
     if (!isOpen()) return;
     const loaded = loadStore();
     const store = loaded.store;
+    const historyWindow = applyHistoryWindow(store);
     const records = visibleRecords(store);
-    const times = (store.records || []).map((record) => record.recordedAt).sort();
-    if (!state.until && times.length) state.until = times[times.length - 1];
+    const times = historyWindow.times;
+    if (state.check) state.checkStale = C.checkIsStale(state.check, collectCurrent());
     const notices = [];
     if (loaded.unsupportedVersion != null) {
       notices.push('La memoria local usa una versión de esquema no admitida. No se sobrescribe.');
@@ -456,18 +610,21 @@
           <button data-rm="view-graph" ${state.view === 'graph' ? 'disabled' : ''}>Grafo 3D</button>
           <button data-rm="view-list" ${state.view === 'list' ? 'disabled' : ''}>Lista accesible</button>
           <button data-rm="view-history" ${state.view === 'history' ? 'disabled' : ''}>Historia del resultado</button>
+          <button data-rm="view-check" ${state.view === 'check' ? 'disabled' : ''}>Comprobar con lo abierto ahora</button>
         </div>
-        ${state.view === 'history' ? '' : `<label>Historia hasta <input data-rm="until" type="range" min="0" max="${Math.max(times.length - 1, 0)}" value="${Math.max(times.indexOf(state.until), 0)}"></label>
-        <p class="rm-muted">${esc(formatDate(state.until) || '')} · ${records.length} registro${records.length === 1 ? '' : 's'} visibles</p>`}
-        <div class="rm-layout${state.view === 'history' ? ' rm-layout-history' : ''}">
+        ${state.view === 'history' || state.view === 'check' ? '' : `<label>Historia hasta <input data-rm="until" type="range" min="0" max="${Math.max(times.length - 1, 0)}" value="${Math.max(historyWindow.index, 0)}"></label>
+        <p class="rm-muted">${esc(formatDate(state.until) || '')} · ${esc(C.visibleRecordLabel(records.length))}</p>
+        ${state.historyWarning ? `<p class="rm-error" role="alert">${esc(state.historyWarning)}</p>` : ''}
+        ${state.followHistoryEnd ? '' : '<p class="rm-muted">El deslizador está en un momento anterior. Los registros posteriores no se muestran hasta que lo muevas al final.</p>'}`}
+        <div class="rm-layout${state.view === 'history' || state.view === 'check' ? ' rm-layout-history' : ''}">
           <div>
-            <div id="rmScene" class="rm-scene" ${state.view === 'list' || state.view === 'history' ? 'hidden' : ''} role="img" aria-label="Grafo tridimensional de procedencia agrupado por proyecto"></div>
+            <div id="rmScene" class="rm-scene" ${state.view === 'list' || state.view === 'history' || state.view === 'check' ? 'hidden' : ''} role="img" aria-label="Grafo tridimensional de procedencia agrupado por proyecto"></div>
             <div class="rm-card">
               <h3>Lista de registros</h3>
               <div class="rm-list" role="listbox" aria-label="Registros de ejecuciones">${records.map((record) => `<button type="button" role="option" data-rm-select="${esc(record.id)}" aria-selected="${record.id === state.selected ? 'true' : 'false'}">${esc(toolLabel(record.tool))} · ${esc(record.project)} · ${esc(formatDate(record.recordedAt))}</button>`).join('')}</div>
             </div>
           </div>
-          <div id="rmDetail">${state.view === 'history' ? historyView(store) : detailView(store)}</div>
+          <div id="rmDetail">${state.view === 'history' ? historyView(store) : state.view === 'check' ? checkView() : detailView(store)}</div>
         </div>`);
     if (!empty && state.view === 'graph') mountGraph($('#rmScene'), store);
     else disposeGraph();
@@ -519,6 +676,21 @@
       if (key === 'view-graph') state.view = 'graph';
       if (key === 'view-list') { state.view = 'list'; disposeGraph(); }
       if (key === 'view-history') { state.view = 'history'; disposeGraph(); }
+      if (key === 'view-check') {
+        state.view = 'check';
+        disposeGraph();
+        const current = collectCurrent();
+        state.check = C.checkAgainstCurrent(loadStore().store, current, { checkedAt: new Date().toISOString() });
+        state.checkStale = false;
+        state.notice = 'Comprobación de solo lectura con lo abierto ahora. No se escribió en la memoria.';
+      }
+      if (key === 'run-check') {
+        const current = collectCurrent();
+        state.check = C.checkAgainstCurrent(loadStore().store, current, { checkedAt: new Date().toISOString() });
+        state.checkStale = false;
+        state.view = 'check';
+        state.notice = 'Comprobación de solo lectura con lo abierto ahora. No se escribió en la memoria.';
+      }
       if (key === 'download-corrupt-current' || key === 'download-corrupt-backup') {
         const exported = C.corruptExport(storage());
         const file = key === 'download-corrupt-backup' ? exported.backup : exported.current;
@@ -552,8 +724,11 @@
     const target = event.target;
     if (target.dataset.rm === 'until') {
       const loaded = loadStore();
-      const times = (loaded.store.records || []).map((record) => record.recordedAt).sort();
-      state.until = times[Number(target.value)] || '';
+      const times = C.historyTimes(loaded.store.records || []);
+      const index = Number(target.value);
+      state.until = times[index] || '';
+      state.followHistoryEnd = !times.length || index >= times.length - 1;
+      state.historyWarning = '';
       render();
     }
     if (target.dataset.rm === 'compare') {
@@ -573,7 +748,7 @@
     panel.dataset.workspacePerspective = 'result-memory';
     panel.classList.add('rm-host');
     panel.style.display = 'flex';
-    panel.innerHTML = `<div class="rm-shell"><header class="rm-header"><div><small>SYNBIO STUDIO / MEMORIA LOCAL</small><h2>Memoria de resultados</h2></div><div class="rm-actions"><button class="rm-primary" data-rm="record-diagnostics">Registrar diagnósticos del editor</button><button data-rm="close" aria-label="Cerrar memoria de resultados">×</button></div></header><main class="rm-body"><section class="rm-hero"><small>PROCEDENCIA DE CÁLCULOS LOCALES</small><h1>De dónde sale un resultado, qué cambió y qué evidencia hay.</h1><p>Registro local de ejecuciones de Simulation Studio, de CellForge, de trabajos terminados de Fold Studio, de ejecuciones de programa de Systems Foundry que terminan con estado completed y de diagnósticos pedidos o tomados al terminar un cálculo cuando la simulación procede de ese circuito. No sustituye a Mapa Vivo, Results Hub, Lab Run Center ni Lab Notebook. El SHA-256 detecta cambios accidentales; no es una firma. No se guardan trayectorias completas, vectores de flujo, coordenadas PDB ni artefactos completos de Systems Foundry. Si Simulation Studio guarda una referencia CellForge y hay exactamente un registro CellForge del mismo proyecto con esa huella, la procedencia enlaza esa ejecución. Un trabajo de Fold Studio o una ejecución de Systems Foundry no declara una relación con otro resultado guardado, así que no se inventan aristas de procedencia. Los trabajos antiguos ya guardados por Fold Studio y el historial de Systems Foundry hidratado desde IndexedDB no se registran al hidratarlos; no hay una acción para importarlos. La búsqueda de configuraciones, el benchmark, el ensayo de resiliencia y la inyección de fallos no se registran.</p></section><div id="rmStatus" aria-live="polite"></div><div id="rmMain"></div></main></div>`;
+    panel.innerHTML = `<div class="rm-shell"><header class="rm-header"><div><small>SYNBIO STUDIO / MEMORIA LOCAL</small><h2>Memoria de resultados</h2></div><div class="rm-actions"><button class="rm-primary" data-rm="record-diagnostics">Registrar diagnósticos del editor</button><button data-rm="run-check">Comprobar con lo abierto ahora</button><button data-rm="close" aria-label="Cerrar memoria de resultados">×</button></div></header><main class="rm-body"><section class="rm-hero"><small>PROCEDENCIA DE CÁLCULOS LOCALES</small><h1>De dónde sale un resultado, qué cambió y qué evidencia hay.</h1><p>Registro local de ejecuciones de Simulation Studio, de CellForge, de trabajos terminados de Fold Studio, de ejecuciones de programa de Systems Foundry que terminan con estado completed y de diagnósticos pedidos o tomados al terminar un cálculo cuando la simulación procede de ese circuito. No sustituye a Mapa Vivo, Results Hub, Lab Run Center ni Lab Notebook. El SHA-256 detecta cambios accidentales; no es una firma. No se guardan trayectorias completas, vectores de flujo, coordenadas PDB ni artefactos completos de Systems Foundry. Si Simulation Studio guarda una referencia CellForge y hay exactamente un registro CellForge del mismo proyecto con esa huella, la procedencia enlaza esa ejecución. Un trabajo de Fold Studio o una ejecución de Systems Foundry no declara una relación con otro resultado guardado, así que no se inventan aristas de procedencia. Los trabajos antiguos ya guardados por Fold Studio y el historial de Systems Foundry hidratado desde IndexedDB no se registran al hidratarlos; no hay una acción para importarlos. La búsqueda de configuraciones, el benchmark, el ensayo de resiliencia y la inyección de fallos no se registran. El botón «Comprobar con lo abierto ahora» compara cada registro con el estado actual de su herramienta, sin escribir en la memoria, sin descargar nada y sin volver a ejecutar cálculos. Si una herramienta no permite reconstruir la entrada actual, el registro queda como no comprobable.</p></section><div id="rmStatus" aria-live="polite"></div><div id="rmMain"></div></main></div>`;
     $('.rm-shell').addEventListener('click', action);
     $('.rm-shell').addEventListener('change', onChange);
     render();
