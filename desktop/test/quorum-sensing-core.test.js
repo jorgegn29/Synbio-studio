@@ -410,6 +410,51 @@ test('malformed input does not crash', () => {
   assert.deepEqual(core.evaluateSource('').diagnostics, []);
 });
 
+test('SdiA is an orphan receptor and never raises E-QS-PAIR or prints undefined', () => {
+  const withSynthase = 'quorum_sensing x {\n  synthase: LuxI\n  receptor: SdiA\n  host: E_coli\n}\n';
+  const withoutSynthase = 'quorum_sensing x {\n  receptor: SdiA\n  host: E_coli\n  external_signal: 3-oxo-C6-HSL\n}\n';
+  [withSynthase, withoutSynthase].forEach((text) => {
+    const found = codes(text);
+    const textMessages = messages(text);
+    assert.equal(found.includes('E-QS-PAIR'), false, textMessages);
+    assert.equal(found.some((code) => code.indexOf('E-QS') === 0), false, textMessages);
+    assert.equal(found.includes('W-QS-HOST') || found.includes('I-QS-HOST') || found.includes('I-QS'), true, textMessages);
+    assert.match(textMessages, /SdiA/);
+    assert.equal(textMessages.includes('undefined'), false, textMessages);
+  });
+});
+
+test('two orthogonal channels match by cognate compatibility, not declaration order', () => {
+  const grouped = [
+    'quorum_sensing two {',
+    '  synthase: LuxI',
+    '  synthase: LasI',
+    '  receptor: LasR',
+    '  receptor: LuxR',
+    '  host: E_coli',
+    '}',
+  ].join('\n');
+  const interleaved = [
+    'quorum_sensing two {',
+    '  synthase: LuxI',
+    '  receptor: LuxR',
+    '  synthase: LasI',
+    '  receptor: LasR',
+    '  host: E_coli',
+    '}',
+  ].join('\n');
+  [grouped, interleaved].forEach((text) => {
+    assert.equal(codes(text).includes('E-QS-PAIR'), false, messages(text));
+    assert.equal(messages(text).includes('undefined'), false, messages(text));
+  });
+
+  const mismatch = 'quorum_sensing mix {\n  synthase: LuxI\n  receptor: LasR\n  host: E_coli\n}\n';
+  assert.equal(codes(mismatch).includes('E-QS-PAIR'), true, messages(mismatch));
+  assert.match(messages(mismatch), /LuxI/);
+  assert.match(messages(mismatch), /LasR/);
+  assert.equal(messages(mismatch).includes('undefined'), false, messages(mismatch));
+});
+
 test('coverage stays aligned with the engine and the repressilator stays quiet for this rule', () => {
   const diag = require('../src/panels/bio-diagnostics-engine.js');
   const coverage = require('../src/panels/diagnostic-coverage-core.js');

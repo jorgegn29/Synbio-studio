@@ -367,10 +367,11 @@
   }
 
   function diagnostic(code, severity, message, line, extra) {
+    const text = String(message == null ? '' : message).replace(/\bundefined\b/g, 'pieza no nombrada');
     return Object.assign({
       code: code,
       severity: severity,
-      message: message,
+      message: text,
       line: line || 1,
     }, extra || {});
   }
@@ -715,6 +716,72 @@
     return found;
   }
 
+  function partName(sys, role) {
+    if (!sys) return role === 'receptor' ? 'receptor' : 'sintasa';
+    if (sys.id === 'sdia') return 'SdiA';
+    const label = String(sys.label || '');
+    const parts = label.split('/');
+    if (role === 'receptor') return parts[1] || parts[0] || label || 'receptor';
+    return parts[0] || label || 'sintasa';
+  }
+
+  function cognateReceptors(receptorSystems) {
+    return receptorSystems.filter(function (rec) { return rec && rec.id !== 'sdia'; });
+  }
+
+  function partsCompatible(syn, rec) {
+    if (!syn || !rec || rec.id === 'sdia') return false;
+    if (syn.id === rec.id) return true;
+    return !!(syn.signal && rec.signal && syn.signal === rec.signal);
+  }
+
+  function maxMatching(synthases, receptors) {
+    const matchOfReceptor = [];
+    function dfs(synIndex, seen) {
+      for (let recIndex = 0; recIndex < receptors.length; recIndex += 1) {
+        if (seen[recIndex] || !partsCompatible(synthases[synIndex], receptors[recIndex])) continue;
+        seen[recIndex] = true;
+        if (matchOfReceptor[recIndex] == null || dfs(matchOfReceptor[recIndex], seen)) {
+          matchOfReceptor[recIndex] = synIndex;
+          return true;
+        }
+      }
+      return false;
+    }
+    let size = 0;
+    for (let synIndex = 0; synIndex < synthases.length; synIndex += 1) {
+      if (dfs(synIndex, [])) size += 1;
+    }
+    return size;
+  }
+
+  function incoherentPairs(synthases, receptors) {
+    const pairs = [];
+    if (!synthases.length || !receptors.length) return pairs;
+    if (maxMatching(synthases, receptors) >= Math.min(synthases.length, receptors.length)) return pairs;
+    synthases.forEach(function (syn) {
+      receptors.forEach(function (rec) {
+        if (!partsCompatible(syn, rec)) pairs.push({ syn: syn, rec: rec });
+      });
+    });
+    return pairs;
+  }
+
+  function signalFitsDeclaredParts(signal, synthases, receptors) {
+    if (!signal || !signal.known) return true;
+    const cognate = cognateReceptors(receptors);
+    if (!synthases.length && !cognate.length) return true;
+    const fitsSynth = synthases.some(function (syn) {
+      const expected = classifySignal(syn.signalLabel);
+      return expected && signalsCompatible(signal, expected);
+    });
+    const fitsRec = cognate.some(function (rec) {
+      const expected = classifySignal(rec.signalLabel);
+      return expected && signalsCompatible(signal, expected);
+    });
+    return fitsSynth || fitsRec;
+  }
+
   function problemsOf(design, context) {
     const out = [];
     const line = design.line;
@@ -746,87 +813,39 @@
       ));
     }
 
-    const secondarySynth = uniqueKnownSystems(channel.synthases.filter(function (_, index) {
-      return index > 0;
-    }), 'synthase');
-    const primarySynth = uniqueKnownSystems(channel.synthases.slice(0, 1), 'synthase');
-    const primaryRec = uniqueKnownSystems(channel.receptors.slice(0, 1), 'receptor');
-    const pairedSynth = channel.synthases.length > 1 && channel.receptors.length > 1 ? primarySynth : synthaseSystems;
-    const pairedRec = channel.synthases.length > 1 && channel.receptors.length > 1 ? primaryRec : receptorSystems;
-    void secondarySynth;
-
     if (!splitOk) {
-      pairedSynth.forEach(function (syn) {
-        pairedRec.forEach(function (rec) {
-          if (syn.id === rec.id) return;
-          if (syn.signal && rec.signal && syn.signal === rec.signal) return;
-          pairMismatch(syn, rec, syn.label.split('/')[0] + ' con ' + rec.label.split('/')[1] + ', que no forman el mismo canal');
-        });
+      incoherentPairs(synthaseSystems, cognateReceptors(receptorSystems)).forEach(function (pair) {
+        pairMismatch(
+          pair.syn,
+          pair.rec,
+          partName(pair.syn, 'synthase') + ' con ' + partName(pair.rec, 'receptor') + ', que no forman el mismo canal',
+        );
       });
-      if (channel.synthases.length > 1 && channel.receptors.length > 1) {
-        const synB = uniqueKnownSystems(channel.synthases.slice(1), 'synthase');
-        const recB = uniqueKnownSystems(channel.receptors.slice(1), 'receptor');
-        synB.forEach(function (syn) {
-          recB.forEach(function (rec) {
-            if (syn.id === rec.id) return;
-            if (syn.signal && rec.signal && syn.signal === rec.signal) return;
-            pairMismatch(syn, rec, syn.label.split('/')[0] + ' con ' + rec.label.split('/')[1] + ', que no forman el mismo canal');
-          });
-        });
-      }
     } else {
       design.populations.forEach(function (pop) {
         const syn = uniqueKnownSystems(pop.synthases, 'synthase');
-        const rec = uniqueKnownSystems(pop.receptors, 'receptor');
-        syn.forEach(function (s) {
-          rec.forEach(function (r) {
-            if (s.id !== r.id && !(s.signal && r.signal && s.signal === r.signal)) {
-              pairMismatch(s, r, s.label.split('/')[0] + ' con ' + r.label.split('/')[1] + ' en la misma población');
-            }
-          });
+        const rec = cognateReceptors(uniqueKnownSystems(pop.receptors, 'receptor'));
+        incoherentPairs(syn, rec).forEach(function (pair) {
+          pairMismatch(
+            pair.syn,
+            pair.rec,
+            partName(pair.syn, 'synthase') + ' con ' + partName(pair.rec, 'receptor') + ' en la misma población',
+          );
         });
       });
     }
 
-    const multiChannel = channel.synthases.length > 1 || channel.receptors.length > 1 || signals.length > 1;
-    if (!multiChannel) {
-      signals.forEach(function (signal) {
-        if (!signal.known) return;
-        synthaseSystems.forEach(function (syn) {
-          const expected = classifySignal(syn.signalLabel);
-          if (expected && !signalsCompatible(signal, expected) && syn.signal !== signal.id) {
-            if (!(syn.chain === signal.chain && syn.mod === signal.mod)) {
-              pairMismatch(syn, signal, syn.label.split('/')[0] + ' con la señal ' + signal.label + ', distinta de ' + syn.signalLabel);
-            }
-          }
-        });
-        receptorSystems.forEach(function (rec) {
-          if (rec.id === 'sdia') return;
-          const expected = classifySignal(rec.signalLabel);
-          if (expected && rec.signal && rec.signal !== signal.id && !(rec.chain === signal.chain && rec.mod === signal.mod)) {
-            pairMismatch(rec, signal, rec.label.split('/')[1] + ' con la señal ' + signal.label + ', distinta de ' + rec.signalLabel);
-          }
-        });
-      });
-    } else {
-      const primarySignal = signals[0];
-      const secondarySignal = signals[1];
-      if (primarySignal && primarySignal.known && primarySynth[0]) {
-        const expected = classifySignal(primarySynth[0].signalLabel);
-        if (expected && !signalsCompatible(primarySignal, expected)) {
-          pairMismatch(primarySynth[0], primarySignal, primarySynth[0].label.split('/')[0] + ' con la señal ' + primarySignal.label + ', distinta de ' + primarySynth[0].signalLabel);
-        }
+    signals.forEach(function (signal) {
+      if (!signal.known) return;
+      if (signalFitsDeclaredParts(signal, synthaseSystems, receptorSystems)) return;
+      const syn = synthaseSystems[0];
+      const rec = cognateReceptors(receptorSystems)[0];
+      if (syn) {
+        pairMismatch(syn, signal, partName(syn, 'synthase') + ' con la señal ' + signal.label + ', distinta de ' + syn.signalLabel);
+      } else if (rec) {
+        pairMismatch(rec, signal, partName(rec, 'receptor') + ' con la señal ' + signal.label + ', distinta de ' + rec.signalLabel);
       }
-      if (secondarySignal && secondarySignal.known) {
-        const synB = uniqueKnownSystems(channel.synthases.slice(1), 'synthase')[0];
-        if (synB) {
-          const expected = classifySignal(synB.signalLabel);
-          if (expected && !signalsCompatible(secondarySignal, expected)) {
-            pairMismatch(synB, secondarySignal, synB.label.split('/')[0] + ' con la señal ' + secondarySignal.label + ', distinta de ' + synB.signalLabel);
-          }
-        }
-      }
-    }
+    });
 
     const esaDeclared = channel.receptors.some(function (name) { return geneKey(name) === 'esar'; })
       || channel.synthases.some(function (name) { return geneKey(name) === 'esai'; });
