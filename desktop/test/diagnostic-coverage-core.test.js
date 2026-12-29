@@ -140,6 +140,7 @@ test('a complete declared design stays under the warning and covers every applic
     '  cbe beCov { editor: BE4max spacer: "TTTATTCGTGGATTTATTTA" position: 7 cas: SpCas9 pam: NGG }',
     '  riboswitch rCov { type: "theophylline" mechanism: "translational_ON" kd: 0.1 dynamic_range: 20 }',
     '  genetic_code_expansion gceCov { cds: "ATGAAATAGGCCTAA" reassigned_codon: TAG ncaa: pAzF orthogonal_pair: "Mj-TyrRS/tRNA" host: E_coli rf1_deleted: true }',
+    '  quorum_sensing qCov { synthase: LuxI receptor: LuxR signal: 3-oxo-C6-HSL promoter: pLux host: E_coli }',
     '  synbio.lock',
     '}',
   ].join('\n');
@@ -534,6 +535,22 @@ test('genetic code expansion coverage matches the engine for a declared block an
   });
 });
 
+test('quorum sensing coverage matches the engine for a declared block and stays missing without one', () => {
+  const diag = require('../src/panels/bio-diagnostics-engine.js');
+  const block = 'quorum_sensing { synthase: LuxI receptor: LuxR signal: 3-oxo-C6-HSL promoter: pLux host: E_coli }';
+  const silent = 'circuit Quiet {\n  gene: GFP\n}\n';
+  const commented = '// quorum_sensing { synthase: LuxI receptor: LuxR }\n';
+
+  assert.equal(diag.runDiagnostics(block).some((item) => item.code === 'I-QS'), true);
+  assert.equal(row(core.evaluate(block), 'QuorumSensing').status, core.EXECUTED);
+  assert.equal(row(core.evaluate(block), 'QuorumSensing').rule, 54);
+
+  [silent, commented, ''].forEach((text) => {
+    assert.deepEqual(diag.runDiagnostics(text).filter((item) => item.source === 'QuorumSensing'), [], text);
+    assert.equal(row(core.evaluate(text), 'QuorumSensing').status, core.MISSING, text);
+  });
+});
+
 test('a genetic-code-expansion catalog reference that resolves to spaces or separators is not EJECUTADA', () => {
   const emptyRef = 'sequence empty_ref = "   "\ngenetic_code_expansion { cds: empty_ref }\n';
   const sepRef = 'sequence sep_ref = " + , | "\ngenetic_code_expansion { cds: sep_ref }\n';
@@ -766,6 +783,7 @@ test('diagnostics rule emits W-COV and I-COV without replacing other sources', (
     '  cbe beCov { editor: BE4max spacer: "TTTATTCGTGGATTTATTTA" position: 7 cas: SpCas9 pam: NGG }',
     '  riboswitch rCov { type: "theophylline" mechanism: "translational_ON" kd: 0.1 dynamic_range: 20 }',
     '  genetic_code_expansion gceCov { cds: "ATGAAATAGGCCTAA" reassigned_codon: TAG ncaa: pAzF orthogonal_pair: "Mj-TyrRS/tRNA" host: E_coli rf1_deleted: true }',
+    '  quorum_sensing qCov { synthase: LuxI receptor: LuxR signal: 3-oxo-C6-HSL promoter: pLux host: E_coli }',
     '  synbio.lock',
     '}',
   ].join('\n');
