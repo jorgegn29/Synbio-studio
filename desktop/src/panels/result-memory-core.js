@@ -1,8 +1,8 @@
 /* Local memory of computational runs.
    Records Simulation Studio results, CellForge metabolic runs, finished
-   Fold Studio jobs and diagnostics snapshots: tool, project, input
-   fingerprint, parameters, seed, summary metrics, output fingerprint,
-   associated diagnostics, and real dependencies.
+   Fold Studio jobs, finished Systems Foundry program runs and diagnostics
+   snapshots: tool, project, input fingerprint, parameters, seed, summary
+   metrics, output fingerprint, associated diagnostics, and real dependencies.
    Each record carries a SHA-256 digest of its canonical payload. That digest
    detects accidental alteration and missing references. It is not a signature
    and it does not prove who produced the record. Full trajectories, flux
@@ -587,6 +587,169 @@
     return recordRun(store, foldStudioInput(input));
   }
 
+  const FOUNDRY_SCALAR_CAP = 12;
+  const FOUNDRY_REQUIREMENT_CAP = 12;
+
+  function isNonEmptyObject(value) {
+    return isObject(value) && Object.keys(value).length > 0;
+  }
+
+  function foundryProgramOf(snapshot, result) {
+    if (snapshot && isObject(snapshot.program)) return snapshot.program;
+    if (result && isObject(result.program)) return result.program;
+    return null;
+  }
+
+  function foundryPolicyOf(snapshot, result) {
+    const source = (result && isObject(result.policy) && result.policy)
+      || (snapshot && isObject(snapshot.policy) && snapshot.policy)
+      || {};
+    return plain({
+      concurrency: source.concurrency,
+      budgetBytes: source.budgetBytes,
+      retries: source.retries,
+      faults: source.faults,
+    }) || {};
+  }
+
+  function foundrySeed(program) {
+    const nodes = Array.isArray(program && program.nodes) ? program.nodes : [];
+    for (const node of nodes) {
+      const seed = node && node.params && node.params.config ? node.params.config.seed : undefined;
+      if (seedOf(seed) != null) return seed;
+    }
+    return null;
+  }
+
+  function foundryRequirementSummary(requirements) {
+    const rows = Array.isArray(requirements) ? requirements : [];
+    if (!rows.length) {
+      return { status: 'none', pass: 0, fail: 0, unavailable: 0, items: [], omitted: 0 };
+    }
+    const items = rows.slice(0, FOUNDRY_REQUIREMENT_CAP).map((row) => ({
+      id: text(row && row.id).slice(0, 80),
+      status: text(row && row.status) || 'unavailable',
+      value: finiteOrNull(row && row.value),
+      unit: text(row && row.unit).slice(0, 40),
+    }));
+    const pass = rows.filter((row) => row && row.status === 'pass').length;
+    const fail = rows.filter((row) => row && row.status === 'fail').length;
+    const unavailable = rows.filter((row) => !row || row.status === 'unavailable' || !row.status).length;
+    let status = 'pass';
+    if (unavailable) status = 'unavailable';
+    else if (fail) status = 'fail';
+    return {
+      status,
+      pass,
+      fail,
+      unavailable,
+      items,
+      omitted: Math.max(0, rows.length - items.length),
+    };
+  }
+
+  function foundryScalars(run, program) {
+    const artifacts = run && isObject(run.artifacts) ? run.artifacts : {};
+    const nodes = Array.isArray(program && program.nodes) ? program.nodes : [];
+    const preferred = [];
+    const rest = [];
+    const seen = new Set();
+    const requirements = Array.isArray(program && program.requirements) ? program.requirements : [];
+    for (const req of requirements) {
+      const nodeId = text(req && req.node);
+      const portName = text(req && req.port);
+      const key = `${nodeId}.${portName}`;
+      if (!nodeId || !portName || seen.has(key)) continue;
+      const port = artifacts[nodeId] && artifacts[nodeId][portName];
+      if (port && port.type === 'quantity' && Number.isFinite(Number(port.value))) {
+        preferred.push({
+          node: nodeId,
+          port: portName,
+          value: Number(port.value),
+          unit: text(port.unit || req.unit).slice(0, 40),
+        });
+        seen.add(key);
+      }
+    }
+    for (const node of nodes) {
+      const ports = artifacts[node && node.id];
+      if (!isObject(ports)) continue;
+      for (const portName of Object.keys(ports).sort()) {
+        const key = `${node.id}.${portName}`;
+        if (seen.has(key)) continue;
+        const port = ports[portName];
+        if (port && port.type === 'quantity' && Number.isFinite(Number(port.value))) {
+          rest.push({
+            node: text(node.id),
+            port: text(portName),
+            value: Number(port.value),
+            unit: text(port.unit).slice(0, 40),
+          });
+          seen.add(key);
+        }
+      }
+    }
+    const all = preferred.concat(rest);
+    return {
+      values: all.slice(0, FOUNDRY_SCALAR_CAP),
+      omitted: Math.max(0, all.length - FOUNDRY_SCALAR_CAP),
+    };
+  }
+
+  function systemsFoundryInput(input) {
+    const source = input || {};
+    const run = source.run && typeof source.run === 'object' ? source.run : source;
+    const program = foundryProgramOf(source, run) || {};
+    const programName = text(program.name) || 'Systems Foundry';
+    const nodes = Array.isArray(program.nodes) ? program.nodes.length : finiteOrNull(source.nodes);
+    const engine = text(source.engine || run.engine) || 'systems-foundry';
+    const policy = foundryPolicyOf(source, run);
+    const requirements = foundryRequirementSummary(run.requirements || source.requirements);
+    const scalars = foundryScalars(run, program);
+    const programFingerprint = fingerprint(program);
+    const parameters = {
+      programName,
+      nodes,
+      requirementCount: Array.isArray(program.requirements) ? program.requirements.length : requirements.items.length,
+      engine,
+      kind: text(source.kind) || 'run',
+      policy,
+      programFingerprint,
+    };
+    const metrics = plain({
+      status: text(run.status || source.status),
+      nodes,
+      requirements: requirements.status,
+      requirementsPass: requirements.pass,
+      requirementsFail: requirements.fail,
+      requirementsUnavailable: requirements.unavailable,
+      requirementItems: requirements.items,
+      requirementsOmitted: requirements.omitted || undefined,
+      values: scalars.values,
+      valuesOmitted: scalars.omitted || undefined,
+    }) || {};
+    return {
+      tool: 'systems-foundry',
+      project: source.project,
+      model: programName,
+      parameters,
+      seed: foundrySeed(program),
+      metrics,
+      recordedAt: source.recordedAt || run.at,
+      inputFingerprint: fingerprint({
+        tool: 'systems-foundry',
+        engine,
+        program,
+        policy,
+      }),
+      outputFingerprint: fingerprint({ metrics }),
+    };
+  }
+
+  function recordSystemsFoundry(store, input) {
+    return recordRun(store, systemsFoundryInput(input));
+  }
+
   function defaultCompareRecord(records, selected) {
     if (!selected) return null;
     const others = (Array.isArray(records) ? records : []).filter((item) => item && item.id !== selected.id);
@@ -783,7 +946,12 @@
     }
     const lines = [];
     if (left.tool !== right.tool) {
-      lines.push({ field: 'tool', before: left.tool, after: right.tool, text: `herramienta: ${left.tool} → ${right.tool}` });
+      lines.push({
+        field: 'tool',
+        before: left.tool,
+        after: right.tool,
+        text: `herramienta: ${historyToolLabel(left.tool)} → ${historyToolLabel(right.tool)}`,
+      });
     }
     if (left.project !== right.project) {
       lines.push({ field: 'project', before: left.project, after: right.project, text: `proyecto: ${left.project} → ${right.project}` });
@@ -810,7 +978,9 @@
         after: right.inputFingerprint,
         text: left.tool === 'fold-studio' || right.tool === 'fold-studio'
           ? 'La secuencia o las coordenadas de entrada cambiaron.'
-          : 'El contenido del modelo o las observaciones cambiaron.',
+          : left.tool === 'systems-foundry' || right.tool === 'systems-foundry'
+            ? 'El programa o la política de ejecución cambiaron.'
+            : 'El contenido del modelo o las observaciones cambiaron.',
       });
     }
     diffValues(left.metrics, right.metrics, 'métrica', lines);
@@ -884,6 +1054,15 @@
             to: record.id,
             basis: 'changed-parameter',
             text: 'La secuencia o las coordenadas de entrada cambiaron.',
+          });
+        } else if (record.tool === 'systems-foundry' || other.tool === 'systems-foundry') {
+          rows.push({
+            kind: 'deterministic',
+            relation: 'contextualizes',
+            from: other.id,
+            to: record.id,
+            basis: 'changed-parameter',
+            text: 'El programa o la política de ejecución cambiaron.',
           });
         }
       }
@@ -1041,6 +1220,7 @@
     if (tool === 'diagnostics') return 'Diagnósticos';
     if (tool === 'cellforge') return 'CellForge';
     if (tool === 'fold-studio') return 'Fold Studio';
+    if (tool === 'systems-foundry') return 'Systems Foundry';
     return tool || 'herramienta';
   }
 
@@ -1114,6 +1294,8 @@
         lines.push('Procedencia: esta ejecución CellForge no declara una fuente guardada.');
       } else if (record.tool === 'fold-studio') {
         lines.push('Procedencia: este trabajo de Fold Studio no declara una fuente guardada.');
+      } else if (record.tool === 'systems-foundry') {
+        lines.push('Procedencia: esta ejecución de Systems Foundry no declara una fuente guardada.');
       } else {
         lines.push('Procedencia: este registro no declara diagnósticos guardados ni una dependencia externa.');
       }
@@ -1838,6 +2020,12 @@
     ));
   }
 
+  function persistSystemsFoundry(storage, input) {
+    return persistRecord(storage, (store) => recordSystemsFoundry(store, input), (store, result) => (
+      result.record && byId(store, result.record.id)
+    ));
+  }
+
   function persistEvidence(storage, input) {
     return persistRecord(storage, (store) => declareEvidence(store, input), (store, result) => (
       result.link && (store.evidence || []).find((link) => link.id === result.link.id)
@@ -1932,11 +2120,42 @@
     }
   }
 
+  function cellforgeInputsReady(snapshot, result) {
+    if (!isNonEmptyObject(snapshot) || !isNonEmptyObject(result)) return false;
+    const snap = isObject(snapshot.snapshot) ? snapshot.snapshot : snapshot;
+    if (!isObject(snap.model) || !isObject(snap.config) || !isObject(result.base)) return false;
+    const model = snap.model;
+    if (!text(model.id) && !text(model.name) && !Array.isArray(model.reactions)) return false;
+    if (!text(result.base.status) && finiteOrNull(result.base.objective) == null) return false;
+    return true;
+  }
+
+  function foldStudioInputsReady(snapshot, result) {
+    if (!isNonEmptyObject(snapshot) || !isNonEmptyObject(result)) return false;
+    const report = isObject(result.report) ? result.report : result;
+    return isObject(report) && report.ok === true && isObject(report.structure);
+  }
+
+  function systemsFoundryInputsReady(snapshot, result) {
+    if (!isNonEmptyObject(snapshot) || !isNonEmptyObject(result)) return false;
+    const program = foundryProgramOf(snapshot, result);
+    if (!isObject(program) || !Array.isArray(program.nodes) || !program.nodes.length) return false;
+    return text(result.status) !== '' || isObject(result.artifacts) || Array.isArray(result.requirements);
+  }
+
   function recordFinishedCellForge(storage, snapshot, result) {
     if (snapshot == null || result == null) {
       return {
         saved: false,
         error: 'Faltan las entradas de la ejecución CellForge.',
+        record: null,
+        duplicate: false,
+      };
+    }
+    if (!cellforgeInputsReady(snapshot, result)) {
+      return {
+        saved: false,
+        error: 'Las entradas de la ejecución CellForge están vacías o incompletas.',
         record: null,
         duplicate: false,
       };
@@ -1974,6 +2193,14 @@
     if (status && status !== 'done') {
       return { saved: false, skipped: true, error: null, record: null, duplicate: false };
     }
+    if (!foldStudioInputsReady(snapshot, result)) {
+      return {
+        saved: false,
+        error: 'Las entradas del trabajo de Fold Studio están vacías o incompletas.',
+        record: null,
+        duplicate: false,
+      };
+    }
     const report = output.report && typeof output.report === 'object' ? output.report : output;
     if (!report || report.ok === false) {
       return { saved: false, skipped: true, error: null, record: null, duplicate: false };
@@ -1994,6 +2221,51 @@
         report,
         pdbText: output.pdbText != null ? output.pdbText : snap.pdbText,
         structureFingerprint: snap.structureFingerprint,
+      });
+    } catch (error) {
+      return { saved: false, error: error && error.message, record: null, duplicate: false };
+    }
+  }
+
+  function recordFinishedSystemsFoundry(storage, snapshot, result) {
+    if (snapshot == null || result == null) {
+      return {
+        saved: false,
+        error: 'Faltan las entradas de la ejecución de Systems Foundry.',
+        record: null,
+        duplicate: false,
+      };
+    }
+    if (!systemsFoundryInputsReady(snapshot, result)) {
+      return {
+        saved: false,
+        error: 'Las entradas de la ejecución de Systems Foundry están vacías o incompletas.',
+        record: null,
+        duplicate: false,
+      };
+    }
+    const snap = snapshot;
+    const run = result;
+    const kind = text(snap.kind || run.kind) || 'run';
+    const status = text(snap.status || run.status);
+    if (snap.hydrated === true || snap.fromHydration === true) {
+      return { saved: false, skipped: true, error: null, record: null, duplicate: false };
+    }
+    if (kind !== 'run') {
+      return { saved: false, skipped: true, error: null, record: null, duplicate: false };
+    }
+    if (status !== 'completed') {
+      return { saved: false, skipped: true, error: null, record: null, duplicate: false };
+    }
+    try {
+      return persistSystemsFoundry(storage, {
+        project: snap.project,
+        program: foundryProgramOf(snap, run),
+        policy: snap.policy || run.policy,
+        engine: snap.engine || run.engine,
+        kind,
+        recordedAt: snap.recordedAt || run.at,
+        run,
       });
     } catch (error) {
       return { saved: false, error: error && error.message, record: null, duplicate: false };
@@ -2083,10 +2355,12 @@
     recordDiagnostics,
     recordCellForge,
     recordFoldStudio,
+    recordSystemsFoundry,
     simulationInput,
     diagnosticsInput,
     cellforgeInput,
     foldStudioInput,
+    systemsFoundryInput,
     defaultCompareRecord,
     storedCellforgeFingerprint,
     resolveCellforgeReference,
@@ -2105,10 +2379,12 @@
     persistDiagnostics,
     persistCellForge,
     persistFoldStudio,
+    persistSystemsFoundry,
     persistEvidence,
     recordFinishedSimulation,
     recordFinishedCellForge,
     recordFinishedFoldStudio,
+    recordFinishedSystemsFoundry,
     derivesFromEditor,
     summarizeMarker,
     plain,

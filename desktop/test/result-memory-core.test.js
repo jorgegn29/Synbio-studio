@@ -7,6 +7,8 @@ const lock = require('../src/panels/repro-lockfile-core.js');
 const sim = require('../src/panels/simulation-studio-core.js');
 const cellforge = require('../src/panels/cellforge-core.js');
 const foldCore = require('../src/panels/fold-studio-core.js');
+const foundry = require('../src/panels/systems-foundry-core.js');
+const foundryRuntime = require('../src/panels/systems-foundry-runtime.js');
 
 function memoryStorage(initial) {
   const data = { ...(initial || {}) };
@@ -2146,5 +2148,281 @@ test('compare defaults to a record of the same tool and model when one exists', 
   const detailEnd = workbench.indexOf('function historyView');
   const detailSource = workbench.slice(detailStart, detailEnd);
   assert.equal(detailSource.includes('others[0] && others[0].id'), false);
+});
+
+function foundryProgram(overrides = {}) {
+  return {
+    format: 'systems-foundry',
+    version: 1,
+    name: 'Escalar de memoria',
+    nodes: [{ id: 'capacity', op: 'scalar', params: { value: 1, kind: 'factor', unit: '1' } }],
+    requirements: [{ id: 'cap', node: 'capacity', port: 'value', min: 0.5, unit: '1' }],
+    ...overrides,
+  };
+}
+
+async function foundryRun(program = foundryProgram(), options = {}) {
+  return foundryRuntime.execute(program, options);
+}
+
+function foundryPayload(run, overrides = {}) {
+  return {
+    project: 'repressilator',
+    program: run.program,
+    kind: 'run',
+    policy: run.policy,
+    engine: run.engine,
+    recordedAt: '2026-12-29T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+test('records a finished Systems Foundry run with summary metrics and without full artifacts', async () => {
+  const run = await foundryRun();
+  const result = core.recordSystemsFoundry(core.emptyStore(), {
+    ...foundryPayload(run),
+    run,
+  });
+  assert.equal(result.duplicate, false);
+  const record = result.record;
+  assert.equal(record.tool, 'systems-foundry');
+  assert.equal(record.project, 'repressilator');
+  assert.equal(record.model, 'Escalar de memoria');
+  assert.equal(record.metrics.status, 'completed');
+  assert.equal(record.metrics.nodes, 1);
+  assert.equal(record.metrics.requirements, 'pass');
+  assert.equal(record.metrics.values[0].value, 1);
+  assert.equal(record.metrics.values[0].unit, '1');
+  assert.equal(record.inputFingerprint.length, 64);
+  assert.equal(record.outputFingerprint.length, 64);
+  assert.equal(record.digest, core.digestOf(record));
+  const stored = JSON.stringify(record);
+  assert.equal(stored.includes('elapsedMs'), false);
+  assert.equal(record.metrics.artifacts, undefined);
+  assert.equal(record.parameters.program, undefined);
+  assert.equal(stored.includes('"events"'), false);
+  assert.equal(stored.includes('"tasks"'), false);
+  assert.equal((record.dependencies || []).length, 0);
+  assert.notEqual(record.inputFingerprint, run.programHash);
+});
+
+test('Systems Foundry output fingerprint ignores execution time and caps stored scalars', async () => {
+  const run = await foundryRun();
+  const first = core.recordSystemsFoundry(core.emptyStore(), { ...foundryPayload(run), run });
+  const timed = {
+    ...run,
+    stats: { ...run.stats, elapsedMs: 9999 },
+    at: '2026-12-29T11:00:00.000Z',
+  };
+  const second = core.recordSystemsFoundry(first.store, {
+    ...foundryPayload(timed, { recordedAt: '2026-12-29T11:00:00.000Z' }),
+    run: timed,
+  });
+  assert.equal(second.duplicate, true);
+  assert.equal(first.record.outputFingerprint, second.record.outputFingerprint);
+
+  const manyNodes = [];
+  const manyRequirements = [];
+  for (let i = 0; i < 16; i++) {
+    const id = `s${i}`;
+    manyNodes.push({ id, op: 'scalar', params: { value: i + 1, kind: 'factor', unit: '1' } });
+    manyRequirements.push({ id: `r${i}`, node: id, port: 'value', min: 0, unit: '1' });
+  }
+  const wide = await foundryRun(foundryProgram({
+    name: 'Muchos escalares',
+    nodes: manyNodes,
+    requirements: manyRequirements,
+  }));
+  const capped = core.recordSystemsFoundry(core.emptyStore(), { ...foundryPayload(wide), run: wide });
+  assert.equal(capped.record.metrics.values.length, 12);
+  assert.equal(capped.record.metrics.valuesOmitted, 4);
+  assert.equal(capped.record.metrics.requirementItems.length, 12);
+  assert.equal(capped.record.metrics.requirementsOmitted, 4);
+});
+
+test('deduplicates Systems Foundry records only when input and output fingerprints match', async () => {
+  const run = await foundryRun();
+  const first = core.recordSystemsFoundry(core.emptyStore(), { ...foundryPayload(run), run });
+  const same = core.recordSystemsFoundry(first.store, {
+    ...foundryPayload(run, { recordedAt: '2026-12-29T11:00:00.000Z' }),
+    run,
+  });
+  assert.equal(same.duplicate, true);
+  assert.equal(same.store.records.length, 1);
+  const changedProgram = foundryProgram({
+    nodes: [{ id: 'capacity', op: 'scalar', params: { value: 2, kind: 'factor', unit: '1' } }],
+  });
+  const changedRun = await foundryRun(changedProgram);
+  const changed = core.recordSystemsFoundry(same.store, {
+    ...foundryPayload(changedRun, { recordedAt: '2026-12-29T12:00:00.000Z' }),
+    run: changedRun,
+  });
+  assert.equal(changed.duplicate, false);
+  assert.equal(changed.store.records.length, 2);
+  assert.notEqual(first.record.inputFingerprint, changed.record.inputFingerprint);
+});
+
+test('recordFinishedSystemsFoundry stores only successful runs and uses the project captured at launch', async () => {
+  const storage = memoryStorage();
+  const run = await foundryRun();
+  const finished = core.recordFinishedSystemsFoundry(storage, foundryPayload(run, { project: 'alpha' }), run);
+  assert.equal(finished.saved, true);
+  assert.equal(finished.record.project, 'alpha');
+
+  const failed = core.recordFinishedSystemsFoundry(storage, foundryPayload(run, { project: 'beta' }), {
+    ...run,
+    status: 'failed',
+  });
+  assert.equal(failed.saved, false);
+  assert.equal(failed.skipped, true);
+
+  const cancelled = core.recordFinishedSystemsFoundry(storage, foundryPayload(run, { project: 'beta' }), {
+    ...run,
+    status: 'cancelled',
+  });
+  assert.equal(cancelled.saved, false);
+
+  const unmet = core.recordFinishedSystemsFoundry(storage, foundryPayload(run, { project: 'beta' }), {
+    ...run,
+    status: 'requirements-failed',
+  });
+  assert.equal(unmet.saved, false);
+
+  const running = core.recordFinishedSystemsFoundry(storage, foundryPayload(run, { project: 'beta' }), {
+    ...run,
+    status: 'running',
+  });
+  assert.equal(running.saved, false);
+
+  const hydrated = core.recordFinishedSystemsFoundry(storage, foundryPayload(run, {
+    project: 'gamma',
+    hydrated: true,
+  }), run);
+  assert.equal(hydrated.saved, false);
+
+  const search = core.recordFinishedSystemsFoundry(storage, foundryPayload(run, {
+    project: 'delta',
+    kind: 'search',
+  }), run);
+  assert.equal(search.saved, false);
+
+  assert.equal(core.load(storage).store.records.length, 1);
+  assert.equal(core.load(storage).store.records[0].project, 'alpha');
+});
+
+test('a Systems Foundry memory failure does not throw from recordFinishedSystemsFoundry', async () => {
+  const storage = {
+    getItem() { return null; },
+    setItem() { throw new Error('disk full'); },
+  };
+  const run = await foundryRun();
+  const finished = core.recordFinishedSystemsFoundry(storage, foundryPayload(run), run);
+  assert.equal(finished.saved, false);
+  assert.equal(run.status, 'completed');
+});
+
+test('Systems Foundry workbench records completed program runs, captures the project at launch and skips hydration', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/panels/systems-foundry-workbench.js'), 'utf8');
+  assert.equal(source.includes('recordSystemsFoundryRun'), true);
+  assert.equal(source.includes('currentProject'), true);
+  assert.equal(source.includes("||'sin-proyecto'"), true);
+  assert.equal(source.includes('projectAtLaunch'), true);
+  assert.equal(source.includes('programAtLaunch'), true);
+  assert.equal(source.includes("run.status==='completed'"), true);
+  assert.equal(source.includes('a memory failure must not break Systems Foundry'), true);
+  const readyStart = source.indexOf('const ready=');
+  const readyEnd = source.indexOf('function program()');
+  const readySource = source.slice(readyStart, readyEnd);
+  assert.equal(readySource.includes('recordSystemsFoundryRun'), false);
+  assert.equal(readySource.includes('recordFinishedMemory'), false);
+  const executeStart = source.indexOf('async function execute');
+  const executeEnd = source.indexOf('async function connector');
+  const executeSource = source.slice(executeStart, executeEnd);
+  assert.equal(executeSource.includes('recordFinishedMemory'), true);
+  assert.equal(executeSource.includes("kind==='benchmark'"), true);
+  assert.equal(executeSource.includes("kind==='resilience'"), true);
+  assert.equal(executeSource.includes("kind==='search'"), true);
+  const recordAt = executeSource.indexOf('recordFinishedMemory');
+  const runAt = executeSource.indexOf('R.execute(p,options)');
+  assert.equal(recordAt > runAt, true);
+  const benchmarkAt = executeSource.indexOf("kind==='benchmark'");
+  const searchAt = executeSource.indexOf("kind==='search'");
+  assert.equal(recordAt > benchmarkAt && recordAt > searchAt, true);
+});
+
+test('Systems Foundry history uses a readable Spanish label and does not invent provenance', async () => {
+  const run = await foundryRun();
+  const recorded = core.recordSystemsFoundry(core.emptyStore(), {
+    ...foundryPayload(run, { project: 'alpha' }),
+    run,
+  });
+  const history = core.resultHistory(recorded.store, recorded.record.id);
+  assert.match(history.summary, /Systems Foundry/);
+  assert.equal(history.summary.includes('systems-foundry'), false);
+  assert.match(history.summary, /esta ejecución de Systems Foundry no declara una fuente guardada/);
+  assert.equal(history.summary.includes('diagnósticos'), false);
+  assert.equal(history.provenance.storedSources.length, 0);
+  assert.equal((recorded.record.dependencies || []).length, 0);
+  const graph = core.graph(recorded.store);
+  assert.equal(graph.edges.length, 0);
+  const workbench = fs.readFileSync(path.join(__dirname, '../src/panels/result-memory-workbench.js'), 'utf8');
+  assert.equal(workbench.includes("if (tool === 'systems-foundry') return 'Systems Foundry';"), true);
+  assert.equal(workbench.includes('Esta ejecución de Systems Foundry no declara una fuente guardada.'), true);
+  assert.equal(workbench.includes('recordSystemsFoundryRun'), true);
+  assert.equal(workbench.includes('esc('), true);
+});
+
+test('old result-memory stores still load after Systems Foundry recording is added', () => {
+  const storage = memoryStorage();
+  const persisted = core.persistSimulation(storage, simPayload());
+  const loaded = core.load(storage);
+  assert.equal(loaded.corrupt, false);
+  assert.equal(loaded.store.schemaVersion, 1);
+  assert.equal(loaded.store.records[0].id, persisted.record.id);
+});
+
+test('recordFinishedCellForge and recordFinishedFoldStudio reject empty or incomplete objects without writing', () => {
+  const storage = memoryStorage();
+  const emptyCellforge = core.recordFinishedCellForge(storage, {}, {});
+  const incompleteCellforge = core.recordFinishedCellForge(storage, { project: 'alpha' }, { status: 'optimal' });
+  const emptyFold = core.recordFinishedFoldStudio(storage, {}, {});
+  const incompleteFold = core.recordFinishedFoldStudio(storage, { project: 'alpha', status: 'done' }, { status: 'done' });
+  assert.equal(emptyCellforge.saved, false);
+  assert.equal(incompleteCellforge.saved, false);
+  assert.equal(emptyFold.saved, false);
+  assert.equal(incompleteFold.saved, false);
+  assert.equal(storage.getItem(core.STORAGE_KEY), null);
+});
+
+test('recordFinishedSystemsFoundry rejects empty or incomplete objects without writing', () => {
+  const storage = memoryStorage();
+  const empty = core.recordFinishedSystemsFoundry(storage, {}, {});
+  const incomplete = core.recordFinishedSystemsFoundry(storage, { project: 'alpha', kind: 'run' }, { status: 'completed' });
+  const missing = core.recordFinishedSystemsFoundry(storage, null, null);
+  assert.equal(empty.saved, false);
+  assert.equal(incomplete.saved, false);
+  assert.equal(missing.saved, false);
+  assert.equal(storage.getItem(core.STORAGE_KEY), null);
+});
+
+test('comparing different tools uses readable Spanish labels in the difference line', async () => {
+  const simRun = core.recordSimulation(core.emptyStore(), simPayload({
+    recordedAt: '2026-12-29T10:00:00.000Z',
+  }));
+  const run = await foundryRun();
+  const foundryRecord = core.recordSystemsFoundry(simRun.store, {
+    ...foundryPayload(run, { recordedAt: '2026-12-29T11:00:00.000Z' }),
+    run,
+  });
+  const fold = core.recordFoldStudio(foundryRecord.store, foldPayload({
+    recordedAt: '2026-12-29T12:00:00.000Z',
+  }));
+  const simToFold = core.diffRuns(fold.store, simRun.record.id, fold.record.id);
+  assert.match(simToFold.text, /herramienta: Simulation Studio → Fold Studio/);
+  assert.equal(simToFold.text.includes('simulation-studio'), false);
+  assert.equal(simToFold.text.includes('fold-studio'), false);
+  const foldToFoundry = core.diffRuns(fold.store, fold.record.id, foundryRecord.record.id);
+  assert.match(foldToFoundry.text, /herramienta: Fold Studio → Systems Foundry/);
+  assert.equal(foldToFoundry.text.includes('systems-foundry'), false);
 });
 

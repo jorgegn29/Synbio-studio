@@ -66,6 +66,7 @@
     if (tool === 'diagnostics') return 'Diagnósticos';
     if (tool === 'cellforge') return 'CellForge';
     if (tool === 'fold-studio') return 'Fold Studio';
+    if (tool === 'systems-foundry') return 'Systems Foundry';
     return tool || 'herramienta';
   }
 
@@ -222,7 +223,7 @@
     );
     const graph = C.graph(store, { until: state.until });
     meshes = records.map((record) => {
-      const color = record.tool === 'diagnostics' ? 0xffbd79 : record.tool === 'cellforge' ? 0x8ab4ff : record.tool === 'fold-studio' ? 0xc4b5fd : 0x71e3cd;
+      const color = record.tool === 'diagnostics' ? 0xffbd79 : record.tool === 'cellforge' ? 0x8ab4ff : record.tool === 'fold-studio' ? 0xc4b5fd : record.tool === 'systems-foundry' ? 0xf5b663 : 0x71e3cd;
       const mesh = new THREE.Mesh(
         new THREE.SphereGeometry(record.id === state.selected ? 0.48 : 0.36, 18, 18),
         new THREE.MeshStandardMaterial({ color, emissive: record.id === state.selected ? 0x224444 : 0x000000 }),
@@ -393,7 +394,7 @@
       ${summaryLines.map((line) => `<p>${esc(line)}</p>`).join('')}
       ${history.warnings.map((warning) => `<p class="rm-error" role="alert">${esc(warning)}</p>`).join('')}
       <h3>Procedencia</h3>
-      ${diagnostics.length ? `<ul>${diagnostics.map((dep) => `<li>${esc(dep.label || 'Diagnósticos')} · ${dep.present ? 'presente' : 'referencia ausente'}</li>`).join('')}</ul>` : (record.tool === 'cellforge' ? '<p>Esta ejecución CellForge no declara una fuente guardada.</p>' : record.tool === 'fold-studio' ? '<p>Este trabajo de Fold Studio no declara una fuente guardada.</p>' : '<p>Este registro no depende de un registro de diagnósticos guardado.</p>')}
+      ${diagnostics.length ? `<ul>${diagnostics.map((dep) => `<li>${esc(dep.label || 'Diagnósticos')} · ${dep.present ? 'presente' : 'referencia ausente'}</li>`).join('')}</ul>` : (record.tool === 'cellforge' ? '<p>Esta ejecución CellForge no declara una fuente guardada.</p>' : record.tool === 'fold-studio' ? '<p>Este trabajo de Fold Studio no declara una fuente guardada.</p>' : record.tool === 'systems-foundry' ? '<p>Esta ejecución de Systems Foundry no declara una fuente guardada.</p>' : '<p>Este registro no depende de un registro de diagnósticos guardado.</p>')}
       ${storedSources.length ? `<ul>${storedSources.map((dep) => `<li>${esc(dep.label || 'CellForge')} · fuente guardada</li>`).join('')}</ul>` : ''}
       ${dependents.shown.length ? `<ul>${dependents.shown.map((item) => `<li>Simulación dependiente · ${esc(item.label)}</li>`).join('')}</ul>` : '<p>Ninguna simulación guardada depende de este registro.</p>'}
       ${omittedLine(dependents.omitted, 'simulación dependiente', 'simulaciones dependientes')}
@@ -450,7 +451,7 @@
       ? `<section class="rm-card"><h3>Memoria corrupta</h3><p>${esc(recovery.message)}</p><div class="rm-actions"><button data-rm="download-corrupt-current">Descargar valor corrupto</button>${recovery.backup != null ? '<button data-rm="download-corrupt-backup">Descargar copia de seguridad</button>' : ''}<button data-rm="reset-memory">Reiniciar memoria</button></div></section>`
       : '';
     $('#rmMain').innerHTML = recoveryCard + (empty
-      ? `<section class="rm-card"><h2>Sin registros</h2><p>No hay ejecuciones guardadas. Ejecuta Simulation Studio, CellForge o Fold Studio, o registra los diagnósticos del editor. Esta vista no muestra datos de ejemplo.</p></section>`
+      ? `<section class="rm-card"><h2>Sin registros</h2><p>No hay ejecuciones guardadas. Ejecuta Simulation Studio, CellForge, Fold Studio o Systems Foundry, o registra los diagnósticos del editor. Esta vista no muestra datos de ejemplo.</p></section>`
       : `<div class="rm-actions">
           <button data-rm="view-graph" ${state.view === 'graph' ? 'disabled' : ''}>Grafo 3D</button>
           <button data-rm="view-list" ${state.view === 'list' ? 'disabled' : ''}>Lista accesible</button>
@@ -572,7 +573,7 @@
     panel.dataset.workspacePerspective = 'result-memory';
     panel.classList.add('rm-host');
     panel.style.display = 'flex';
-    panel.innerHTML = `<div class="rm-shell"><header class="rm-header"><div><small>SYNBIO STUDIO / MEMORIA LOCAL</small><h2>Memoria de resultados</h2></div><div class="rm-actions"><button class="rm-primary" data-rm="record-diagnostics">Registrar diagnósticos del editor</button><button data-rm="close" aria-label="Cerrar memoria de resultados">×</button></div></header><main class="rm-body"><section class="rm-hero"><small>PROCEDENCIA DE CÁLCULOS LOCALES</small><h1>De dónde sale un resultado, qué cambió y qué evidencia hay.</h1><p>Registro local de ejecuciones de Simulation Studio, de CellForge, de trabajos terminados de Fold Studio y de diagnósticos pedidos o tomados al terminar un cálculo cuando la simulación procede de ese circuito. No sustituye a Mapa Vivo, Results Hub, Lab Run Center ni Lab Notebook. El SHA-256 detecta cambios accidentales; no es una firma. No se guardan trayectorias completas, vectores de flujo ni coordenadas PDB. Si Simulation Studio guarda una referencia CellForge y hay exactamente un registro CellForge del mismo proyecto con esa huella, la procedencia enlaza esa ejecución. Un trabajo de Fold Studio no declara una relación con otro resultado guardado, así que no se inventan aristas de procedencia. Systems Foundry no es fuente de esta memoria. Los trabajos antiguos ya guardados por Fold Studio no se registran al hidratarlos; no hay una acción para importarlos.</p></section><div id="rmStatus" aria-live="polite"></div><div id="rmMain"></div></main></div>`;
+    panel.innerHTML = `<div class="rm-shell"><header class="rm-header"><div><small>SYNBIO STUDIO / MEMORIA LOCAL</small><h2>Memoria de resultados</h2></div><div class="rm-actions"><button class="rm-primary" data-rm="record-diagnostics">Registrar diagnósticos del editor</button><button data-rm="close" aria-label="Cerrar memoria de resultados">×</button></div></header><main class="rm-body"><section class="rm-hero"><small>PROCEDENCIA DE CÁLCULOS LOCALES</small><h1>De dónde sale un resultado, qué cambió y qué evidencia hay.</h1><p>Registro local de ejecuciones de Simulation Studio, de CellForge, de trabajos terminados de Fold Studio, de ejecuciones de programa de Systems Foundry que terminan con estado completed y de diagnósticos pedidos o tomados al terminar un cálculo cuando la simulación procede de ese circuito. No sustituye a Mapa Vivo, Results Hub, Lab Run Center ni Lab Notebook. El SHA-256 detecta cambios accidentales; no es una firma. No se guardan trayectorias completas, vectores de flujo, coordenadas PDB ni artefactos completos de Systems Foundry. Si Simulation Studio guarda una referencia CellForge y hay exactamente un registro CellForge del mismo proyecto con esa huella, la procedencia enlaza esa ejecución. Un trabajo de Fold Studio o una ejecución de Systems Foundry no declara una relación con otro resultado guardado, así que no se inventan aristas de procedencia. Los trabajos antiguos ya guardados por Fold Studio y el historial de Systems Foundry hidratado desde IndexedDB no se registran al hidratarlos; no hay una acción para importarlos. La búsqueda de configuraciones, el benchmark, el ensayo de resiliencia y la inyección de fallos no se registran.</p></section><div id="rmStatus" aria-live="polite"></div><div id="rmMain"></div></main></div>`;
     $('.rm-shell').addEventListener('click', action);
     $('.rm-shell').addEventListener('change', onChange);
     render();
@@ -620,6 +621,14 @@
     }
   }
 
+  function recordSystemsFoundryRun(snapshot, result) {
+    try {
+      return C.recordFinishedSystemsFoundry(storage(), snapshot, result);
+    } catch (error) {
+      return { saved: false, error: error && error.message };
+    }
+  }
+
   global.ResultMemory = {
     open,
     hide,
@@ -627,6 +636,7 @@
     recordSimulationRun,
     recordCellForgeRun,
     recordFoldStudioRun,
+    recordSystemsFoundryRun,
     currentProject,
   };
 })(window);
