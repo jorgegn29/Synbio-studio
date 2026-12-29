@@ -218,6 +218,66 @@ test('Fold Studio check matches local coordinates and does not treat another too
   assert.equal(diff.text.includes('La secuencia o las coordenadas de entrada cambiaron.'), false);
 });
 
+test('Fold Studio does not mark an unchanged ESMFold record as changed when lastJobInput is empty', () => {
+  const pdbText = foldPdb();
+  const report = foldCore.analyzeStructure({
+    pdbText,
+    meta: { source: 'esmfold', sourceLabel: 'ESMFold', id: 'secuencia' },
+    plddt: false,
+  });
+  const sequence = report.structure.sequence;
+  const recorded = core.recordFoldStudio(core.emptyStore(), {
+    project: 'repressilator',
+    provider: 'esmfold',
+    providerLabel: 'ESMFold',
+    mode: 'auto',
+    input: sequence,
+    inputId: 'secuencia',
+    sequence,
+    report,
+    pdbText,
+    recordedAt: '2026-12-29T10:00:00.000Z',
+  });
+  const incomplete = core.checkAgainstCurrent(recorded.store, {
+    project: 'repressilator',
+    tools: {
+      'fold-studio': {
+        available: true,
+        checkable: true,
+        input: sequence,
+        mode: 'auto',
+        sequence,
+        pdbText: '',
+        provider: '',
+        providerLabel: '',
+        experimental: false,
+        modelVersion: '',
+        inputId: sequence,
+        lastJobInput: '',
+      },
+    },
+  });
+  assert.notEqual(incomplete.records[0].status, 'changed');
+  assert.equal(incomplete.records[0].status, 'unchecked');
+  assert.equal(incomplete.records[0].changeKind, '');
+
+  const changedSequence = `${sequence.slice(0, -1)}A` === sequence ? `${sequence.slice(0, -1)}G` : `${sequence.slice(0, -1)}A`;
+  const sequenceChanged = core.checkAgainstCurrent(recorded.store, {
+    project: 'repressilator',
+    tools: {
+      'fold-studio': {
+        available: true,
+        checkable: false,
+        input: changedSequence,
+        mode: 'auto',
+        sequence: changedSequence,
+        lastJobInput: '',
+      },
+    },
+  });
+  assert.equal(sequenceChanged.records[0].status, 'changed');
+});
+
 test('Systems Foundry check detects a changed capacity without rerunning', async () => {
   const run = await foundryRun();
   const recorded = core.recordSystemsFoundry(core.emptyStore(), { ...foundryPayload(run), run });

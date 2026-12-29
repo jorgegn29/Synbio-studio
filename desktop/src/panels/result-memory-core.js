@@ -508,6 +508,34 @@
     return modelled ? String(modelled).replace(/\s+/g, '').toUpperCase() : '';
   }
 
+  function foldNormalizedSequence(value) {
+    return String(value || '').replace(/\s+/g, '').toUpperCase();
+  }
+
+  function foldLooksLikeSequence(value) {
+    const sequence = foldNormalizedSequence(value);
+    return sequence.length >= 16 && /^[ACDEFGHIKLMNPQRSTVWY]+$/.test(sequence);
+  }
+
+  function foldStructureIsInput(provider, experimental) {
+    return provider === 'local' || provider === 'rcsb' || experimental === true;
+  }
+
+  function foldCanRebuildFingerprint(slot) {
+    const source = slot && typeof slot === 'object' ? slot : {};
+    const provider = text(source.provider);
+    const sequence = foldNormalizedSequence(source.sequence);
+    const inputId = text(source.inputId);
+    if (!provider || !sequence || !inputId) return false;
+    if (foldLooksLikeSequence(inputId) && inputId === sequence && text(source.lastJobInput) === '') return false;
+    if (foldStructureIsInput(provider, source.experimental === true)
+      && !text(source.pdbText)
+      && !text(source.structureFingerprint)) {
+      return false;
+    }
+    return true;
+  }
+
   function foldStudioInput(input) {
     const source = input || {};
     const report = source.report && typeof source.report === 'object' ? source.report : {};
@@ -2261,19 +2289,34 @@
         };
       }
       if (tool === 'fold-studio') {
-        const storedInputId = text(record.parameters && record.parameters.inputId);
-        const storedMode = text(record.parameters && record.parameters.mode);
-        const currentInput = text(slot.input);
-        const currentMode = text(slot.mode);
-        if (slot.checkable !== true) {
+        const storedSequence = text(record.parameters && record.parameters.sequenceFingerprint);
+        const openSequence = foldNormalizedSequence(slot.sequence);
+        const openSequenceFingerprint = openSequence ? sha256(openSequence) : '';
+        if (openSequenceFingerprint && storedSequence && openSequenceFingerprint !== storedSequence) {
+          return {
+            status: 'changed',
+            reason: 'La secuencia abierta ahora en Fold Studio no coincide con la del registro.',
+            changes: [{
+              field: 'sequenceFingerprint',
+              text: `secuencia: ${formatValue(storedSequence)} → ${formatValue(openSequenceFingerprint)}`,
+            }],
+            currentFingerprint: '',
+          };
+        }
+        if (!foldCanRebuildFingerprint(slot)) {
+          const storedInputId = text(record.parameters && record.parameters.inputId);
+          const storedMode = text(record.parameters && record.parameters.mode);
+          const currentInput = text(slot.input);
+          const currentMode = text(slot.mode);
+          const openInputIsSequence = foldLooksLikeSequence(currentInput) || !!openSequence;
           const changes = [];
-          if (storedInputId && currentInput && storedInputId !== currentInput && currentInput !== text(slot.lastJobInput)) {
+          if (!openInputIsSequence && storedInputId && currentInput && storedInputId !== currentInput && currentInput !== text(slot.lastJobInput)) {
             changes.push({
               field: 'inputId',
               text: `identificador de entrada: ${formatValue(storedInputId)} → ${formatValue(currentInput)}`,
             });
           }
-          if (storedMode && currentMode && storedMode !== currentMode) {
+          if (!openInputIsSequence && storedMode && currentMode && storedMode !== currentMode) {
             changes.push({
               field: 'mode',
               text: `modo: ${formatValue(storedMode)} → ${formatValue(currentMode)}`,
@@ -2289,7 +2332,7 @@
           }
           return {
             status: 'unchecked',
-            reason: text(slot.reason) || 'Fold Studio no tiene ahora una secuencia o unas coordenadas locales con las que reconstruir la huella, y esta comprobación no descarga nada ni vuelve a ejecutar el trabajo.',
+            reason: text(slot.reason) || 'La secuencia abierta coincide o no se puede contrastar del todo, pero el proveedor o las coordenadas actuales no se pueden reconstruir de forma fiable. No se marca como cambiado solo por faltar lastJobInput, el proveedor o la huella de estructura.',
             changes: [],
             currentFingerprint: '',
           };

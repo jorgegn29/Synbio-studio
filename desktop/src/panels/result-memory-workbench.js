@@ -98,7 +98,9 @@
     const lastJobInput = String(snap.lastJobInput || '').trim();
     const localSequence = looksLikeLocalSequence(input);
     const sameAsLastJob = !!(input && lastJobInput && input === lastJobInput);
-    if (sameAsLastJob && snap.sequence) {
+    const loadedSequence = String(snap.sequence || '').replace(/\s+/g, '').toUpperCase();
+    const structureReady = !!(snap.provider && (snap.pdbText || snap.structureFingerprint));
+    if (sameAsLastJob && snap.sequence && snap.provider && snap.inputId) {
       return {
         available: true,
         checkable: true,
@@ -111,25 +113,44 @@
         providerLabel: snap.providerLabel,
         experimental: snap.experimental === true,
         modelVersion: snap.modelVersion,
-        inputId: snap.inputId || input,
+        inputId: snap.inputId,
         lastJobInput,
       };
     }
-    if (localSequence) {
+    if (!lastJobInput && snap.sequence && snap.provider && snap.inputId && structureReady) {
       return {
         available: true,
         checkable: true,
         input,
         mode: snap.mode,
         importPlddt: snap.importPlddt === true,
-        sequence: localSequence,
-        pdbText: '',
-        provider: snap.provider || '',
-        providerLabel: snap.providerLabel || '',
-        experimental: false,
-        modelVersion: snap.modelVersion || '',
-        inputId: input,
+        sequence: snap.sequence,
+        pdbText: snap.pdbText || '',
+        provider: snap.provider,
+        providerLabel: snap.providerLabel,
+        experimental: snap.experimental === true,
+        modelVersion: snap.modelVersion,
+        inputId: snap.inputId,
         lastJobInput,
+      };
+    }
+    if (localSequence) {
+      const sameLoadedSequence = !!(loadedSequence && loadedSequence === localSequence);
+      return {
+        available: true,
+        checkable: false,
+        input,
+        mode: snap.mode,
+        importPlddt: snap.importPlddt === true,
+        sequence: localSequence,
+        pdbText: sameLoadedSequence ? (snap.pdbText || '') : '',
+        provider: sameLoadedSequence ? (snap.provider || '') : '',
+        providerLabel: sameLoadedSequence ? (snap.providerLabel || '') : '',
+        experimental: sameLoadedSequence ? snap.experimental === true : false,
+        modelVersion: sameLoadedSequence ? (snap.modelVersion || '') : '',
+        inputId: sameLoadedSequence ? (snap.inputId || '') : '',
+        lastJobInput,
+        reason: 'La secuencia abierta se puede leer, pero el proveedor o las coordenadas actuales no se pueden reconstruir de forma fiable. No se marca como cambiado solo por faltar lastJobInput.',
       };
     }
     return {
@@ -137,6 +158,7 @@
       checkable: false,
       input,
       mode: snap.mode,
+      sequence: loadedSequence,
       lastJobInput,
       reason: input
         ? 'La entrada actual de Fold Studio es una accesión, un ID PDB u otro texto que exigiría red o un nuevo trabajo. Esta comprobación no descarga nada ni vuelve a plegar.'
