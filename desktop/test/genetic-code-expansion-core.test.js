@@ -428,7 +428,7 @@ test('coverage stays aligned with the engine and other stop rules do not change 
   const row = quiet.inventory.find((item) => item.source === 'GeneticCodeExpansion');
   assert.equal(row.status, coverage.MISSING);
   assert.equal(row.rule, 53);
-  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 47 calladas.');
+  assert.equal(quiet.summary, 'Sin problemas en las 3 comprobaciones ejecutadas; 48 calladas.');
   assert.equal(diag.runDiagnostics(canvas).some((item) => item.source === 'GeneticCodeExpansion'), false);
 
   const samples = [

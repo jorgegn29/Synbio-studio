@@ -2184,8 +2184,53 @@ const BioDiagnostics = (function () {
     }));
   }
 
+  function quorumSensingCore() {
+    if (typeof require === 'function') {
+      try { return require('./quorum-sensing-core'); } catch (_) { /* classic browser script */ }
+    }
+    if (typeof SynBioQuorumSensing !== 'undefined') return SynBioQuorumSensing;
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioQuorumSensing) return globalThis.SynBioQuorumSensing;
+    return null;
+  }
+
   /* ─────────────────────────────────────────────────────────────────────
-     RULE 54 — Coverage of the other sources. Reports what was not
+     RULE 54 — Quorum sensing. Local declaration audit of a synthase,
+     signal, receptor and promoter channel. Opens only on a
+     quorum_sensing, cell_signaling, cell_communication or qs block
+     with real content. Does not predict concentrations or half-lives.
+     ───────────────────────────────────────────────────────────────────── */
+  function diagQuorumSensing(code) {
+    const core = quorumSensingCore();
+    const text = String(code || '');
+    // Same uncommented text as diagnostic-coverage visibleSource. A
+    // commented quorum_sensing block must stay silent.
+    if (!core || !core.hasDeclaredQuorumSensing(visibleSource(text))) return [];
+    let result = null;
+    try {
+      result = core.evaluateSource(text);
+    } catch (error) {
+      return [{
+        severity: 'info',
+        startLine: 1,
+        endLine: 1,
+        message: `I-QS: ${error.message}`,
+        source: 'QuorumSensing',
+        code: 'I-QS',
+      }];
+    }
+    if (!result) return [];
+    return (result.diagnostics || []).map((item) => ({
+      severity: item.severity,
+      startLine: item.line || 1,
+      endLine: item.line || 1,
+      message: item.message,
+      source: 'QuorumSensing',
+      code: item.code,
+    }));
+  }
+
+  /* ─────────────────────────────────────────────────────────────────────
+     RULE 55 — Coverage of the other sources. Reports what was not
      checked. It does not rewrite those rules and it is not a clearance.
      ───────────────────────────────────────────────────────────────────── */
   function diagCoverage(code) {
@@ -3473,7 +3518,10 @@ const BioDiagnostics = (function () {
     // Rule 53: genetic code expansion. Silent unless a genetic_code_expansion, amber_suppression, or ncaa_incorporation block is opened.
     markers.push(...diagGeneticCodeExpansion(code));
 
-    // Rule 54: coverage of the rules above. Does not change their markers.
+    // Rule 54: quorum sensing. Silent unless a quorum_sensing, cell_signaling, cell_communication, or qs block is opened.
+    markers.push(...diagQuorumSensing(code));
+
+    // Rule 55: coverage of the rules above. Does not change their markers.
     markers.push(...diagCoverage(code));
 
     // Bonus: scan global inline sequences

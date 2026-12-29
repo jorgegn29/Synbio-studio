@@ -2201,6 +2201,27 @@
       && /(?:cds|sequence|orf|dna|reassigned_codon|codon|orthogonal_pair|pair|aars|synthetase|trna|ncaa|unnatural|assignments|assignment|host|organism|chassis|rf1_deleted|terminal_stop|quadruplet_sites|exon_junctions)\s*[:=]/i.test(text);
   }
 
+  function quorumSensingCore() {
+    if (typeof SynBioQuorumSensing !== 'undefined' && SynBioQuorumSensing.hasDeclaredQuorumSensing) {
+      return SynBioQuorumSensing;
+    }
+    if (typeof globalThis !== 'undefined' && globalThis.SynBioQuorumSensing && globalThis.SynBioQuorumSensing.hasDeclaredQuorumSensing) {
+      return globalThis.SynBioQuorumSensing;
+    }
+    try {
+      const mod = require('./quorum-sensing-core');
+      if (mod && mod.hasDeclaredQuorumSensing) return mod;
+    } catch (_) { /* classic browser script, or the core is still loading */ }
+    return null;
+  }
+
+  function quorumSensingSeqOf(text) {
+    const core = quorumSensingCore();
+    if (core) return core.hasDeclaredQuorumSensing(text);
+    return /^\s*(?:quorum_sensing|cell_signaling|cell_communication|qs)(?:\s+[A-Za-z_][\w]*)?\s*\{/im.test(text)
+      && /(?:synthase|receptor|signal|ahl|host|promoter|degrader|external_signal|system)\s*[:=]/i.test(text);
+  }
+
   function degenerateHasSite(body) {
     const re = /(?:^|[\n{;,])\s*(?:site|codon|codons|position|pos|sites)\s*:\s*/gi;
     let match;
@@ -2366,6 +2387,7 @@
     const baseEditorSeq = baseEditorSeqOf(text);
     const riboswitchSeq = riboswitchSeqOf(text);
     const geneticCodeExpansionSeq = geneticCodeExpansionSeqOf(text);
+    const quorumSensingSeq = quorumSensingSeqOf(text);
     const promoters = namesOf(text, 'promoter');
     promoterBlocks.forEach((body) => {
       const named = body.match(/^\s*promoter\s+([A-Za-z0-9_.:-]+)/i);
@@ -2437,6 +2459,7 @@
       baseEditorSeq,
       riboswitchSeq,
       geneticCodeExpansionSeq,
+      quorumSensingSeq,
       promoters,
       genes,
       rbs,
@@ -2941,6 +2964,14 @@
         reason: 'La auditoría de expansión del código genético no corre sin ese bloque y un CDS, un codón reasignado, un par, un ncAA, un huésped u otro campo reconocido con contenido.',
       }));
 
+    rows.push(facts.quorumSensingSeq
+      ? entry('QuorumSensing', 54, EXECUTED, 0, { reason: 'Hay un bloque quorum_sensing, cell_signaling, cell_communication o qs con una sintasa, un receptor, una señal, un huésped u otro campo reconocido.' })
+      : entry('QuorumSensing', 54, MISSING, LOW, {
+        missingField: 'quorum_sensing',
+        where: 'un bloque `quorum_sensing`, `cell_signaling`, `cell_communication` o `qs` con `synthase:` / `receptor:` / `signal:` / `host:` / `promoter:` / `degrader:`.',
+        reason: 'La auditoría de quorum sensing no corre sin ese bloque y una sintasa, un receptor, una señal, un huésped u otro campo reconocido con contenido.',
+      }));
+
     return rows;
   }
 
@@ -3254,6 +3285,12 @@
       where: 'un bloque `genetic_code_expansion`, `amber_suppression` o `ncaa_incorporation` con `cds:` / `reassigned_codon:` / `ncaa:` / `host:`.',
       literal: 'genetic_code_expansion gceCov {\n  cds: "ATGAAATAGGCCTAA"\n  reassigned_codon: TAG\n  ncaa: pAzF\n  orthogonal_pair: "Mj-TyrRS/tRNA"\n  host: E_coli\n  rf1_deleted: true\n}',
       skip: (facts) => facts.geneticCodeExpansionSeq,
+    },
+    {
+      field: 'quorum_sensing',
+      where: 'un bloque `quorum_sensing`, `cell_signaling`, `cell_communication` o `qs` con `synthase:` / `receptor:` / `signal:` / `host:` / `promoter:`.',
+      literal: 'quorum_sensing qCov {\n  synthase: LuxI\n  receptor: LuxR\n  signal: 3-oxo-C6-HSL\n  promoter: pLux\n  host: E_coli\n}',
+      skip: (facts) => facts.quorumSensingSeq,
     },
     {
       field: 'inducer',
