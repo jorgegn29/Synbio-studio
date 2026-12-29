@@ -227,6 +227,9 @@
     explorer: null,
     importPlddt: false,
     focusMode: true,
+    modelVersion: '',
+    lastJobInput: '',
+    lastJobMode: '',
   };
 
   function persist() {
@@ -429,6 +432,9 @@
     state.report = report;
     state.pdbText = pdbText;
     state.source = source;
+    state.modelVersion = modelVersion || '';
+    state.lastJobInput = job.input;
+    state.lastJobMode = job.mode;
     state.uniprot = uniprot || null;
     state.explorer = Explorer.create(report);
     state.highlight = null;
@@ -1894,6 +1900,21 @@
     isBusy: () => state.busy,
     getReport: () => state.report,
     getPdb: () => state.pdbText,
+    getMemorySnapshot: () => ({
+      available: true,
+      input: state.input,
+      mode: state.mode,
+      importPlddt: state.importPlddt === true,
+      sequence: state.report?.structure?.sequence || '',
+      pdbText: state.pdbText || '',
+      provider: state.source?.provider || '',
+      providerLabel: state.source?.label || '',
+      experimental: state.source?.experimental === true,
+      modelVersion: state.modelVersion || '',
+      inputId: state.report?.meta?.id || '',
+      lastJobInput: state.lastJobInput || '',
+      lastJobMode: state.lastJobMode || '',
+    }),
     _state: state,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

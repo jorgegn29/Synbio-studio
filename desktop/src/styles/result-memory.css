@@ -34,4 +34,6 @@
 .rm-history-runs { margin: 0 0 12px; padding-left: 20px; color: #e9f3ff; }
 .rm-history-selected { color: #7de5d1; }
 .rm-history-step { border-top: 1px solid #30465d; padding-top: 10px; margin-top: 10px; }
+.rm-check-list { margin: 0; padding-left: 18px; color: #e9f3ff; }
+.rm-check-list > li { margin: 0 0 14px; padding-bottom: 10px; border-bottom: 1px solid #30465d; }
 @container result-memory (max-width: 860px) { .rm-layout { grid-template-columns: minmax(0, 1fr); } .rm-body { padding: 10px; } }

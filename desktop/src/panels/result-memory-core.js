@@ -693,7 +693,18 @@
     return {
       values: all.slice(0, FOUNDRY_SCALAR_CAP),
       omitted: Math.max(0, all.length - FOUNDRY_SCALAR_CAP),
+      all,
     };
+  }
+
+  function foundryRequirementRows(requirements) {
+    const rows = Array.isArray(requirements) ? requirements : [];
+    return rows.map((row) => ({
+      id: text(row && row.id).slice(0, 80),
+      status: text(row && row.status) || 'unavailable',
+      value: finiteOrNull(row && row.value),
+      unit: text(row && row.unit).slice(0, 40),
+    }));
   }
 
   function systemsFoundryInput(input) {
@@ -728,6 +739,11 @@
       values: scalars.values,
       valuesOmitted: scalars.omitted || undefined,
     }) || {};
+    const outputPayload = { metrics };
+    if (scalars.omitted || requirements.omitted) {
+      outputPayload.allValues = scalars.all;
+      outputPayload.allRequirements = foundryRequirementRows(run.requirements || source.requirements);
+    }
     return {
       tool: 'systems-foundry',
       project: source.project,
@@ -742,7 +758,7 @@
         program,
         policy,
       }),
-      outputFingerprint: fingerprint({ metrics }),
+      outputFingerprint: fingerprint(outputPayload),
     };
   }
 
@@ -976,11 +992,15 @@
         field: 'unexplained-input',
         before: left.inputFingerprint,
         after: right.inputFingerprint,
-        text: left.tool === 'fold-studio' || right.tool === 'fold-studio'
+        text: left.tool === 'fold-studio' && right.tool === 'fold-studio'
           ? 'La secuencia o las coordenadas de entrada cambiaron.'
-          : left.tool === 'systems-foundry' || right.tool === 'systems-foundry'
+          : left.tool === 'systems-foundry' && right.tool === 'systems-foundry'
             ? 'El programa o la política de ejecución cambiaron.'
-            : 'El contenido del modelo o las observaciones cambiaron.',
+            : left.tool === 'cellforge' && right.tool === 'cellforge'
+              ? 'El contenido del modelo o las observaciones cambiaron.'
+              : left.tool !== right.tool
+                ? 'Las huellas de entrada no se pueden interpretar como un cambio de la misma herramienta.'
+                : 'El contenido de entrada cambió.',
       });
     }
     diffValues(left.metrics, right.metrics, 'métrica', lines);
@@ -1037,7 +1057,7 @@
             basis: 'changed-parameter',
             text: `Parámetro cambiado en el mismo modelo: ${changed.map((line) => line.text).join('; ')}`,
           });
-        } else if (record.tool === 'cellforge' || other.tool === 'cellforge') {
+        } else if (record.tool === 'cellforge' && other.tool === 'cellforge') {
           rows.push({
             kind: 'deterministic',
             relation: 'contextualizes',
@@ -1046,7 +1066,7 @@
             basis: 'changed-parameter',
             text: 'El contenido del modelo o las observaciones cambiaron.',
           });
-        } else if (record.tool === 'fold-studio' || other.tool === 'fold-studio') {
+        } else if (record.tool === 'fold-studio' && other.tool === 'fold-studio') {
           rows.push({
             kind: 'deterministic',
             relation: 'contextualizes',
@@ -1055,7 +1075,7 @@
             basis: 'changed-parameter',
             text: 'La secuencia o las coordenadas de entrada cambiaron.',
           });
-        } else if (record.tool === 'systems-foundry' || other.tool === 'systems-foundry') {
+        } else if (record.tool === 'systems-foundry' && other.tool === 'systems-foundry') {
           rows.push({
             kind: 'deterministic',
             relation: 'contextualizes',
@@ -2036,6 +2056,469 @@
     return !!(snapshot && snapshot.derivedFromEditor && String(snapshot.editorSourceText || '').length);
   }
 
+  function visibleRecordLabel(count) {
+    const n = Number(count) || 0;
+    if (n === 1) return '1 registro visible';
+    return `${n} registros visibles`;
+  }
+
+  function historyTimes(records) {
+    return (Array.isArray(records) ? records : [])
+      .map((record) => text(record && record.recordedAt))
+      .filter(Boolean)
+      .slice()
+      .sort();
+  }
+
+  function resolveHistoryUntil(records, previous) {
+    const times = historyTimes(records);
+    const last = times.length ? times[times.length - 1] : '';
+    const state = previous && typeof previous === 'object' ? previous : {};
+    const followEnd = state.followEnd !== false;
+    const previousUntil = text(state.until);
+    if (!times.length) {
+      return {
+        until: '',
+        followEnd: true,
+        index: 0,
+        max: 0,
+        warning: '',
+        times,
+      };
+    }
+    if (followEnd || !previousUntil) {
+      return {
+        until: last,
+        followEnd: true,
+        index: times.length - 1,
+        max: times.length - 1,
+        warning: '',
+        times,
+      };
+    }
+    const exact = times.indexOf(previousUntil);
+    if (exact >= 0) {
+      return {
+        until: previousUntil,
+        followEnd: exact === times.length - 1,
+        index: exact,
+        max: times.length - 1,
+        warning: '',
+        times,
+      };
+    }
+    let index = 0;
+    for (let i = 0; i < times.length; i++) {
+      if (times[i] <= previousUntil) index = i;
+    }
+    return {
+      until: times[index],
+      followEnd: false,
+      index,
+      max: times.length - 1,
+      warning: 'El momento elegido en «Historia hasta» ya no está entre los registros guardados. Se conservó el momento anterior más cercano que sigue visible.',
+      times,
+    };
+  }
+
+  function currentCheckToken(current) {
+    const source = current && typeof current === 'object' ? current : {};
+    return fingerprint({
+      project: text(source.project) || 'sin-proyecto',
+      tools: plain(source.tools) || {},
+    });
+  }
+
+  function toolSlot(current, tool) {
+    const tools = current && current.tools && typeof current.tools === 'object' ? current.tools : {};
+    const slot = tools[tool];
+    return slot && typeof slot === 'object' ? slot : null;
+  }
+
+  function parameterChanges(before, after) {
+    const lines = [];
+    diffValues(before, after, 'parámetro', lines);
+    return lines;
+  }
+
+  function ownCheck(record, current) {
+    const tool = text(record && record.tool);
+    const slot = toolSlot(current, tool);
+    if (!slot || slot.available !== true) {
+      return {
+        status: 'unchecked',
+        reason: (slot && text(slot.reason)) || `No se pudo reconstruir la entrada actual de ${historyToolLabel(tool)}.`,
+        changes: [],
+        currentFingerprint: '',
+      };
+    }
+    try {
+      if (tool === 'simulation-studio') {
+        const built = simulationInput({
+          project: record.project,
+          source: slot.source,
+          model: slot.model,
+          config: slot.config,
+          cellforgeReference: slot.cellforgeReference || null,
+        });
+        const changes = parameterChanges(record.parameters, built.parameters);
+        if (text(record.model) !== text(built.model)) {
+          changes.unshift({
+            field: 'modelo',
+            text: `modelo: ${formatValue(record.model)} → ${formatValue(built.model)}`,
+          });
+        }
+        if (record.seed !== built.seed && seedOf(built.seed) !== record.seed) {
+          changes.push({
+            field: 'seed',
+            text: `semilla: ${formatValue(record.seed)} → ${formatValue(seedOf(built.seed))}`,
+          });
+        }
+        const storedRef = (record.dependencies || []).find((dep) => dep.kind === 'cellforge-reference');
+        const currentRef = slot.cellforgeReference && (slot.cellforgeReference.fingerprint || slot.cellforgeReference.model);
+        if (text(storedRef && storedRef.fingerprint) !== text(slot.cellforgeReference && slot.cellforgeReference.fingerprint)) {
+          changes.push({
+            field: 'cellforge-reference',
+            text: `referencia CellForge: ${formatValue(storedRef && storedRef.fingerprint)} → ${formatValue(slot.cellforgeReference && slot.cellforgeReference.fingerprint)}`,
+          });
+        } else if (!storedRef && currentRef) {
+          changes.push({
+            field: 'cellforge-reference',
+            text: 'referencia CellForge: ninguna → presente',
+          });
+        }
+        const match = built.inputFingerprint === record.inputFingerprint;
+        return {
+          status: match ? 'match' : 'changed',
+          reason: match
+            ? 'La huella de entrada de Simulation Studio coincide con el modelo y la configuración abiertos ahora.'
+            : 'La huella de entrada de Simulation Studio no coincide con el modelo o la configuración abiertos ahora.',
+          changes: match ? [] : changes,
+          currentFingerprint: built.inputFingerprint,
+        };
+      }
+      if (tool === 'diagnostics') {
+        const sourceText = String(slot.sourceText ?? '');
+        const built = diagnosticsInput({
+          project: record.project,
+          sourceText,
+          fileName: slot.fileName,
+          markers: [],
+        });
+        const changes = [];
+        if (Number(record.parameters && record.parameters.sourceLength) !== sourceText.length) {
+          changes.push({
+            field: 'sourceLength',
+            text: `longitud del texto: ${formatValue(record.parameters && record.parameters.sourceLength)} → ${formatValue(sourceText.length)}`,
+          });
+        }
+        if (text(record.parameters && record.parameters.fileName) !== text(slot.fileName)) {
+          changes.push({
+            field: 'fileName',
+            text: `archivo: ${formatValue(record.parameters && record.parameters.fileName)} → ${formatValue(slot.fileName)}`,
+          });
+        }
+        const match = built.inputFingerprint === record.inputFingerprint;
+        return {
+          status: match ? 'match' : 'changed',
+          reason: match
+            ? 'La huella de entrada de diagnósticos coincide con el texto abierto ahora en el editor.'
+            : 'La huella de entrada de diagnósticos no coincide con el texto abierto ahora en el editor.',
+          changes: match ? [] : (changes.length ? changes : [{ field: 'sourceText', text: 'El texto del editor cambió.' }]),
+          currentFingerprint: built.inputFingerprint,
+        };
+      }
+      if (tool === 'cellforge') {
+        const snapshot = slot.snapshot && typeof slot.snapshot === 'object' ? slot.snapshot : slot;
+        if (!isObject(snapshot.model) || !isObject(snapshot.config)) {
+          return {
+            status: 'unchecked',
+            reason: 'CellForge no expone ahora el modelo y la configuración necesarios para reconstruir la huella.',
+            changes: [],
+            currentFingerprint: '',
+          };
+        }
+        const built = cellforgeInput({
+          project: record.project,
+          snapshot,
+          fingerprint: slot.fingerprint,
+        });
+        const changes = parameterChanges(parametersForDiff(record), parametersForDiff({ ...record, parameters: built.parameters }));
+        const match = built.inputFingerprint === record.inputFingerprint;
+        if (!match && !changes.length) {
+          changes.push({
+            field: 'unexplained-input',
+            text: 'El contenido del modelo o las observaciones cambiaron.',
+          });
+        }
+        return {
+          status: match ? 'match' : 'changed',
+          reason: match
+            ? 'La huella de entrada de CellForge coincide con el modelo, la configuración y las observaciones abiertos ahora.'
+            : 'La huella de entrada de CellForge no coincide con el modelo, la configuración o las observaciones abiertos ahora.',
+          changes: match ? [] : changes,
+          currentFingerprint: built.inputFingerprint,
+        };
+      }
+      if (tool === 'fold-studio') {
+        const storedInputId = text(record.parameters && record.parameters.inputId);
+        const storedMode = text(record.parameters && record.parameters.mode);
+        const currentInput = text(slot.input);
+        const currentMode = text(slot.mode);
+        if (slot.checkable !== true) {
+          const changes = [];
+          if (storedInputId && currentInput && storedInputId !== currentInput && currentInput !== text(slot.lastJobInput)) {
+            changes.push({
+              field: 'inputId',
+              text: `identificador de entrada: ${formatValue(storedInputId)} → ${formatValue(currentInput)}`,
+            });
+          }
+          if (storedMode && currentMode && storedMode !== currentMode) {
+            changes.push({
+              field: 'mode',
+              text: `modo: ${formatValue(storedMode)} → ${formatValue(currentMode)}`,
+            });
+          }
+          if (changes.length) {
+            return {
+              status: 'changed',
+              reason: 'La entrada o el modo abiertos ahora en Fold Studio no coinciden con los del registro. No se descargó nada ni se volvió a ejecutar el trabajo.',
+              changes,
+              currentFingerprint: '',
+            };
+          }
+          return {
+            status: 'unchecked',
+            reason: text(slot.reason) || 'Fold Studio no tiene ahora una secuencia o unas coordenadas locales con las que reconstruir la huella, y esta comprobación no descarga nada ni vuelve a ejecutar el trabajo.',
+            changes: [],
+            currentFingerprint: '',
+          };
+        }
+        const built = foldStudioInput({
+          project: record.project,
+          provider: slot.provider,
+          providerLabel: slot.providerLabel,
+          mode: slot.mode,
+          input: slot.input,
+          inputId: slot.inputId || slot.input,
+          sequence: slot.sequence,
+          importPlddt: slot.importPlddt === true,
+          modelVersion: slot.modelVersion,
+          experimental: slot.experimental === true,
+          pdbText: slot.pdbText,
+          structureFingerprint: slot.structureFingerprint,
+        });
+        const changes = parameterChanges(record.parameters, built.parameters);
+        const match = built.inputFingerprint === record.inputFingerprint;
+        if (!match && !changes.length) {
+          changes.push({
+            field: 'unexplained-input',
+            text: 'La secuencia o las coordenadas de entrada cambiaron.',
+          });
+        }
+        return {
+          status: match ? 'match' : 'changed',
+          reason: match
+            ? 'La huella de entrada de Fold Studio coincide con la secuencia, el modo y las coordenadas locales abiertos ahora.'
+            : 'La huella de entrada de Fold Studio no coincide con la secuencia, el modo o las coordenadas locales abiertos ahora.',
+          changes: match ? [] : changes,
+          currentFingerprint: built.inputFingerprint,
+        };
+      }
+      if (tool === 'systems-foundry') {
+        let program = slot.program;
+        if (!program && slot.draft) {
+          try { program = JSON.parse(String(slot.draft)); } catch (_) { program = null; }
+        }
+        if (!isObject(program) || !Array.isArray(program.nodes) || !program.nodes.length) {
+          return {
+            status: 'unchecked',
+            reason: 'Systems Foundry no tiene ahora un programa válido con el que reconstruir la huella.',
+            changes: [],
+            currentFingerprint: '',
+          };
+        }
+        const built = systemsFoundryInput({
+          project: record.project,
+          program,
+          policy: slot.policy,
+          engine: slot.engine,
+          kind: 'run',
+          run: { status: 'completed', program, policy: slot.policy, engine: slot.engine },
+        });
+        const changes = parameterChanges(record.parameters, built.parameters);
+        const match = built.inputFingerprint === record.inputFingerprint;
+        if (!match && !changes.length) {
+          changes.push({
+            field: 'unexplained-input',
+            text: 'El programa o la política de ejecución cambiaron.',
+          });
+        }
+        return {
+          status: match ? 'match' : 'changed',
+          reason: match
+            ? 'La huella de entrada de Systems Foundry coincide con el programa y la política abiertos ahora.'
+            : 'La huella de entrada de Systems Foundry no coincide con el programa o la política abiertos ahora.',
+          changes: match ? [] : changes,
+          currentFingerprint: built.inputFingerprint,
+        };
+      }
+      return {
+        status: 'unchecked',
+        reason: `La herramienta ${historyToolLabel(tool)} no tiene una definición de huella comprobable en esta memoria.`,
+        changes: [],
+        currentFingerprint: '',
+      };
+    } catch (error) {
+      return {
+        status: 'unchecked',
+        reason: `No se pudo reconstruir la entrada actual: ${error && error.message ? error.message : 'error'}.`,
+        changes: [],
+        currentFingerprint: '',
+      };
+    }
+  }
+
+  function statusLabel(status) {
+    if (status === 'match') return 'coincidente';
+    if (status === 'changed') return 'cambiado';
+    return 'no comprobable';
+  }
+
+  function checkAgainstCurrent(store, current, options) {
+    const snapshot = store && typeof store === 'object' ? store : emptyStore();
+    const records = Array.isArray(snapshot.records) ? snapshot.records : [];
+    const currentProject = text(current && current.project) || 'sin-proyecto';
+    const checkedAt = text(options && options.checkedAt) || new Date().toISOString();
+    const token = currentCheckToken(current);
+    const warnings = [];
+    if (currentProject === 'sin-proyecto') {
+      warnings.push('El proyecto abierto es «sin-proyecto»: pueden mezclarse trabajos no relacionados.');
+    }
+    const own = new Map();
+    for (const record of records) {
+      own.set(record.id, ownCheck(record, current));
+    }
+    const rows = records.map((record) => {
+      const ownResult = own.get(record.id) || {
+        status: 'unchecked',
+        reason: 'No se pudo clasificar este registro.',
+        changes: [],
+        currentFingerprint: '',
+      };
+      const rowWarnings = [];
+      if (text(record.project) === 'sin-proyecto') {
+        rowWarnings.push('El proyecto de este registro es «sin-proyecto»: pueden mezclarse trabajos no relacionados.');
+      }
+      if (text(record.project) !== currentProject) {
+        rowWarnings.push(`Este registro pertenece al proyecto «${record.project}» y ahora está abierto «${currentProject}». La comparación de herramienta no cruza proyectos en silencio.`);
+      }
+      const integrity = verifyRecord(record, snapshot);
+      if (!integrity.ok) {
+        rowWarnings.push(`Integridad: ${integrity.issues.map((item) => item.message).join(' ')}`);
+      }
+      const inherited = [];
+      const dependencyWarnings = [];
+      const provenanceInfo = provenance(snapshot, record.id);
+      for (const dep of provenanceInfo.dependencies || []) {
+        if (dep.kind === 'diagnostics-record') {
+          if (!dep.present || !dep.record) {
+            dependencyWarnings.push('La referencia a un registro de diagnósticos está ausente.');
+            continue;
+          }
+          const depIntegrity = verifyRecord(dep.record, snapshot);
+          if (!depIntegrity.ok) {
+            dependencyWarnings.push(`La referencia de diagnósticos ${historyRecordLabel(dep.record)} tiene la integridad incorrecta.`);
+          }
+          const depOwn = own.get(dep.record.id);
+          if (depOwn && depOwn.status === 'changed') {
+            inherited.push({
+              id: dep.record.id,
+              status: depOwn.status,
+              chain: `${historyToolLabel(record.tool)} → ${historyRecordLabel(dep.record)}`,
+              reason: depOwn.reason,
+            });
+          } else if (depOwn && depOwn.status === 'unchecked') {
+            dependencyWarnings.push(`No se pudo comprobar la dependencia de diagnósticos ${historyRecordLabel(dep.record)}: ${depOwn.reason}`);
+          }
+        } else if (dep.kind === 'cellforge-reference') {
+          if (dep.match === 'ambiguous') {
+            dependencyWarnings.push('La referencia CellForge es ambigua: hay más de un registro del mismo proyecto con esa huella. No se elige uno.');
+            continue;
+          }
+          if (dep.match !== 'unique' || !dep.record) {
+            dependencyWarnings.push('La referencia CellForge no está entre los registros guardados de este proyecto.');
+            continue;
+          }
+          const depIntegrity = verifyRecord(dep.record, snapshot);
+          if (!depIntegrity.ok) {
+            dependencyWarnings.push(`La referencia CellForge ${historyRecordLabel(dep.record)} tiene la integridad incorrecta.`);
+          }
+          const depOwn = own.get(dep.record.id);
+          if (depOwn && depOwn.status === 'changed') {
+            inherited.push({
+              id: dep.record.id,
+              status: depOwn.status,
+              chain: `${historyToolLabel(record.tool)} → ${historyRecordLabel(dep.record)}`,
+              reason: depOwn.reason,
+            });
+          } else if (depOwn && depOwn.status === 'unchecked') {
+            dependencyWarnings.push(`No se pudo comprobar la dependencia CellForge ${historyRecordLabel(dep.record)}: ${depOwn.reason}`);
+          }
+        }
+      }
+      let status = ownResult.status;
+      let changeKind = ownResult.status === 'changed' ? 'own' : '';
+      let reason = ownResult.reason;
+      if (inherited.length && status === 'match') {
+        status = 'changed';
+        changeKind = 'inherited';
+        reason = `El resultado propio coincide, pero una dependencia declarada cambió: ${inherited.map((item) => item.chain).join('; ')}.`;
+      } else if (inherited.length && status === 'changed') {
+        changeKind = 'own-and-inherited';
+        reason = `${reason} Además, una dependencia declarada cambió: ${inherited.map((item) => item.chain).join('; ')}.`;
+      } else if (inherited.length && status === 'unchecked') {
+        reason = `${reason} Una dependencia declarada cambió: ${inherited.map((item) => item.chain).join('; ')}.`;
+      }
+      return {
+        id: record.id,
+        tool: record.tool,
+        project: record.project,
+        model: record.model,
+        recordedAt: record.recordedAt,
+        status,
+        statusLabel: statusLabel(status),
+        changeKind,
+        reason,
+        changes: ownResult.changes || [],
+        inherited,
+        warnings: rowWarnings.concat(dependencyWarnings),
+        currentFingerprint: ownResult.currentFingerprint,
+        storedFingerprint: record.inputFingerprint,
+      };
+    });
+    const counts = {
+      match: rows.filter((row) => row.status === 'match').length,
+      changed: rows.filter((row) => row.status === 'changed').length,
+      unchecked: rows.filter((row) => row.status === 'unchecked').length,
+    };
+    return {
+      readOnly: true,
+      checkedAt,
+      token,
+      currentProject,
+      warnings,
+      records: rows,
+      counts,
+      summary: `${counts.match} coincidente${counts.match === 1 ? '' : 's'}, ${counts.changed} cambiado${counts.changed === 1 ? '' : 's'}, ${counts.unchecked} no comprobable${counts.unchecked === 1 ? '' : 's'}.`,
+    };
+  }
+
+  function checkIsStale(previous, current) {
+    if (!previous || !previous.token) return false;
+    return previous.token !== currentCheckToken(current);
+  }
+
   function corruptRecovery(storage) {
     if (!storage || typeof storage.getItem !== 'function') {
       return { needed: false, blocked: false };
@@ -2140,7 +2623,9 @@
     if (!isNonEmptyObject(snapshot) || !isNonEmptyObject(result)) return false;
     const program = foundryProgramOf(snapshot, result);
     if (!isObject(program) || !Array.isArray(program.nodes) || !program.nodes.length) return false;
-    return text(result.status) !== '' || isObject(result.artifacts) || Array.isArray(result.requirements);
+    const hasArtifacts = isObject(result.artifacts) && Object.keys(result.artifacts).length > 0;
+    const hasRequirements = Array.isArray(result.requirements);
+    return hasArtifacts || hasRequirements;
   }
 
   function recordFinishedCellForge(storage, snapshot, result) {
@@ -2247,7 +2732,18 @@
     const snap = snapshot;
     const run = result;
     const kind = text(snap.kind || run.kind) || 'run';
-    const status = text(snap.status || run.status);
+    const snapStatus = text(snap.status);
+    const runStatus = text(run.status);
+    if (snapStatus && runStatus && snapStatus !== runStatus) {
+      return {
+        saved: false,
+        skipped: true,
+        error: 'El estado de la instantánea y el de la ejecución no coinciden.',
+        record: null,
+        duplicate: false,
+      };
+    }
+    const status = snapStatus || runStatus;
     if (snap.hydrated === true || snap.fromHydration === true) {
       return { saved: false, skipped: true, error: null, record: null, duplicate: false };
     }
@@ -2388,5 +2884,11 @@
     derivesFromEditor,
     summarizeMarker,
     plain,
+    visibleRecordLabel,
+    historyTimes,
+    resolveHistoryUntil,
+    currentCheckToken,
+    checkAgainstCurrent,
+    checkIsStale,
   };
 });
